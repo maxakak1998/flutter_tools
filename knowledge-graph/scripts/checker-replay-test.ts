@@ -180,6 +180,16 @@ async function judging(): Promise<void> {
   assert(two.exitCode === 1 && two.lines[0] === 'c (fault, HIGH, R-2): does not hold 1 of 2', 'R-10: a case holds only when each run is right', two.lines[0]);
 }
 
+/**
+ * A work item number of another project is up to 6 small letters or digits, a dash and 7 more. Common words have the
+ * same form; those that stand in the cases are listed here, so a person or agent reads each new one.
+ */
+const WORDS = new Set([
+  'bead-refresh', 'caller-fixable', 'cap-session', 'clear-reality', 'close-capture', 'daemon-manager', 'hand-written',
+  'hide-reality', 'kg-storing', 'no-project', 'non-default', 'pr-fixture', 'pr-modules', 're-exports', 'review-cascade',
+  'review-rulings', 'secret-looking', 'sub-project', 'test-cleanup', 'two-machine',
+]);
+
 /** The forms a saved case may not hold; each has a fixed shape (a project name has none: a person reads the cases for it). */
 function caseProblems(dir: string): string[] {
   const out: string[] = [];
@@ -194,8 +204,7 @@ function caseProblems(dir: string): string[] {
       if (/\/(Users|home)\/[A-Za-z0-9._-]+/.test(text)) out.push(`home folder in ${rel}`);
       // a local part has at most 64 characters (RFC 5321); unbounded, it backtracks on a long run of letters
       if (/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}\.[A-Za-z]{2,}/.test(text)) out.push(`mail address in ${rel}`);
-      // a bead number is <up to 6 characters>-<7 of base36>; one without a digit is not told from a hyphenated word
-      const beads = [...text.matchAll(/(?<![A-Za-z0-9_-])([a-z0-9]{1,6})-(?=[a-z]*\d)[a-z0-9]{7}(?![A-Za-z0-9_-])/g)].filter(m => m[1] !== 'knowle');
+      const beads = [...text.matchAll(/(?<![A-Za-z0-9_-])([a-z0-9]{1,6})-[a-z0-9]{7}(?![A-Za-z0-9_-])/g)].filter(m => m[1] !== 'knowle' && !WORDS.has(m[0]));
       if (beads.length) out.push(`foreign bead number ${beads[0][0]} in ${rel}`);
       if (looksLikeSecret(text)) out.push(`secret in ${rel}`);
     }
@@ -222,7 +231,7 @@ async function savedCases(): Promise<void> {
   };
   const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['foreign bead number', 'closes abcdef-ghijklm'], ['secret', 'token=Zm9vYmFy'], ['above 1000000', 'x'.repeat(1000001)]];
   for (const [kind, text] of samples) assert(planted('TODO.md', text).some(p => p.includes(kind)), `R-8: a sample with ${kind} is refused`, planted('TODO.md', text.slice(0, 40)).join(';'));
-  assert(planted('TODO.md', 'knowle-nj1tn3i, a pre-existing and re-review case, per-project\n').length === 0, 'R-8: an own bead number and hyphenated words pass');
+  assert(planted('TODO.md', 'knowle-nj1tn3i, a pre-existing and re-review case, no-project\n').length === 0, 'R-8: an own bead number and hyphenated words pass');
 
   if (!existsSync(CASES_DIR)) { assert(false, 'R-7: scripts/fixtures/checker-cases exists'); return; }
   assert(caseProblems(CASES_DIR).length === 0, 'R-8: the saved cases hold none of these forms and stay under the size limit', caseProblems(CASES_DIR).join('; '));
