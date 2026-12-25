@@ -173,6 +173,36 @@ try {
   const w13 = addWorktree(r13, 'wt'); project(w13, 'a');
   await check(w13, [], 'the main checkout has data and no config.json, the project is in a worktree: no line');
 
+  console.error('\n📋 flow-faults E-15: no project in the main copy, C\'s data folder is a link to B\'s leftover one');
+  const shared = (real: string, from: string) => `database folder in a worktree that another working copy uses: ${real} (2 MB), reached from ${from} | fix: check who uses that folder before you remove anything (kg deletes nothing)`;
+  const r15 = makeRepo('e15');
+  const w15a = addWorktree(r15, 'wt-a'); project(w15a, 'a');
+  const w15b = addWorktree(r15, 'wt-b'); database(data(w15b));
+  const w15c = addWorktree(r15, 'wt-c'); mkdirSync(join(w15c, '.knowledge-graph')); symlinkSync(data(w15b), data(w15c));
+  await check(w15a, [shared(data(w15b), data(w15c)), linked(data(w15c), data(w15b))], 'E-15: the new line names C, no delete command');
+
+  console.error('\n📋 flow-faults E-16: C\'s link leads inside B\'s data folder');
+  const r16 = makeRepo('e16');
+  const w16a = addWorktree(r16, 'wt-a'); project(w16a, 'a');
+  const w16b = addWorktree(r16, 'wt-b'); database(data(w16b)); database(join(data(w16b), 'inner'));
+  const w16c = addWorktree(r16, 'wt-c'); mkdirSync(join(w16c, '.knowledge-graph')); symlinkSync(join(data(w16b), 'inner'), data(w16c));
+  const r16out = await run(w16a, 'doctor');
+  const got16 = dbLines(r16out.out);
+  assert(got16.length === 2 && got16[0].includes(`database folder in a worktree that another working copy uses: ${data(w16b)} (`) && got16[0].includes(`reached from ${data(w16c)}`) && !r16out.out.includes('rm -rf'), 'E-16: the new line, no delete command', JSON.stringify(got16));
+
+  console.error('\n📋 flow-faults E-17: the main copy holds the project');
+  const r17 = makeRepo('e17'); project(r17, 'e17');
+  const w17b = addWorktree(r17, 'wt-b'); database(data(w17b));
+  const w17c = addWorktree(r17, 'wt-c'); mkdirSync(join(w17c, '.knowledge-graph')); symlinkSync(data(w17b), data(w17c));
+  await check(r17, [shared(data(w17b), data(w17c)), linked(data(w17c), data(w17b))], 'E-17: the new line for B, the linked line for C, no delete command');
+
+  console.error('\n📋 flow-faults E-18: the main copy\'s own data folder is a link to B\'s');
+  const r18 = makeRepo('e18'); mkdirSync(join(r18, '.knowledge-graph'));
+  const w18a = addWorktree(r18, 'wt-a'); project(w18a, 'a');
+  const w18b = addWorktree(r18, 'wt-b'); database(data(w18b));
+  symlinkSync(data(w18b), data(r18));
+  await check(w18a, [shared(data(w18b), data(r18))], 'E-18: the new line names the main copy');
+
   console.error('\n📋 R-5: the no-project line and the supported way');
   const bare = join(tmp, 'bare'); mkdirSync(bare);
   const noProject = 'no project here — run kg init in the project root; in a linked git worktree do not run kg init: make a real .knowledge-graph folder at the same place as in the main checkout and copy config.json, and settings.json when there is one, from the main checkout\'s .knowledge-graph into it';

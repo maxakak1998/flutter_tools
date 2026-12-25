@@ -10,7 +10,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
-import { gitc, commitAll } from './fixtures/pr-git.js';
+import { gitc, commitAll, makeRepo } from './fixtures/pr-git.js';
 import { hookDecision } from '../src/pr/gate.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { diffHash } from '../src/pr/diff-hash.js';
@@ -66,6 +66,248 @@ const editSettings = (g: GoodPacket, f: (pr: Record<string, unknown>) => void): 
   f(s.pr);
   writeFileSync(settingsFile(g), JSON.stringify(s, null, 2));
 };
+
+
+type Who = 'owner' | 'agent';
+const APPROVAL_LINE = "epic needs the owner's approval";
+const editShared = (dir: string, f: (s: any) => void): void => {
+  const file = join(dir, '.knowledge-graph', 'settings.json');
+  const s = JSON.parse(readFileSync(file, 'utf-8'));
+  f(s);
+  writeFileSync(file, JSON.stringify(s, null, 2));
+};
+const points = (dir: string, who: Who): void => editShared(dir, s => { s.pr.approvals = { epic: who, output: who, handover: who, release: 'agent' }; });
+const stage = (dir: string, file: string): void => { mkdirSync(join(dir, 'lib'), { recursive: true }); writeFileSync(join(dir, 'lib', file), 'void f() {}\n'); gitc(dir, 'add', `lib/${file}`); };
+const show = (r: { code: number; lines: string[] }): string => `${r.code}|${r.lines.join(' / ')}`;
+const same = (x: { code: number; lines: string[] }, y: { code: number; lines: string[] }): boolean => x.code === y.code && x.lines.join('\n') === y.lines.join('\n');
+
+/** The fixture's packet branch checked out in a linked worktree `wt` with its own copy of the kg project; the main checkout on main. */
+async function copies(prefix: string): Promise<{ g: GoodPacket; wt: string; addWorktree(name: string, branch: string): string; at(command: string, cwd?: string): Promise<{ code: number; lines: string[] }> }> {
+  const g = await makeGoodPacketCopy({ prefix });
+  cleanups.push(() => g.cleanup());
+  writeFileSync(join(g.kgDir, 'installed.json'), KG_WORK);
+  gitc(g.root, 'checkout', '-q', '-f', 'main');
+  const copyKg = (dir: string): void => {
+    mkdirSync(join(dir, '.knowledge-graph'), { recursive: true });
+    for (const f of ['config.json', 'settings.json']) writeFileSync(join(dir, '.knowledge-graph', f), readFileSync(join(g.kgDir, f)));
+  };
+  const addWorktree = (name: string, branch: string): string => {
+    const dir = join(g.repo.tmp, name);
+    if (branch === g.branch) gitc(g.root, 'worktree', 'add', '-q', dir, branch);
+    else gitc(g.root, 'worktree', 'add', '-q', '-b', branch, dir, 'main');
+    copyKg(dir);
+    return dir;
+  };
+  const wt = addWorktree('wt', g.branch);
+  stage(wt, 'z.dart');
+  const decide = decideFor(g);
+  return { g, wt, addWorktree, at: (command, cwd) => decide(command, cwd ?? g.root) };
+}
+
+/** A second packet, a copy of the fixture's, for `branch`. */
+function secondPacket(g: GoodPacket, branch: string): string {
+  const dir = join(g.kgDir, 'state', 'pr', 'second');
+  cpSync(g.dir, dir, { recursive: true });
+  const p = readPacket(dir); p.id = 'second'; p.branch = branch; writePacket(dir, p);
+  return dir;
+}
+
+async function workingCopies(): Promise<void> {
+  for (const [main, copy, label] of [['owner', 'agent', 'R-1 / AC-1'], ['agent', 'owner', 'R-1 / AC-2']] as const) {
+    const c = await copies('kg-wc1-');
+    points(c.g.root, main); points(c.wt, copy);
+    const inside = await c.at('git commit -m x', c.wt);
+    assert(copy === 'agent' ? inside.code === 0 : inside.code === 2 && inside.lines.some(l => l.includes(APPROVAL_LINE)), `${label}: baseline from inside the worktree (${copy})`, show(inside));
+    const dash = await c.at(`git -C ${c.wt} commit -m x`);
+    assert(same(dash, inside), `${label}: main says ${main}, worktree ${copy}: git -C from main answers as inside`, `${show(dash)} want ${show(inside)}`);
+    const cd = await c.at(`cd ${c.wt} && git commit -m x`);
+    assert(same(cd, inside), `${label}: cd <worktree> && git commit from main answers as inside`, `${show(cd)} want ${show(inside)}`);
+    // E-2: a subfolder of the worktree
+    const sub = await c.at(`git -C ${join(c.wt, 'lib')} commit -m x`);
+    assert(same(sub, inside), 'E-2: a subfolder of the worktree gets the worktree\'s answer', `${show(sub)} want ${show(inside)}`);
+    // E-1: the session stands in another linked worktree, whose settings say the opposite of the target's
+    const other = c.addWorktree('wt-s', 'feat/session');
+    points(other, main);
+    const fromOther = await c.at(`git -C ${c.wt} commit -m x`, other);
+    assert(same(fromOther, inside), 'E-1: from another linked worktree the target worktree\'s settings decide', `${show(fromOther)} want ${show(inside)}`);
+  }
+
+  console.error('\n📋 R-2: the personal settings raise a point and never lower it');
+  for (const [shared, local] of [['agent', 'owner'], ['owner', 'agent']] as const) {
+    const c = await copies('kg-wc2-');
+    points(c.g.root, 'agent'); points(c.wt, shared);
+    writeFileSync(join(c.g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { approvals: { epic: local, output: local } } }));
+    for (const [r, from] of [[await c.at(`git -C ${c.wt} commit -m x`), 'the main copy'], [await c.at('git commit -m x', c.wt), 'the worktree']] as const) {
+      assert(r.code === 2 && r.lines.some(l => l.includes(APPROVAL_LINE)), `R-2 / AC-10: shared ${shared}, personal ${local}: refused from ${from}`, show(r));
+    }
+  }
+
+  console.error('\n📋 R-3, E-5: a worktree without a kg project of its own is judged by the session\'s');
+  {
+    const c = await copies('kg-wc3-');
+    points(c.g.root, 'owner'); points(c.wt, 'agent');
+    writeFileSync(join(c.wt, '.knowledge-graph', 'config.json'), '{ not json');
+    let r = await c.at(`git -C ${c.wt} commit -m x`);
+    assert(r.code === 2 && r.lines.some(l => l.includes(APPROVAL_LINE)), 'E-5: config.json that cannot be read: the main copy\'s owner stop holds', show(r));
+    rmSync(join(c.wt, '.knowledge-graph'), { recursive: true });
+    r = await c.at(`git -C ${c.wt} commit -m x`);
+    assert(r.code === 2 && r.lines.some(l => l.includes(APPROVAL_LINE)), 'R-3 / AC-3: no kg folder in the worktree: the main copy\'s owner stop holds', show(r));
+  }
+
+  console.error('\n📋 R-15, E-26: a worktree with no branch checked out keeps the session\'s project');
+  for (const [main, copy] of [['agent', 'owner'], ['owner', 'agent']] as const) {
+    const c = await copies('kg-wc16-');
+    gitc(c.wt, 'checkout', '-q', '--detach');
+    points(c.g.root, main); points(c.wt, copy);
+    const r = await c.at(`git -C ${c.wt} commit -m x`);
+    assert(r.code === 0 && r.lines.length === 1 && r.lines[0].includes('no branch is checked out in'), `R-15 / E-26: main ${main}, detached worktree ${copy}: passes with the note, as before`, show(r));
+  }
+
+  console.error('\n📋 E-3, E-4: the worktree\'s settings without a pr section, and ones that do not parse');
+  for (const [edit, label] of [[(s: any) => { delete s.pr; }, 'E-3: no pr section'], [null, 'E-4: not JSON']] as const) {
+    const c = await copies('kg-wc4-');
+    if (edit) editShared(c.wt, edit); else writeFileSync(join(c.wt, '.knowledge-graph', 'settings.json'), '{ broken');
+    const inside = await c.at('git commit -m x', c.wt);
+    const viaMain = await c.at(`git -C ${c.wt} commit -m x`);
+    assert(inside.lines.length > 0 && same(viaMain, inside), `${label}: the same line as from inside the worktree`, `${show(viaMain)} want ${show(inside)}`);
+  }
+
+  console.error('\n📋 E-2: the project in a subfolder of the repository');
+  {
+    const repo = makeRepo('kg-wc5-'); cleanups.push(() => repo.cleanup());
+    const proj = join(repo.root, 'proj');
+    mkdirSync(join(proj, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'sub', project_name: 'sub' }));
+    writeFileSync(join(proj, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: {} }));
+    writeFileSync(join(proj, '.knowledge-graph', 'installed.json'), KG_WORK);
+    commitAll(repo.root, 'kg project in proj');
+    const wt = join(repo.tmp, 'wt');
+    gitc(repo.root, 'worktree', 'add', '-q', '-b', 'fix/w', wt, 'main');
+    editShared(join(wt, 'proj'), s => { delete s.pr; });
+    stage(join(wt, 'proj'), 'w.dart');
+    const home = join(repo.tmp, 'home'); mkdirSync(home);
+    const at = (command: string, cwd: string) => hookDecision({ command, cwd, sessionId: '' }, { userFile: join(home, 'none.json'), env: {}, handoff: false });
+    const inside = await at('git commit -m x', join(wt, 'proj'));
+    const viaMain = await at(`git -C ${join(wt, 'proj')} commit -m x`, proj);
+    assert(inside.lines.some(l => l.includes('change flow missing')) && same(viaMain, inside), 'E-2: the worktree\'s proj/ settings decide', `${show(viaMain)} want ${show(inside)}`);
+  }
+
+  console.error('\n📋 R-6: the parts of one line in two working copies');
+  {
+    const c = await copies('kg-wc6-');
+    gitc(c.g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(c.g.root, 'config', 'remote.origin.pushurl', c.g.repo.origin);
+    const p = readPacket(c.g.dir);
+    p.change.url = 'https://github.com/acme/app/pull/1';
+    p.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' };
+    writePacket(c.g.dir, p);
+    gitc(c.wt, 'commit', '-q', '-m', 'z');
+    const alone = await c.at(`git -C ${c.wt} push`);
+    assert(alone.code === 2 && alone.lines.some(l => l.startsWith('S3 push')), 'E-6 baseline: a push after a ready hand-over is blocked', show(alone));
+    const marked = await c.at(`gh pr ready --undo 1 && git -C ${c.wt} push`);
+    assert(marked.code === 0, 'E-6 / AC-4: mark-draft in the main copy frees the push from the worktree', show(marked));
+    gitc(c.g.root, 'push', '-q', 'origin', c.g.branch);
+    const p2 = readPacket(c.g.dir); p2.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' }; writePacket(c.g.dir, p2);
+    const later = await c.at(`git -C ${c.wt} push && gh pr ready 1`);
+    assert(!later.lines.some(l => l.includes('never pushed')), 'E-6: a push before mark-ready gives no never-pushed line', show(later));
+  }
+  {
+    const c = await copies('kg-wc17-'); // the switch is off in the main copy: the mark-draft that frees the push still withdraws the record
+    const p = readPacket(c.g.dir);
+    p.change.url = 'https://github.com/acme/app/pull/1';
+    p.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' };
+    writePacket(c.g.dir, p);
+    gitc(c.g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(c.g.root, 'config', 'remote.origin.pushurl', c.g.repo.origin);
+    editShared(c.g.root, s => { s.pr.enabled = false; });
+    gitc(c.wt, 'commit', '-q', '-m', 'z');
+    const r = await c.at(`gh pr ready --undo 1 && git -C ${c.wt} push`);
+    assert(r.code === 0 && readPacket(c.g.dir).handed_over.ready.at === '' && r.lines.filter(l => l.includes('back to draft')).length === 1, 'R-6: a push freed by a mark-draft withdraws the ready record, said once', `${show(r)} ${readPacket(c.g.dir).handed_over.ready.at}`);
+  }
+  {
+    const c = await copies('kg-wc7-'); // E-7: only the worktree says owner
+    points(c.g.root, 'agent'); points(c.wt, 'owner');
+    const inside = await c.at('git commit -m x', c.wt);
+    const r = await c.at(`git commit -m a && git -C ${c.wt} commit -m b`);
+    assert(inside.code === 2 && same(r, inside), 'E-7 / AC-4: refused with the worktree\'s lines', `${show(r)} want ${show(inside)}`);
+  }
+  {
+    const c = await copies('kg-wc8-'); // E-8: a skip in two working copies
+    const wt2 = c.addWorktree('wt2', 'feat/second');
+    stage(wt2, 'y.dart');
+    const second = secondPacket(c.g, 'feat/second');
+    const before = [readPacket(c.g.dir).gate_bypass.length, readPacket(second).gate_bypass.length];
+    const r = await c.at(`KG_PR_GATE_SKIP="rebase" git -C ${c.wt} commit -m a && git -C ${wt2} commit -m b`);
+    const after = [readPacket(c.g.dir).gate_bypass.length, readPacket(second).gate_bypass.length];
+    assert(r.code === 0 && r.lines.length === 1 && r.lines[0].startsWith('kg-pr-gate: bypassed (rebase)') && after[0] === before[0] + 1 && after[1] === before[1] + 1, 'E-8: one bypass line, a skip record on each packet', `${show(r)} ${before} -> ${after}`);
+  }
+  {
+    const c = await copies('kg-wc9-'); // E-23: each working copy causes a refusal
+    points(c.g.root, 'agent'); points(c.wt, 'owner');
+    stage(c.g.root, 'm.dart');
+    const r = await c.at(`git commit -m a && git -C ${c.wt} commit -m b`);
+    assert(r.code === 2 && r.lines.some(l => l.includes('main is the target branch')) && r.lines.some(l => l.includes(APPROVAL_LINE)) && !r.lines.some(l => l.includes('newer build')), 'E-23: the block lines of both working copies, no newer build', show(r));
+  }
+
+  console.error('\n📋 R-13, E-19, E-20: push, ready and merge with no number from the main copy into the worktree');
+  {
+    const c = await copies('kg-wc10-');
+    const up = join(c.g.repo.tmp, 'upstream.git'); gitc(c.g.repo.tmp, 'init', '-q', '--bare', up);
+    gitc(c.g.root, 'remote', 'add', 'upstream', up);
+    editShared(c.wt, s => { s.pr.remote = 'upstream'; });
+    const inside = await c.at('gh pr ready', c.wt);
+    const viaMain = await c.at(`cd ${c.wt} && gh pr ready`);
+    assert(inside.lines.some(l => l.includes('git push -u upstream')) && same(viaMain, inside), 'R-13 / E-19: the never-pushed line names the worktree\'s remote', `${show(viaMain)} want ${show(inside)}`);
+  }
+  {
+    const c = await copies('kg-wc11-'); // E-20: the worktree switches the check off
+    const p = readPacket(c.g.dir);
+    p.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' };
+    writePacket(c.g.dir, p);
+    editShared(c.wt, s => { s.pr.enabled = false; });
+    for (const cmd of ['git push', 'gh pr merge']) {
+      const inside = await c.at(cmd, c.wt);
+      const viaMain = await c.at(`cd ${c.wt} && ${cmd}`);
+      assert(same(viaMain, inside), `R-13 / E-20: ${cmd} with the switch off in the worktree answers as inside`, `${show(viaMain)} want ${show(inside)}`);
+    }
+  }
+
+  console.error('\n📋 R-4, R-14, E-21, E-25: a change named by its number');
+  const numbered = async (prefix: string): Promise<Awaited<ReturnType<typeof copies>>> => {
+    const c = await copies(prefix);
+    gitc(c.g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(c.g.root, 'config', 'remote.origin.pushurl', c.g.repo.origin);
+    const p = readPacket(c.g.dir); p.change.url = 'https://github.com/acme/app/pull/1'; writePacket(c.g.dir, p);
+    return c;
+  };
+  for (const [main, copy] of [['agent', 'owner'], ['owner', 'agent']] as const) {
+    const c = await numbered('kg-wc12-');
+    points(c.g.root, main); points(c.wt, copy);
+    const r = await c.at('gh pr ready 1');
+    assert(r.lines.some(l => l.startsWith('A1')) === (copy === 'owner'), `R-4 / AC-11: main ${main}, the branch's worktree ${copy}: the worktree's hand-over setting decides`, show(r));
+  }
+  {
+    const c = await numbered('kg-wc13-'); // E-21
+    editShared(c.g.root, s => { s.pr.enabled = false; });
+    const r = await c.at('gh pr ready 1');
+    assert(r.code === 2 && r.lines.some(l => l.includes('change flow missing')), 'E-21 / R-14: the main copy\'s switch decides', show(r));
+  }
+  {
+    const c = await numbered('kg-wc14-'); // E-25
+    const up = join(c.g.repo.tmp, 'upstream.git'); gitc(c.g.repo.tmp, 'init', '-q', '--bare', up);
+    gitc(c.g.root, 'remote', 'add', 'upstream', up);
+    editShared(c.wt, s => { s.pr.remote = 'upstream'; });
+    const r = await c.at('gh pr ready 1');
+    assert(r.lines.some(l => l.includes('git push -u origin')), 'E-25 / R-14: the never-pushed line names the main copy\'s remote', show(r));
+  }
+
+  console.error('\n📋 R-5: a session in a folder with no kg project');
+  {
+    const plain = realpathSync(mkdtempSync(join(tmpdir(), 'kg-wc15-'))); trash(plain);
+    const r = await hookDecision({ command: 'git commit -m x', cwd: plain, sessionId: '' }, { userFile: join(plain, 'none.json'), env: {} });
+    assert(r.code === 0 && r.lines.length === 0, 'R-5 / AC-12: not checked', show(r));
+  }
+}
 
 async function main(): Promise<void> {
   const a = await project('kg-xa-', 'fix/a', 'a.dart');
@@ -225,6 +467,9 @@ async function main(): Promise<void> {
     r = await decideA(`git -C ${wt} commit -m x`);
     assert(r.code === 2 && r.lines.join('\n') === [HEAD(wt), NOPKT('fix/bw')].join('\n'), 'E-15: a linked worktree of B is judged by B and named by its own folder', r.code + '|' + r.lines.join('\n'));
   }
+
+  console.error('\n📋 flow-faults: the shared settings of the working copy a command acts on decide, not the session folder\'s');
+  await workingCopies();
 
   console.error('\n📋 R-8: the docs name the rule');
   {

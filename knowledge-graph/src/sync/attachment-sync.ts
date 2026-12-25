@@ -1,6 +1,5 @@
 import { join, dirname } from 'path';
 import {
-  writeFileSync,
   readFileSync,
   mkdirSync,
   existsSync,
@@ -10,6 +9,7 @@ import {
 import { IStorage } from '../storage/interface.js';
 import { AttachmentRow, log } from '../types.js';
 import { stableStringify } from './format.js';
+import { writeFileWhole } from './write-file.js';
 
 /**
  * attachment-sync — the SEPARATE sync path for attachment BYTES metadata.
@@ -81,7 +81,7 @@ export function exportAttachment(row: AttachmentRow, syncDir: string): void {
     size_bytes: row.size_bytes,
   };
   const filePath = join(dir, `${row.sha256}.json`);
-  writeFileSync(filePath, stableStringify(payload) + '\n', 'utf-8');
+  writeFileWhole(filePath, stableStringify(payload) + '\n');
 }
 
 /**

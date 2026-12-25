@@ -472,4 +472,59 @@ import { hasRule } from './fixtures/rule-id.js';
   }
 }
 
+// flow-faults R-7 / R-8: a folder option of npm, pnpm or yarn names the package.json that is read
+{
+  const g = await makeGoodPacketCopy();
+  try {
+    const pkg = (dir: string, scripts: Record<string, string>) => { mkdirSync(join(g.root, dir), { recursive: true }); writeFileSync(join(g.root, dir, 'package.json'), JSON.stringify({ scripts })); };
+    pkg('.', { test: 'x', build: 'x' }); pkg('sub', { test: 'x' }); pkg('noscript', {});
+    mkdirSync(join(g.root, 'bare'), { recursive: true }); writeFileSync(join(g.root, 'bare', 'keep'), 'x');
+    symlinkSync('sub', join(g.root, 'link'));
+    commitAll(g.root, withRefs('packages', g.beadRef));
+    await reprove(g);
+    const judge = async (cmd: string): Promise<{ v: string[]; info: string[] }> => {
+      const id = await injectRun(g, cmd);
+      const r = await lint(g);
+      return { v: r.violations.filter(x => x.rule === 'X4' && x.item === id).map(x => x.reason), info: r.info.filter(l => l.startsWith('info: X4') && l.includes(id)) };
+    };
+    const clean = ['npm test --prefix sub', 'npm test --prefix=sub', 'npm test --prefix ./sub', 'npm -C sub test', 'npm run test -C sub', 'pnpm -C sub test', 'pnpm --dir sub run test', 'pnpm --dir=sub test', 'yarn --cwd sub test', 'yarn --cwd=sub run test',
+      'pnpm test --filter x' /* E-24 */, 'npm test -- --prefix sub' /* E-9 */, 'npm start', 'yarn workspace app test', 'npm t'];
+    for (const cmd of clean) { const r = await judge(cmd); assert(r.v.length === 0 && r.info.length === 0, `R-7: ${cmd}: no X4 line`, JSON.stringify(r)); }
+    const bad: Array<[string, string]> = [
+      ['npm --prefix sub run build', 'sub/package.json has no script "build"'], // E-10
+      ['npm test --prefix noscript', 'noscript/package.json has no script "test"'],
+      ['npm test --prefix bare', 'no bare/package.json at the head'],
+      ['pnpm -C bare test', 'no bare/package.json at the head'],
+      ['npm test -C=noscript', 'noscript/package.json has no script "test"'], // npm reads -C=X as -C X
+    ];
+    for (const [cmd, why] of bad) { const r = await judge(cmd); assert(r.v.length === 1 && r.v[0] === why, `R-7 / E-10: ${cmd}: ${why}`, JSON.stringify(r)); }
+    const unchecked = ['npm test -w app', 'npm test --workspaces', 'npm -ws test', 'pnpm -r test', 'pnpm --filter app test', 'npm run --silent test' /* E-12 */, 'npm --loglevel silent test',
+      'npm --prefix sub --prefix noscript test', 'pnpm test --dir sub', 'yarn test --cwd sub', 'npm test --prefix /tmp', 'npm test --prefix link', 'yarn --cwd bare test', 'npm test -w=app', 'npm test -ws=true'];
+    for (const cmd of unchecked) { const r = await judge(cmd); assert(r.v.length === 0 && r.info.length === 1, `R-8: ${cmd}: the "not checked" line, no violation`, JSON.stringify(r)); }
+  } finally { g.cleanup(); }
+}
+
+// flow-faults E-11: the kg project in a subfolder of the repository: the folder under the project decides, never the same name at the top
+{
+  const repo = makeRepo('kg-pr-e11-');
+  try {
+    const mod = await import('../src/pr/lint.js') as unknown as { packageScriptCheck?: (root: string, rev: string, words: string[], read?: Map<string, string | null>) => { kind: string; reason?: string } };
+    const pkg = (dir: string, scripts: Record<string, string>) => { mkdirSync(join(repo.root, dir), { recursive: true }); writeFileSync(join(repo.root, dir, 'package.json'), JSON.stringify({ scripts })); };
+    pkg('proj/sub', { test: 'x' }); pkg('sub', { build: 'x' }); pkg('other', { test: 'x' });
+    writeFileSync(join(repo.root, 'proj', 'keep'), 'x');
+    commitAll(repo.root, 'packages');
+    const at = (cmd: string) => mod.packageScriptCheck?.(join(repo.root, 'proj'), 'HEAD', cmd.split(' '));
+    assert(at('npm test --prefix sub')?.kind === 'ok', 'E-11: proj/sub/package.json is read', JSON.stringify(at('npm test --prefix sub')));
+    assert(at('npm --prefix sub run build')?.reason === 'sub/package.json has no script "build"', 'E-11: the top sub/ does not count', JSON.stringify(at('npm --prefix sub run build')));
+    // one lint shares one cache: the project's own file and `--prefix ..` (the top one) are two files, in either order
+    pkg('.', { lint: 'x' }); pkg('proj', { build: 'x' }); commitAll(repo.root, 'two more packages');
+    for (const order of [['npm run build', 'npm run build --prefix ..'], ['npm run build --prefix ..', 'npm run build']]) {
+      const read = new Map<string, string | null>();
+      const got = order.map(cmd => [cmd, mod.packageScriptCheck!(join(repo.root, 'proj'), 'HEAD', cmd.split(' '), read).kind] as const);
+      assert(got.every(([cmd, kind]) => kind === (cmd.includes('--prefix') ? 'problem' : 'ok')), `R-7: a shared cache keeps the two files apart (${order.join(' then ')})`, JSON.stringify(got));
+    }
+    assert(at('npm test --prefix other')?.reason === 'no other/package.json at the head', 'E-11: a folder missing under the project is not looked up at the top', JSON.stringify(at('npm test --prefix other')));
+  } finally { repo.cleanup(); }
+}
+
 finish();

@@ -44,6 +44,7 @@ Does not:
 - `src/sync/status.ts`
 - `src/sync/sync-base.ts`
 - `src/sync/sync-gate.ts`
+- `src/sync/write-file.ts`
 - `src/tools/attachment.ts`
 - `src/import-progress.ts`
 
