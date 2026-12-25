@@ -1,0 +1,201 @@
+
+📋 A: the pure model
+  ❌ R-4: doubtLine is one line of at most 80 characters for any reason — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts
+  ❌ R-4: doubtLine is undefined without a present doubt — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts
+  ❌ R-9: mergeVerdicts is commutative, associative, idempotent and keeps the right answer — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts
+  ❌ E-2: a malformed element is dropped — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts
+
+📋 B: the handler
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-b1-ICVGs9/db/knowledge
+[knowledge-graph] Validation evidence for n1: wrong
+[knowledge-graph] Validated chunk n1: action=refute, confidence=0.800, lifecycle=validated
+  ❌ R-1: refute without a kind (E-3: an old client) is refused as validation with its message — : accepted
+[knowledge-graph] Validation evidence for n1: wrong
+[knowledge-graph] Validated chunk n1: action=refute, confidence=0.635, lifecycle=validated
+  ❌ R-1: refute with an unknown kind is refused as validation with its message — : accepted
+[knowledge-graph] Validation evidence for n1:    
+[knowledge-graph] Validated chunk n1: action=refute, confidence=0.455, lifecycle=validated
+  ❌ R-1: refute with empty evidence is refused as validation with its message — : accepted
+[knowledge-graph] Validated chunk n1: action=refute, confidence=0.260, lifecycle=validated
+  ❌ R-1: refute with no evidence is refused as validation with its message — : accepted
+[... 99 lines cut from this case ...]
+  ✅ R-11: guard: nothing is created
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] Daemon spawned on port 64130
+  ✅ R-16: guard: the note has a sync file
+  ❌ R-16: a refute without a kind answers with the refusal and writes nothing — {"id":"e2a948d8-0eb0-4fb3-a258-2d66c7b95f17","action":"refuted","confidence":0.35,"validation_count":0,"refutation_count":1,"lifecycle":"active","auto_promoted":false}
+  ❌ R-1: the tool call is refused too and the sync file stays byte-identical — accepted
+  ❌ R-16: a refute with a kind stores by `dashboard` and the sync file holds it — {
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "fact",
+  "content": "a dashboard note",
+  "content_hash": "sha256:7e53e218919260363b50e0fa825261f035248ca5ec35a862f8bf468837b71728",
+  "created_at": "2026-12-24T07:41:50.701Z",
+  "domain": "ed",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "ed",
+    "x"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "refuted",
+  "source": "",
+  "summary": "dash",
+  "sync_id": "e2a948d8-0eb0-4fb3-a258-2d66c7b95f17",
+  "tags": [],
+  "updated_at": "2026-12-24T07:41:51.061Z",
+  "version": 1
+}
+
+  ❌ E-4: a learning keeps its verdict here, by the session, and writes no sync file
+
+📋 C: storage
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-c-kuzu-zn8ZZK/db/knowledge
+  ❌ R-13: kuzu after create: get, list and both vector searches read the list —    
+  ❌ R-13: kuzu after an update without an embedding: get, list and both vector searches read the list —    
+  ❌ R-13: kuzu after an update with a new embedding: get, list and both vector searches read the list —    
+  ❌ R-13: kuzu after a new embedding that does not name it: get, list and both vector searches read the list —    
+  ❌ R-13: kuzu a chunk without verdicts reads an empty list
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] SurrealStorage initialized at $TMPDIR/kg-doubt-c-surreal-gIPJst/db/knowledge
+  ❌ R-13: surreal after create: get, list and both vector searches read the list —    
+  ❌ R-13: surreal after an update without an embedding: get, list and both vector searches read the list —    
+  ❌ R-13: surreal after an update with a new embedding: get, list and both vector searches read the list —    
+  ❌ R-13: surreal after a new embedding that does not name it: get, list and both vector searches read the list —    
+  ❌ R-13: surreal a chunk without verdicts reads an empty list
+[knowledge-graph] SurrealStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-c-old-hhPOfr/db/knowledge
+  ❌ R-13: a Kuzu database made before this change opens — threw: Runtime exception: Chunk table does not have property verdicts.
+
+📋 D: tool results and lists
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-d1-M3fZmK/db/knowledge
+[knowledge-graph] Embedding failed, falling back to keyword-only search: Error: down
+    at Object.embed (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:379:64)
+    at Retriever.search (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/engine/retriever.ts:49:44)
+    at surfaces (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:379:88)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:399:65)
+    at async check (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:46:9)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:399:5)
+    at async withStorage (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:72:9)
+    at async partD (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:396:3)
+    at async main (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:603:20)
+[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 1 decisions
+[knowledge-graph] state_resume: project proj -> 0 context, 0 open tasks, 0 plans, 1 decisions, 0 orphaned
+  ❌ R-5: knowledge_query vector shows exactly one doubt line — [{"id":"d","content":"Text of d","metadata":{"summary":"The odds rule","keywords":["ed"],"domain":"ed","category":"decision","importance":"medium","layer":"core-knowledge","entities":[],"tags":[],"source":"","version":1,"created_at":"2026-12-10T10:00:00Z","updated_at":"2026-12-24T07:42:12.677Z","con
+  ❌ R-5: knowledge_query governing_rules shows exactly one doubt line — [{"id":"g","summary":"Summary of g","category":"rule","confidence":0.5,"lifecycle":"active","updated_at":"2026-12-24T07:42:12.682Z","content":"Text of g","governs":["d"]}]
+  ❌ R-5: knowledge_query keyword-only shows exactly one doubt line — [{"id":"d","content":"Text of d","metadata":{"summary":"The odds rule","keywords":["ed"],"domain":"ed","category":"decision","importance":"medium","layer":"core-knowledge","entities":[],"tags":[],"source":"","version":1,"created_at":"2026-12-10T10:00:00Z","updated_at":"2026-12-24T07:42:12.677Z","con
+  ❌ R-5: knowledge_list shows exactly one doubt line — [{"id":"d","sync_id":"d","issue_ref":"","summary":"The odds rule","domain":"ed","category":"decision","importance":"medium","layer":"core-knowledge","source":"","version":1,"updated_at":"2026-12-24T07:42:12.677Z","tags":[],"confidence":0.5,"effective_confidence":0.5,"lifecycle":"active","validation_
+  ❌ R-5: issue_show linked shows exactly one doubt line — [{"id":"d","category":"decision","summary":"The odds rule","created_at":"2026-12-10T10:00:00Z","lifecycle":"active","tags":[]}]
+  ❌ R-5: issue_briefs linked shows exactly one doubt line — [{"id":"d","category":"decision","summary":"The odds rule","created_at":"2026-12-10T10:00:00Z","lifecycle":"active","tags":[]}]
+  ❌ R-5: state_checkpoint json shows exactly one doubt line — [{"id":"d","summary":"The odds rule","domain":"ed","created_at":"2026-12-10T10:00:00Z"}]
+  ❌ R-5: state_resume json shows exactly one doubt line — [{"id":"d","summary":"The odds rule","domain":"ed","created_at":"2026-12-10T10:00:00Z"}]
+  ❌ R-5: state_resume markdown shows exactly one doubt line — "# Session Resume — what you were doing\n\n## Active context\n_No recorded context yet._\n\n## Active plan\n_No active plan._\n\n## Open tasks (0)\n_No open tasks._\n\n## Orphaned — you meant to do these but forgot (0)\n_Nothing untouched for more than 7 days._\n\n## Recent decisions (1)\n- [ed] The
+  ❌ R-8: every kept verdict with kind, action, by, at, text and about — []
+  ❌ R-8: the field is absent when there is no evidence — {"id":"g","category":"rule","summary":"Summary of g"}
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-d2-aHrm6x/db/knowledge
+[knowledge-graph] Embedding failed, falling back to keyword-only search: Error: down
+    at Object.embed (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:379:64)
+    at Retriever.search (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/engine/retriever.ts:49:44)
+    at surfaces (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:379:88)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:420:19)
+    at async check (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:46:9)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:419:5)
+    at async withStorage (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:72:9)
+    at async partD (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:417:3)
+    at async main (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:603:20)
+[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 1 decisions
+[knowledge-graph] state_resume: project proj -> 0 context, 0 open tasks, 0 plans, 1 decisions, 0 orphaned
+  ✅ R-5: guard: knowledge_query vector has no doubt key or line
+  ✅ R-5: guard: knowledge_query governing_rules has no doubt key or line
+  ✅ R-5: guard: knowledge_query keyword-only has no doubt key or line
+  ✅ R-5: guard: knowledge_list has no doubt key or line
+  ✅ R-5: guard: issue_show linked has no doubt key or line
+  ✅ R-5: guard: issue_briefs linked has no doubt key or line
+  ✅ R-5: guard: state_checkpoint json has no doubt key or line
+  ✅ R-5: guard: state_resume json has no doubt key or line
+  ✅ R-5: guard: state_resume markdown has no doubt key or line
+  ✅ E-6: guard: neither is returned
+  ❌ E-6: a doubt on a superseded or archived chunk shows nowhere in search — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-d3-RNaeKU/db/knowledge
+[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 10 decisions
+[knowledge-graph] Validation evidence for no: gone
+[knowledge-graph] Validated chunk no: action=refute, confidence=0.350, lifecycle=active
+[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 10 decisions
+[knowledge-graph] state_resume: project p -> 0 context, 0 open tasks, 0 plans, 10 decisions, 0 orphaned
+  ❌ R-2: recent_decisions drops it and still returns the newest ones up to the limit — 10/10 ok9,ok8,ok7,ok6,ok5,ok4,ok3,ok2,ok1,ok0
+  ❌ R-2: state_resume drops it too — ["ok9","ok8","ok7","ok6","ok5","ok4","ok3","ok2","ok1","ok0"]
+  ❌ R-2: issue_orphans drops it — ["no","ok11","ok10","ok9","ok8","ok7","ok6","ok5","ok4","ok3","ok2","ok1","ok0"]
+[knowledge-graph] Validation evidence for nearno: gone
+[knowledge-graph] Validated chunk nearno: action=refute, confidence=0.350, lifecycle=active
+[knowledge-graph] Stored chunk: 298c401b-ae14-4f01-b0e7-a5851588d958 with 0 auto-links
+[knowledge-graph] Created issue: knowle-bttp10i (chunk 298c401b-ae14-4f01-b0e7-a5851588d958)
+  ❌ R-2: the back-scan of issue_create names neither the auto-band nor the border refuted chunk — {"id":"298c401b-ae14-4f01-b0e7-a5851588d958","auto_links":[],"warnings":[],"issue_ref":"knowle-bttp10i","next_step":"Auto-linked 13. 2 candidate(s) (3 shown, issue_orphans lists all): issue_link the relevant ones. 1 earlier bead(s) read alike (hints): show the person; for a hotfix propose issue_relate {relation: \"fixes\"} (kg links confirm). Anchor: state_set_context{current_issue: \"knowle-bttp10i\"}.","auto_linked_chunks":[{"id":"no","similarity":1},{"id":"ok0","similarity":0.9},{"id":"ok1","similarity":0.9}],"auto_linked_total":13,"candidate_orphans":[{"id":"near","similarity":0.62,"title":"Summary of near"},{"id":"nearno","similarity":0.62,"title":"Summary of nearno"}],"candidate_total":2,"related_beads":[{"ref":"kg-b1","title":"Summary of b1","status":"open","score":0.9}],"related_total":1}
+  ❌ R-2: and makes no edge to it
+  ❌ R-2: knowledge_list still shows it with its lifecycle
+[knowledge-graph] KuzuStorage closed
+
+📋 E: the words
+  ❌ R-14: the lifecycle skill is written around the three kinds
+  ❌ R-14: the exploring skill says evidence first — ## When results disagree
+
+1. Prefer the higher lifecycle (canonical > promoted > validated > active > hypothesis), then the higher effective confidence, then the newer one.
+2. Still unclear: ask the user which holds; do not pick silently.
+3. Then record it: `knowledge_validate` with `action: refute` and evidence on the wrong one, `action: confirm` on the right one.
+
+
+  ❌ R-14: the refute example in skills/kg-exploring/SKILL.md carries evidence_kind — 3. Then record it: `knowledge_validate` with `action: refute` and evidence on the wrong one, `action: confirm` on the right one.
+  ❌ R-14: the rule row is at most 120 characters and the rule at most 3,000 — undefined 2753
+  ❌ R-14: the condensed text of kg setup says the kinds and the doubt — ## Lifecycle Rules (from kg-lifecycle)
+
+- State machine: hypothesis →[3x confirm + conf>=0.85]→ validated →[golden evidence]→ promoted →[conf>=0.9]→ canonical
+- Direct path: active →[promote]→ promoted (for fact/rule/workflow)
+- Validate: always include evidence (hook blocks without it). Prefixes: user:, docs:, code:, tests:, task:
+- Promote: requires ALL 4 golden evidence sources in reason: [docs:path] [code:path:line] [tests:path] [task:issue-id]
+- Refute: confidence < 0.2 → refuted. Confirm refuted chunk with conf >= 0.2 → revives to hypothesis`);
+  }
+
+  // --- Pointer to sub-skills ---
+  sections.push(`## Detailed Workflows
+
+For complete workflows, load the skill by name (.claude/skills/<name>/SKILL.md):
+- kg-storing — full storing workflow, category decision table, source rules
+- kg-exploring — search workflow, trust assessment, filter tips
+- kg-lifecycle — validation, promotion, go
+
+📋 F: hook and terminal texts
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-f-83AE9S/work/.knowledge-graph/data/knowledge
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] Daemon spawned on port 64203
+  ✅ R-5: guard: edit hook without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: kg issue show without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: kg query without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: prompt hook without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: session start without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: the close confirm list has no doubt line
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-f-a4W70S/work/.knowledge-graph/data/knowledge
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] Daemon spawned on port 64240
+  ❌ R-5: edit hook shows the doubt line once per doubted note (3) — "    decision d1000000: The withdrawal needs three steps because the gateway rejects a single step flow above five hundred dollars in every region we ship\n    rule f1000000: A retry limit of five applies\n  e1000000 fact: Odds come from the provider (0.80)"
+  ❌ R-5: kg issue show shows the doubt line once per doubted note (2) — "d1000000 decision The withdrawal needs three steps because the gateway rejects a single step flow above five hundred dollars in every region we ship\nf1000000 rule A retry limit of five applies"
+  ❌ R-5: kg query shows the doubt line once per doubted note (3) — "  N  [ed] (decision) The withdrawal needs three steps because the gateway rejects a single step flow above five hundred dollars in every region we ship\n         Text of d1000000-0000-4000-8000-000000000000\n  N  [ed] (fact) Odds come from the provider\n         Text of e1000000-0000-4000-8000-000000000000\n  N  [ed] (rule) A retry limit of five applies\n         Text of f1000000-0000-4000-8000-000000000000"
+  ❌ R-5: prompt hook shows the doubt line once per doubted note (1) — "Hits: d1000000 The withdrawal needs three steps because the gateway rejects a single step flow above five hundred …"
+  ❌ R-5: session start shows the doubt line once per doubted note (1) — "Decisions: [ed] The withdrawal needs three steps because the gateway rejects a single step flow above five hundred dollars in ever…"
+  ❌ R-5: the confirm list of a bead close shows it once — Closed kg-b1. Confirm each linked rule that held in this work (skip any that did not):
+knowledge_validate {id: "f1000000-0000-4000-8000-000000000000", action: "confirm", evidence: "held in kg-b1"} -- A retry limit of five applies
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-f2-ySBe4N/work/.knowledge-graph/data/knowledge
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] Daemon spawned on port 64262
+  ❌ R-2: the close confirm list leaves the refuted rule out — Closed kg-b1. Confirm each linked rule that held in this work (skip any that did not):
+knowledge_validate {id: "good", action: "confirm", evidence: "held in kg-b1"} -- A rule that holds
+knowledge_validate {id: "bad", action: "confirm", evidence: "held in kg-b1"} -- A rule that was refuted
+
+📊 Results: 21 passed, 82 failed

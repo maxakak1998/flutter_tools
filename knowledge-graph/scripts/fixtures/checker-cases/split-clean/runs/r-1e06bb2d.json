@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-1"
+  ],
+  "steps": "gh pr list --state open; for each worktree branch not merged: git diff --numstat origin/main...<branch> -- knowledge-graph/src/pr/cli.ts; read src/pr/cli.ts for the command and helper list (capture of the start state, content unchanged)",
+  "by": "session:author",
+  "file_name": "evidence/d80468a4-ev1.txt",
+  "file_kind": "log",
+  "file_sha256": "d80468a49da01d317db325b9642992cc3900ed600d1c203b9e824119a220b76b",
+  "file_bytes": 3719,
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:58:34.307Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-1e06bb2d"
+}

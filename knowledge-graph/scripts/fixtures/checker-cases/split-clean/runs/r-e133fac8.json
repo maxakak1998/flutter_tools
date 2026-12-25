@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-8"
+  ],
+  "steps": "add src/pr/commands/zz-trial.ts importing child_process, run npx tsx scripts/pr-runner-test.ts C; append a request naming issue_close to src/pr/commands/coverage.ts, run npx tsx scripts/coverage-close-test.ts C; undo both",
+  "by": "session:author",
+  "file_name": "evidence/ecc1a950-ev8.txt",
+  "file_kind": "log",
+  "file_sha256": "ecc1a950adf6bbdd1ca88f9fadd4ef669cf1c7e30d91d2831c4f7d57aaac9aec",
+  "file_bytes": 2305,
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:48:01.372Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-e133fac8"
+}

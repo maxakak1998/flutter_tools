@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-10"
+  ],
+  "steps": "git fetch origin; git diff origin/main...HEAD -- src/version.ts",
+  "by": "session:author",
+  "file_name": "evidence/49273e35-aos-ev10-version.diff",
+  "file_kind": "other",
+  "file_sha256": "49273e35728157cb8d03cbd5ebaffbf327d708cb3a53612c7b84a0b35a432bee",
+  "file_bytes": 930,
+  "exit_code": 0,
+  "started_at": "2026-12-24T23:37:56.107Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:76887d0a6d372b289decb87fd04202a1ba9f5d7c0f7e342adbc08954c2491ae1",
+  "head_sha": "a6b469fcfe2688bf171f9df6b10b9c4a806cac0c",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-99c29e1b"
+}

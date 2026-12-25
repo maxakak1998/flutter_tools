@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-11"
+  ],
+  "steps": "git fetch origin; git diff --name-status origin/main...HEAD -- scripts/",
+  "by": "session:author",
+  "file_name": "evidence/eba2137b-aos-ev11-scripts.txt",
+  "file_kind": "log",
+  "file_sha256": "eba2137bc00a18860abbbb6015b6682f7ee211cb3c3e4a0c6045e0f59b944594",
+  "file_bytes": 571,
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:57:56.237Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:7e1213fd9890b0378a2a66caf14d6cab6be70257e774a0a21af06e5e7235ea3b",
+  "head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-b221e54c"
+}

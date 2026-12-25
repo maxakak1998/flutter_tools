@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-5"
+  ],
+  "command": "bash scripts/run-suite-parallel.sh scripts/approvals-settings-test.ts scripts/approvals-gate-test.ts scripts/approvals-store-test.ts scripts/approvals-chat-test.ts scripts/approval-words-test.ts scripts/approvals-hooks-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T23:29:37.753Z",
+  "duration_ms": 70648,
+  "output_sha256": "1b58ba24c16f0ef4ba45d7910672736c1c747dc4cf9fee5e0b47b52d37a8e32c",
+  "output_bytes": 298,
+  "tail": "logs: $TMPDIR//kg-suite.EPjcQk\nPASS scripts/approvals-settings-test.ts 12s -\nPASS scripts/approval-words-test.ts 16s -\nPASS scripts/approvals-chat-test.ts 35s -\nPASS scripts/approvals-store-test.ts 50s -\nPASS scripts/approvals-hooks-test.ts 25s -\nPASS scripts/approvals-gate-test.ts 67s -\nWALL 71s",
+  "diff_hash": "sha256:76887d0a6d372b289decb87fd04202a1ba9f5d7c0f7e342adbc08954c2491ae1",
+  "head_sha": "a6b469fcfe2688bf171f9df6b10b9c4a806cac0c",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-bde32398"
+}

@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-13"
+  ],
+  "command": "npx tsx scripts/pr-packet-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:53:14.132Z",
+  "duration_ms": 100652,
+  "output_sha256": "6c6e65a7090121fbb91880a59e9bf7ef966f1182488edab2b896d2cac91f6391",
+  "output_bytes": 3541,
+  "tail": "  ✅ with every file\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-RPp95B/work\n  ✅ an old hotfix packet opens as full, with the info line\n  ✅ rebind --full is gone: usage error\n  ✅ diff-hash prints the hash; base and head on stderr\n  ✅ the same hash from the lib/ subfolder\n  ✅ modules --diff maps the changed path to its module\n  ✅ modules --paths text output\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-rwhO2z/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-rwhO2z/work\n  ✅ status: every slot ok for the good packet\n  ✅ status --json: an emptied file is missing\n  ✅ status exits 1 when a slot has problems\n  ✅ items: kg change new exits 0\n  ✅ items: the fixture Epic has criteria\n  ✅ items: one entry per criterion, in Epic order\n  ✅ items: each value is the sha256 of the criterion text\n  ✅ LOW-5: --packet ../../x is refused as a bad id\n\n📊 Results: 63 passed, 0 failed",
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-7d5019a8"
+}

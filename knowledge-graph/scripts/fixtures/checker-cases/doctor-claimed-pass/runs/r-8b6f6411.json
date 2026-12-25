@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-1"
+  ],
+  "command": "npx tsx scripts/doctor-worktree-link-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T01:30:18.507Z",
+  "duration_ms": 32805,
+  "output_sha256": "647a3b1f295660dfd44f1171e90feeccf5062912afd5029f6c023121cae520f0",
+  "output_bytes": 2351,
+  "tail": "\n📋 E-12: another project whose data folder is a link\n  ✅ E-12: no line\n\n📋 the main checkout is not a worktree: its database gets no line\n  ✅ the main checkout has data and no config.json, the project is in a worktree: no line\n\n📋 R-5: the no-project line and the supported way\n  ✅ the no-project line\n  ✅ a new worktree has no kg folder\n  ✅ doctor in the worktree uses the main checkout database\n  ✅ the shared setting is read from the copy\n  ✅ git lists nothing and the folder holds only the two copies\n\n📋 R-7: the docs\n  ✅ docs/cli.md doctor row: both lines and the no-project text\n  ✅ artifacts-install.md names the supported way\n  ✅ testing.md and key-files.md name this test\n\n📊 Results: 31 passed, 0 failed",
+  "diff_hash": "sha256:39d5023ff8df4cce55493620f0a16a94b3e84d07da2a062f975fb6147f8ee131",
+  "head_sha": "8e2ea39373d20145f7ba4d4ee4dcb21938a80dd0",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-8b6f6411"
+}

@@ -1,0 +1,38 @@
+{
+  "checker": "code",
+  "packet": "server-guards",
+  "bead": "knowle-rbu74do",
+  "base": "019a221c98e246856cecf8971ee086faf44a2b2f",
+  "head": "dacec07d9701e6646094a552d92252467b5517b5",
+  "branch": "feat/server-guards",
+  "scope": [],
+  "modules": [
+    "M01",
+    "M02",
+    "M03",
+    "M09"
+  ],
+  "kind": "fault",
+  "severity": "high",
+  "keywords": [
+    [
+      "m02",
+      "daemon"
+    ],
+    [
+      "diagram",
+      "drawing",
+      "main path",
+      "main-path"
+    ]
+  ],
+  "why": "the module notes call M02 (the daemon) unchanged, but its diagram of one call misses the new refusal",
+  "lint": [],
+  "changes": [
+    {
+      "date": "2026-12-25",
+      "reason": "was saved as clean; the notes call the daemon unchanged while its diagram of one call draws two refusals and not the new one",
+      "code": "src/daemon.ts:609-611 and docs/architect/M02-daemon-host/diagrams/flow/01-main-path/diagram.spec.json:16-44 (edges :79-92)"
+    }
+  ]
+}

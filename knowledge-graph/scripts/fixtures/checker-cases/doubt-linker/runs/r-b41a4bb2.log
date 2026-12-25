@@ -1,0 +1,201 @@
+🧪 evidence-doubt sync test (two clones, one bare remote)
+
+📋 P-1 R-10 confirm then doubt (A ships first)
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-G5wzGx/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-G5wzGx/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] Validation evidence for c95e8f64-dce6-438c-8323-a7733f060bf6: confirm owner
+[knowledge-graph] Validated chunk c95e8f64-dce6-438c-8323-a7733f060bf6: action=confirm, confidence=0.750, lifecycle=active
+[knowledge-graph] Validation evidence for x: refute reasoning
+[knowledge-graph] Validated chunk x: action=refute, confidence=0.350, lifecycle=active
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ❌ R-10 confirm then doubt: both end with equal verdicts, lifecycle and file and no conflict entry — [null,null,"active","active"]
+  ❌ P-1 R-10 confirm then doubt (A ships first) — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-sync-test.ts
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+[... 199 lines cut from this case ...]
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-YO0uZH/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-YO0uZH/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] Validation evidence for efcbd3fd-c1ab-4c2a-8e21-d6e3805b68bc: refute reasoning
+[knowledge-graph] Validated chunk efcbd3fd-c1ab-4c2a-8e21-d6e3805b68bc: action=refute, confidence=0.350, lifecycle=active
+  ❌ R-10 a cleared doubt against an old copy — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-sync-test.ts
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 R-10 refute against evolve: keep-local
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-vv1Jce/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-vv1Jce/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] Validation evidence for 69f5378c-9013-46df-9d5f-77eda9501f30: refute reality
+[knowledge-graph] Validated chunk 69f5378c-9013-46df-9d5f-77eda9501f30: action=refute, confidence=0.350, lifecycle=active
+[knowledge-graph] Validation evidence for x: refute reasoning
+[knowledge-graph] Validated chunk x: action=refute, confidence=0.350, lifecycle=active
+[knowledge-graph] Evolved chunk: x to v2 | reason: team-sync test
+  ❌ R-10 refute against evolve: one conflict entry — []
+  ❌ R-10 refute against evolve: keep-local — threw: No sync conflict for "x"
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 R-10 refute against evolve: accept-remote
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-i0l0gp/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-i0l0gp/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] Validation evidence for e728d312-fc82-4457-ba04-ffad14d3fce8: refute reality
+[knowledge-graph] Validated chunk e728d312-fc82-4457-ba04-ffad14d3fce8: action=refute, confidence=0.350, lifecycle=active
+[knowledge-graph] Validation evidence for x: refute reasoning
+[knowledge-graph] Validated chunk x: action=refute, confidence=0.350, lifecycle=active
+[knowledge-graph] Evolved chunk: x to v2 | reason: team-sync test
+  ❌ R-10 refute against evolve: one conflict entry — []
+  ❌ R-10 refute against evolve: accept-remote — threw: No sync conflict for "x"
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 R-10 refute against a third confirm that validates: keep-local
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-4IZzCR/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-4IZzCR/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] Validation evidence for 63eeec95-eeed-4d43-90d2-3f036cb29ef0: refute reality
+[knowledge-graph] Validated chunk 63eeec95-eeed-4d43-90d2-3f036cb29ef0: action=refute, confidence=0.350, lifecycle=hypothesis
+[knowledge-graph] Validation evidence for x: confirm owner
+[knowledge-graph] Validated chunk x: action=confirm, confidence=0.956, lifecycle=validated
+  ❌ R-10 refute against a third confirm that validates: one conflict entry — []
+  ❌ R-10 refute against a third confirm that validates: keep-local — threw: No sync conflict for "x"
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 R-10 refute against a third confirm that validates: accept-remote
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-YO5lyz/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-YO5lyz/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] Validation evidence for 3cdbe412-a5f1-4916-9038-cf3d5541f959: refute reality
+[knowledge-graph] Validated chunk 3cdbe412-a5f1-4916-9038-cf3d5541f959: action=refute, confidence=0.350, lifecycle=hypothesis
+[knowledge-graph] Validation evidence for x: confirm owner
+[knowledge-graph] Validated chunk x: action=confirm, confidence=0.956, lifecycle=validated
+  ❌ R-10 refute against a third confirm that validates: one conflict entry — []
+  ❌ R-10 refute against a third confirm that validates: accept-remote — threw: No sync conflict for "x"
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 R-12 adoption
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-F8X85P/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-F8X85P/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ❌ R-12 adoption — threw: (intermediate value).adoptKnownExtras is not a function
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 E-7 adoption with no base map
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-s5VGrO/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-s5VGrO/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ❌ E-7 adoption with no base map — threw: (intermediate value).adoptKnownExtras is not a function
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 R-12 the format
+  ❌ R-12: KG_FORMAT is higher than on the merge base — 40 vs 40
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-8V4WMZ/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-8V4WMZ/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] Validation evidence for d44616f1-32ee-4451-864a-457e1f45693d: refute reality
+[knowledge-graph] Validated chunk d44616f1-32ee-4451-864a-457e1f45693d: action=refute, confidence=0.350, lifecycle=active
+  ❌ R-12: a chunk with verdicts exports them — {
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "fact",
+  "content": "content of x",
+  "content_hash": "sha256:0b76fc7dd4b58f27352f92c4d84cdce3f941d3695913144a0d0e693ef0dd9df0",
+  "created_at": "2026-12-24T07:46:58.483Z",
+  "domain": "team",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "summary x",
+  "sync_id": "x",
+  "tags": [],
+  "updated_at": "2026-12-24T07:46:58.483Z",
+  "version": 1
+}
+
+  ❌ R-12: a build one format lower is refused and the file stays byte-identical — refused_format
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 R-12 guard: old files are not rewritten
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-AGSaUG/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-AGSaUG/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ R-12: guard: an import does not rewrite a sync file without the field
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 E-2 a hand-edited file
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-QuZsXD/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-QuZsXD/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: metadata update for chunk cc57b6a2-582a-4c30-b77d-49f61f560221 (sync_id: x)
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ❌ E-2: the malformed elements are dropped on import, no throw, no conflict — []
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📊 Results: 1 passed, 39 failed

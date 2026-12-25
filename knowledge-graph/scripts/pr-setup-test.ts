@@ -98,6 +98,10 @@ try {
   c = check();
   assert(c.status === 0 && named(c.out).length === 0, 'E-3: only another file differs: no information line', c.out);
 
+  restore(); edit(join(copy, 'VALIDATION_PROMPT.md')); commitCopy();
+  c = check();
+  assert(c.status === 0 && named(c.out).length === 1 && named(c.out)[0] === info('VALIDATION_PROMPT.md').replace('newer review rules', 'newer validation rules'), 'knowle-nj1tn3i R-15: a differing validate text: its own information line, exit 0', c.out);
+
   const k1 = (what: string) => {
     c = check();
     assert(c.status === 1 && c.fails.some(l => l.includes('K1 template')) && named(c.out).length === 0, `E-4: ${what}: the K1 line and no information line`, c.out);

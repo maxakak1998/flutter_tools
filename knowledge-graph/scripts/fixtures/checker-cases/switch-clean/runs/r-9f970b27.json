@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-9"
+  ],
+  "command": "npx tsx scripts/team-onboarding-test.ts E2",
+  "exit_code": 0,
+  "started_at": "2026-12-24T23:33:07.493Z",
+  "duration_ms": 2014,
+  "output_sha256": "2a45432d0f95261a5cdfee849b5b6a43d31362b929b20ea888fa6417505b5cf9",
+  "output_bytes": 538,
+  "tail": "team onboarding test (spec 8.3, TR4)\n\n[Part E2] ARTIFACTS_HASH (R9: one format, one artifact set)\n  ok   E2: the shipped artifacts hash equals ARTIFACTS_HASH (after changing an artifact: raise KG_FORMAT, set ARTIFACTS_HASH)\n  ok   E2: ARTIFACTS_HASH changed since the branch point, so KG_FORMAT must be raised\n  ok   E2: a repo with one commit and no origin/main is skipped with a note\n  ok   E2: a committed hash change without a KG_FORMAT raise fails\n  ok   E2: a hash change with a KG_FORMAT raise passes\n\nResults: 5 passed, 0 failed\n",
+  "diff_hash": "sha256:76887d0a6d372b289decb87fd04202a1ba9f5d7c0f7e342adbc08954c2491ae1",
+  "head_sha": "a6b469fcfe2688bf171f9df6b10b9c4a806cac0c",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-9f970b27"
+}

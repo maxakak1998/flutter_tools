@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-8"
+  ],
+  "command": "npx tsx scripts/approvals-switch-test.ts F",
+  "exit_code": 0,
+  "started_at": "2026-12-24T23:33:05.918Z",
+  "duration_ms": 543,
+  "output_sha256": "7d5f4484cf415343d1f9520409b3ed46011eda2335c838da5fbcca093fea6dfb",
+  "output_bytes": 1407,
+  "tail": "  ✅ R-12: skill does not say to ask whatever pr.approvals says\n  ✅ R-12: skill says \"whatever the setting says\" only of an urgent packet\n  ✅ R-12: spec section 1 says what owner and agent mean\n  ✅ R-12: spec section 1 does not say to ask whatever pr.approvals says\n  ✅ R-12: spec section 1 says \"whatever the setting says\" only of an urgent packet\n  ✅ R-12: spec section 3 says what owner and agent mean\n  ✅ R-12: spec section 3 does not say to ask whatever pr.approvals says\n  ✅ R-12: spec section 3 says \"whatever the setting says\" only of an urgent packet\n  ✅ R-12: docs/cli.md change ask row says what owner and agent mean\n  ✅ R-12: docs/cli.md change ask row does not say to ask whatever pr.approvals says\n  ✅ R-12: docs/cli.md change ask row says \"whatever the setting says\" only of an urgent packet\n  ✅ R-12: .claude/rules/pr-flow.md says what owner and agent mean\n  ✅ R-12: .claude/rules/pr-flow.md does not say to ask whatever pr.approvals says\n  ✅ R-12: .claude/rules/pr-flow.md says \"whatever the setting says\" only of an urgent packet\n  ✅ R-12: the skill no longer says \"No exception.\"\n  ✅ R-12: the skill says \"`--review agent` decides no stop\"\n  ✅ R-12: the skill says \"only on the person's words\"\n  ✅ R-12: the skill says \"no waiver for one piece of work\"\n\n19 passed, 0 failed",
+  "diff_hash": "sha256:76887d0a6d372b289decb87fd04202a1ba9f5d7c0f7e342adbc08954c2491ae1",
+  "head_sha": "a6b469fcfe2688bf171f9df6b10b9c4a806cac0c",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-3ca15110"
+}

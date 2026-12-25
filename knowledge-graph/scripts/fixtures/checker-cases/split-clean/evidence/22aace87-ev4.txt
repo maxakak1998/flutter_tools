@@ -1,0 +1,201 @@
+usage-text.sh: build of the merge base cbc7be7 (before) and of 13a9c91 (after), both in an empty throwaway folder made by the script
+commands run: 127 before, 127 after
+sha256:
+4b34b1a4a413d7559629d5202ce0b452fb255e0fb95f113209c60cf1fd9bbea7  /tmp/split-pr-cli/before.txt
+4b34b1a4a413d7559629d5202ce0b452fb255e0fb95f113209c60cf1fd9bbea7  /tmp/split-pr-cli/after.txt
+diff before after:
+diff exit 0 (0 = byte-equal)
+
+## approval commands with --help (E-3), from the after file
+## kg change approve --help
+kg change approve: unknown flag --help
+exit 2
+--
+## kg change approved --help
+kg change approved: unknown flag --help
+exit 2
+--
+## kg change ask --help
+kg change ask: unknown flag --help
+exit 2
+[... 250 lines cut from this case ...]
+kg change epic: usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...
+exit 2
+## kg pr evidence --help
+usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID] | show [--row IDS] [--packet ID]
+exit 0
+## kg pr evidence
+kg change evidence: usage: kg change evidence run | manual | rerun | attach | detach | retire | sync | show
+exit 2
+## kg pr export --help
+usage: kg change export [--url ADDRESS] [--draft]
+exit 0
+## kg pr export
+no .knowledge-graph/ up to the git top level | fix: kg init
+exit 2
+## kg pr feedback --help
+usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]
+exit 0
+## kg pr feedback
+kg change feedback: usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]
+exit 2
+## kg pr gate --help
+usage: kg change gate [--packet ID] [--branch B] [--hook [--no-handoff]] [--json]
+exit 0
+## kg pr gate
+no .knowledge-graph/ up to the git top level | fix: kg init
+exit 2
+## kg pr lint --help
+usage: kg change lint [--packet ID] [--complete | --planning] [--json]
+exit 0
+## kg pr lint
+no .knowledge-graph/ up to the git top level | fix: kg init
+exit 2
+## kg pr list --help
+usage: kg change list [--bead REF] [--json]
+exit 0
+## kg pr list
+kg change list: no .knowledge-graph/ up to the git top level | fix: kg init
+exit 2
+## kg pr modules --help
+usage: kg change modules --diff | --paths P... [--json]
+exit 0
+## kg pr modules
+kg change modules: no .knowledge-graph/ up to the git top level | fix: kg init
+exit 2
+## kg pr new --help
+usage: kg change new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]
+exit 0
+## kg pr new
+kg change new: usage: kg change new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]
+exit 2
+## kg pr output --help
+usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...
+exit 0
+## kg pr output
+kg change output: usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...
+exit 2
+## kg pr rebind --help
+usage: kg change rebind --branch B [--target T] [--packet ID]
+exit 0
+## kg pr rebind
+kg change rebind: usage: kg change rebind --branch B [--target T] [--packet ID]
+exit 2
+## kg pr reject --help
+kg change reject: unknown flag --help
+exit 2
+## kg pr reject
+kg change reject: usage: kg change reject <id> --reason TEXT
+exit 2
+## kg pr review --help
+usage: kg change review --person [--packet ID]  (records the person's one review of an urgent packet)
+exit 0
+## kg pr review
+kg change review: usage: kg change review --person [--packet ID]  (records the person's one review of an urgent packet)
+exit 2
+## kg pr setup --help
+usage: kg change setup [--check]
+exit 0
+## kg pr setup
+kg change setup: no .knowledge-graph/ up to the git top level | fix: kg init first
+exit 2
+## kg pr stamp --help
+usage: kg change stamp <SLOT> [--producer person] [--model M] [--packet ID]
+exit 0
+## kg pr stamp
+kg change stamp: usage: kg change stamp <SLOT> [--producer person] [--model M]
+exit 2
+## kg pr status --help
+usage: kg change status [--packet ID] [--json] [--resume]
+exit 0
+## kg pr status
+no .knowledge-graph/ up to the git top level | fix: kg init
+exit 2
+## kg pr templates --help
+usage: kg change templates init [--force] | check [--dir D] | show [<FILE> | --json | --short]
+exit 0
+## kg pr templates
+kg change templates: no .knowledge-graph/ up to the git top level | fix: kg init
+exit 2
+## kg pr tick --help
+usage: kg change tick <T-id> [--undo] [--packet ID] [--session ID]
+exit 0
+## kg pr tick
+kg change tick: usage: kg change tick <T-id> [--undo] [--packet ID] [--session ID]
+exit 2
+## kg pr todo --help
+usage: kg change todo sync [--packet ID] [--session ID]
+exit 0
+## kg pr todo
+kg change todo: usage: kg change todo sync [--packet ID] [--session ID]
+exit 2
+## kg pr validate --help
+usage: kg change validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE]
+exit 0
+## kg pr validate
+no .knowledge-graph/ up to the git top level | fix: kg init
+exit 2
+## kg pr wait --help
+kg change wait: unknown flag --help
+exit 2
+## kg pr wait
+kg change wait: usage: kg change wait <id>
+exit 2
+## kg settings
+usage: kg settings <subcommand> [flags]
+subcommands: set, show, unset
+exit 2
+## kg settings --help
+usage: kg settings <subcommand> [flags]
+subcommands: set, show, unset
+exit 0
+## kg settings nosuch
+kg settings: unknown or not yet available subcommand "nosuch"
+usage: kg settings <subcommand> [flags]
+subcommands: set, show, unset
+exit 2
+## kg settings set --help
+usage: kg settings set <key> <JSON value> [--local | --shared | --user]  (strings need quotes: '"text"')
+exit 0
+## kg settings set
+kg settings set: usage: kg settings set <key> <JSON value> [--local | --shared | --user]  (strings need quotes: '"text"')
+exit 2
+## kg settings show --help
+usage: kg settings show [--json]
+exit 0
+## kg settings show
+pr.approvals.epic = "agent"  (default)
+pr.approvals.handover = "agent"  (default)
+pr.approvals.output = "agent"  (default)
+pr.approvals.release = "agent"  (default)
+pr.body_footer = ""  (default)
+pr.code_validator.max_diff_bytes = 400000  (default)
+pr.code_validator.model = "opus"  (default)
+pr.code_validator.required = false  (default)
+pr.code_validator.runner = "claude"  (default)
+pr.code_validator.timeout_seconds = 1500  (default)
+pr.epic_reviewer.max_rounds = 4  (default)
+pr.epic_reviewer.model = "opus"  (default)
+pr.epic_reviewer.runner = "claude"  (default)
+pr.epic_reviewer.timeout_seconds = 600  (default)
+pr.evidence.tail_lines = 20  (default)
+pr.gate.accepted_status = ["pass"]  (default)
+pr.gate.require_bead_ref = true  (default)
+pr.grounding.architect_docs = []  (default)
+pr.grounding.min_confidence = 0.5  (default)
+pr.hosts.github = []  (default)
+pr.hosts.gitlab = []  (default)
+pr.output_reviewer.max_rounds = 3  (default)
+pr.output_reviewer.model = "opus"  (default)
+pr.output_reviewer.runner = "claude"  (default)
+pr.output_reviewer.timeout_seconds = 600  (default)
+pr.remote = "origin"  (default)
+pr.target_branch = "main"  (default)
+pr.version = 1  (default)
+exit 0
+## kg settings unset --help
+usage: kg settings unset <key> [--local | --shared | --user]
+exit 0
+## kg settings unset
+kg settings unset: usage: kg settings unset <key> [--local | --shared | --user]
+exit 2

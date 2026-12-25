@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-2"
+  ],
+  "steps": "npm run build; node ~/.claude/handoffs/knowledge-graph/split-pr-cli/ev2.cjs <package dir>; grep imports of cli.js in src/pr/commands; cat src/pr/cli.ts",
+  "by": "session:author",
+  "file_name": "evidence/84a30d6e-ev2.txt",
+  "file_kind": "log",
+  "file_sha256": "84a30d6e478f39eda033af522188880e811498454984ff606aafdda92ec52ef3",
+  "file_bytes": 6999,
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:50:58.631Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-ca03084a"
+}

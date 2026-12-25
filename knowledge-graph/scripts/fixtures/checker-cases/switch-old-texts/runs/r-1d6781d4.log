@@ -1,0 +1,38 @@
+
+📋 B: settings layers
+  ✅ R-5: nothing set: epic, output and handover are owner, release is agent
+  ✅ R-5: agent in the shared file is the effective value
+  ✅ R-5: owner in the user file is not lowered by the shared agent
+  ✅ R-5: agent in the user layer with the shared file silent leaves owner and names it once (F2)
+  ✅ R-5: agent in the local layer with the shared file silent leaves owner and names it once (F2)
+  ✅ R-5: agent in the env layer with the shared file silent leaves owner and names it once (F2)
+  ✅ E-1: one point set keeps its value, the others are the built-in ones
+  ✅ E-6: the same set with --local is refused
+  ✅ E-6: after the shared set, ask epic prints the agent line
+
+📋 C: the gates
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-FzHKHb/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-FzHKHb/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+  ✅ R-3: with the points unset the commit is refused for epic and output
+  ✅ R-3: kg change gate gives A1 for handover
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+  ✅ R-4: asked and approved once, two later code commits pass
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+  ✅ R-8: a --review agent packet with epic owner is refused at the commit
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-I4CiBq/work
+  ✅ R-7: an urgent packet is not refused for a missing epic or output approval
+
+📋 D: kg init and this repository
+  ✅ R-10: a new project gets owner, owner, owner, agent
+  ✅ R-10: a project that already has a pr section gets no approval lines
+  ✅ E-7: a shared file with no pr section gets the whole section
+  ✅ R-11: this repository's file holds agent, agent, agent, owner
+
+18 passed, 0 failed

@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-4"
+  ],
+  "command": "npx tsx scripts/evidence-doubt-sync-test.ts",
+  "exit_code": 1,
+  "started_at": "2026-12-24T07:45:52.044Z",
+  "duration_ms": 73351,
+  "output_sha256": "a1c3e3633730957386755503c61f739faf79c43ed7a295b43646ffd729e7e05d",
+  "output_bytes": 13865,
+  "tail": "  ❌ R-10 confirm then doubt: both end with equal verdicts, lifecycle and file and no conflict entry — [null,null,\"active\",\"active\"]\n  ❌ P-1 R-10 confirm then doubt (A ships first) — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-sync-test.ts\n  ❌ R-10 confirm then doubt: both end with equal verdicts, lifecycle and file and no conflict entry — [null,null,\"active\",\"active\"]\n  ❌ P-1 R-10 confirm then doubt (B ships first) — threw: Cannot find module '<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/verdicts.js' imported from <home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-sync-test.ts\n  ❌ R-10 doubt then confirm: both end with equal verdicts, lifecycle and file and no conflict entry — [null,null,\"active\",\"active\"]\n  ✅ R-12: guard: an import does not rewrite a sync file without the field\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] KuzuStorage closed\n\n📋 E-2 a hand-edited file\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-QuZsXD/A/.knowledge-graph/data/knowledge\n[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-QuZsXD/B/.knowledge-graph/data/knowledge\n[knowledge-graph] importAll: no manifest found, treating as initial import\n[knowledge-graph] importAll: found 1 sync chunk files\n[knowledge-graph] importAll: created new chunk x (sync_id: x)\n[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred\n[knowledge-graph] importAll: found 1 sync chunk files\n[knowledge-graph] importAll: metadata update for chunk cc57b6a2-582a-4c30-b77d-49f61f560221 (sync_id: x)\n[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred\n  ❌ E-2: the malformed elements are dropped on import, no throw, no conflict — []\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] KuzuStorage closed\n\n📊 Results: 1 passed, 39 failed",
+  "diff_hash": "sha256:968f570e929ce7f186eac5a753144f8f9c7aa5b8fb5333eadc1dc2796390890d",
+  "head_sha": "9aa1195b00134f72cb0e8b5b64b4f5d9ee216133",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-b41a4bb2"
+}

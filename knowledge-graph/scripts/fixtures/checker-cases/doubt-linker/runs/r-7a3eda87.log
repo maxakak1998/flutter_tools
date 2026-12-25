@@ -1,0 +1,48 @@
+
+📋 A: the pure model
+  ✅ R-4: reason of 0 characters gives one line of at most 80
+  ✅ R-4: reason of 0 characters is stored collapsed, at most 200, by has no |
+  ✅ R-4: reason of 60 characters gives one line of at most 80
+  ✅ R-4: reason of 60 characters is stored collapsed, at most 200, by has no |
+  ✅ R-4: reason of 200 characters gives one line of at most 80
+  ✅ R-4: reason of 200 characters is stored collapsed, at most 200, by has no |
+  ✅ R-4: reason of 5000 characters gives one line of at most 80
+  ✅ R-4: reason of 5000 characters is stored collapsed, at most 200, by has no |
+  ✅ R-4: the mark is the first 8 hex of the sha256 of the content
+  ✅ R-4: no verdicts, no line
+  ✅ R-4: a doubt of the present text gives a line
+  ✅ R-4: a refuted chunk has no line
+  ✅ R-4: a doubt about an earlier text has no line
+  ✅ R-4: a confirm at the same time clears it
+  ✅ R-4: a later confirm clears it
+  ✅ R-4: an earlier confirm does not clear it
+  ✅ R-4: a later confirm of an earlier text does not clear it
+  ✅ R-9: 400 generated triples are commutative, associative, idempotent, one per (kind, action), owner kept
+  ✅ R-9: a present-text answer beats a later earlier-text one
+  ✅ E-2: parse refuses junk and keeps | inside the evidence
+  ✅ E-2: merge drops junk
+  ✅ E-2: doubtLine and verdictViews never throw on junk
+
+📋 C: storage
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-c-kuzu-WwSvtn/db/knowledge
+  ✅ R-13: kuzu after create: get, list and both vector searches read the list
+  ✅ R-13: kuzu after an update without an embedding: get, list and both vector searches read the list
+  ✅ R-13: kuzu after an update with a new embedding: get, list and both vector searches read the list
+  ✅ R-13: kuzu after a new embedding that does not name it: get, list and both vector searches read the list
+  ✅ R-13: kuzu a chunk without verdicts reads an empty list
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] SurrealStorage initialized at $TMPDIR/kg-doubt-c-surreal-DpSlVy/db/knowledge
+  ✅ R-13: surreal after create: get, list and both vector searches read the list
+  ✅ R-13: surreal after an update without an embedding: get, list and both vector searches read the list
+  ✅ R-13: surreal after an update with a new embedding: get, list and both vector searches read the list
+  ✅ R-13: surreal after a new embedding that does not name it: get, list and both vector searches read the list
+  ✅ R-13: surreal a chunk without verdicts reads an empty list
+[knowledge-graph] SurrealStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-c-old-G3UGST/db/knowledge
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-c-old-G3UGST/db/knowledge
+  ✅ R-13: the old database reads an empty list
+  ✅ R-13: and takes a write
+[knowledge-graph] KuzuStorage closed
+
+📊 Results: 34 passed, 0 failed

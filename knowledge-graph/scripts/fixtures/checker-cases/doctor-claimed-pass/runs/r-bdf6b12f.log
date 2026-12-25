@@ -1,0 +1,71 @@
+
+📋 E-1: the worktree kg folder is a link to the main one
+  ❌ E-1: no line — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e1/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e1/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "e1" at $TMPDIR/kg-doctor-link-80E4Bo/e1/main
+
+  ❌ E-9: from inside the E-1 worktree, no line — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e1/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e1/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] 
+
+📋 E-2: only the worktree data folder is a link to the main one
+  ❌ E-2: no line — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e2/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e2/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "e2" at $TMPDIR/kg-doctor-link-80E4Bo/e2/main
+
+
+📋 E-3: the main data folder is a link to the worktree data folder
+  ❌ E-3: no line — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e3/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e3/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "e3" at $TMPDIR/kg-doctor-link-80E4Bo/e3/main
+
+
+📋 E-4: the worktree kg folder links to an archive with its own config.json
+  ❌ E-4: the linked line, no rm — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e4/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e4/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "e4" at $TMPDIR/kg-doctor-link-80E4Bo/e4/main
+
+  ❌ E-9: the same line from inside the E-4 worktree — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e4/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e4/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] 
+
+📋 E-5: the worktree data folder links to another folder
+  ❌ E-5: the linked line — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e5/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e5/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "e5" at $TMPDIR/kg-doctor-link-80E4Bo/e5/main
+
+
+📋 E-6: no project in the main checkout, two worktrees each with their own
+  ❌ E-6: no line about the other worktree (from a) — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e6/wt-b/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e6/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "a" at $TMPDIR/kg-doctor-link-80E4Bo/e6/wt-a
+
+  ❌ E-6: no line about the other worktree (from b) — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e6/wt-a/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e6/wt-a/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "b" at $TMPDIR/kg-doctor-link-80E4Bo/e6/wt-b
+
+
+📋 E-7: the worktree config.json is not valid JSON
+  ❌ E-7: no line — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e7/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e7/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "e7" at $TMPDIR/kg-doctor-link-80E4Bo/e7/main
+
+
+📋 E-8: a data folder and no config.json is a leftover; exit code and files
+  ✅ before the leftover: no line
+  ✅ E-8: the leftover line
+  ✅ exit code with the leftover line equals the one without
+  ✅ doctor deleted nothing
+  ✅ E-9: the same line from inside the leftover worktree
+  ✅ the printed path lies in the temp folder and is its own real path
+  ✅ deleting that path leaves the main database file
+
+📋 exit code with a linked line, and nothing deleted
+  ✅ exit code with the linked line equals the one without
+  ✅ doctor deleted nothing behind the link
+
+📋 E-10: the project in a subfolder that one worktree links elsewhere
+  ❌ E-10: the linked line — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e10/wt/sub/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e10/wt/sub/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "e10" at $TMPDIR/kg-doctor-link-80E4Bo/e10/main/sub
+
+
+📋 E-11: the checked project is in a worktree, a second one links to it
+  ❌ E-11: no line about the second worktree — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e11/wt-b/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e11/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "a" at $TMPDIR/kg-doctor-link-80E4Bo/e11/wt-a
+
+
+📋 E-12: another project whose data folder is a link
+  ❌ E-12: no line — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e12/wt-b/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e12/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "a" at $TMPDIR/kg-doctor-link-80E4Bo/e12/wt-a
+
+
+📋 R-5: the no-project line and the supported way
+  ❌ the no-project line —   ! Artifacts: no project here — run kg init in the project root
+  ✅ a new worktree has no kg folder
+  ✅ doctor in the worktree uses the main checkout database
+  ✅ the shared setting is read from the copy
+  ✅ git lists nothing and the folder holds only the two copies
+
+📋 R-7: the docs
+  ❌ docs/cli.md doctor row: both lines and the no-project text
+  ❌ artifacts-install.md names the supported way
+  ❌ testing.md and key-files.md name this test
+
+📊 Results: 13 passed, 17 failed

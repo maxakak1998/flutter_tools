@@ -1,0 +1,201 @@
+# EV-13 (made 2026-12-24T22:20:53Z): merge base 019a221 vs this branch, each in its own scratch project (tsx cap.mts <root> <root> ev13)
+Normalised (ids, dates, times, temp folder) diff of the two full outputs: no difference (diff exit 0, 2119 lines each).
+
+## this branch (full output)
+## tools/list
+[
+ {
+  "name": "attachment_add",
+  "description": "Attach an evidence IMAGE (screenshot/photo/pdf) to an existing chunk or issue. The KG COPIES the file's bytes into itself (content-addressed by sha256), so the original can be deleted and the team gets it via git. Use for VISUAL proof of something already captured as a chunk/issue (e.g. 6 dialog screenshots proving a bug) — the image never stands alone, it always attaches to a chunk/issue. Caption is display-only (NOT searched). Returns rel_path you can then Read to view the image.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "source": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Absolute/relative path to a local image or pdf file to copy into the KG"
+    },
+    "chunk_id": {
+     "type": "string",
+     "description": "Target chunk UUID or unique >= 8-hex-char prefix (mutually exclusive with issue_ref)"
+[... 1923 lines cut from this case ...]
+ },
+ {
+  "name": "state_save_plan",
+  "description": "Save a snapshot of a plan document you just wrote. Clones the file into local state storage, versioned and immutable — version 1 is the original plan.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "source_path": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Absolute path to the .md plan file to clone"
+    },
+    "title": {
+     "type": "string",
+     "description": "Plan title (defaults to the source filename); versions are grouped by title"
+    },
+    "ts": {
+     "type": "string",
+     "description": "Optional timestamp for the clone filename (defaults to now)"
+    }
+   },
+   "required": [
+    "source_path"
+   ],
+   "additionalProperties": false,
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "execution": {
+   "taskSupport": "forbidden"
+  }
+ },
+ {
+  "name": "state_sessions",
+  "description": "List the currently-connected sessions for this project (id, connected time, last activity). Use to see what other sessions are live.",
+  "inputSchema": {
+   "$schema": "http://json-schema.org/draft-07/schema#",
+   "type": "object",
+   "properties": {}
+  },
+  "execution": {
+   "taskSupport": "forbidden"
+  }
+ },
+ {
+  "name": "state_set_context",
+  "description": "Record what you are currently working on: focus, the file/feature being touched, the immediate next step. Call when you start or pivot a task so a future session can resume. Pass current_issue with an issue_ref to anchor this session to a kg beads issue — decisions/insights/knowledge you write afterward will auto-link back to that issue (the closed loop). Pass an empty string to clear the anchor.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "focus": {
+     "type": "string",
+     "minLength": 1,
+     "description": "What you are currently working on (short focus statement)"
+    },
+    "next_step": {
+     "type": "string",
+     "description": "The immediate next step to take"
+    },
+    "refs": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Files/features being touched"
+    },
+    "note": {
+     "type": "string",
+     "description": "Optional extra context"
+    },
+    "current_issue": {
+     "type": "string",
+     "description": "issue_ref to anchor this session to (chunks written afterward auto-link to it); empty string clears it"
+    },
+    "agent_id": {
+     "type": "string",
+     "description": "Set by the KG hook for a subagent; never pass it"
+    }
+   },
+   "required": [
+    "focus"
+   ],
+   "additionalProperties": false,
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "execution": {
+   "taskSupport": "forbidden"
+  }
+ },
+ {
+  "name": "state_task_list",
+  "description": "List tasks filtered by status/session. Answers 'what is the current status?' — what is done, in progress, blocked, pending, or deferred.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "session_id": {
+     "type": "string",
+     "description": "Session to list (defaults to all sessions of the project)"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "pending",
+      "in_progress",
+      "blocked",
+      "done",
+      "deferred"
+     ],
+     "description": "Filter by status"
+    }
+   },
+   "additionalProperties": false,
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "execution": {
+   "taskSupport": "forbidden"
+  }
+ },
+ {
+  "name": "state_task_upsert",
+  "description": "Create or update a task/subtask with a status (pending/in_progress/blocked/done/deferred) and optional blocked_by references. Use to track what is done, left, or blocked across sessions. Set status='deferred' for someday/maybe work you are intentionally NOT doing now — deferred tasks are prime candidates for orphaning, so they surface in state_prune and resume nudges.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "task_id": {
+     "type": "string",
+     "description": "Task id to update in place; omit to create a new task"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Task title"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "pending",
+      "in_progress",
+      "blocked",
+      "done",
+      "deferred"
+     ],
+     "description": "Task status. 'deferred' = someday/maybe (intentionally parked)."
+    },
+    "blocked_by": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Task ids this task is blocked by"
+    },
+    "note": {
+     "type": "string",
+     "description": "Optional free-text note"
+    },
+    "expected_version": {
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "description": "Optimistic concurrency: the version you last read. When provided on an update, the write only succeeds if the task is still at this version; otherwise it fails with a conflict instead of clobbering a concurrent update."
+    }
+   },
+   "required": [
+    "title",
+    "status"
+   ],
+   "additionalProperties": false,
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "execution": {
+   "taskSupport": "forbidden"
+  }
+ }
+]
+## answer fields
+store ok true fields anchored_issue,auto_links,id,warnings 
+evolve ok true fields id,note,reason,superseded_id,version 
+validate ok true fields action,auto_promoted,confidence,id,lifecycle,refutation_count,validation_count 
+promote ok true fields confidence,id,new_category,new_lifecycle,previous_category,previous_lifecycle,reason 
+## kg prime
+{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<kg hook=\"start\">\nCheck: no session goal: goal_set {goal, rules}\nKnowledge: 2 chunks; active by domain: cap 2\nPacket: Rule: full: EPIC (the KG bead), OUTPUT, TODO, EVIDENCE.\nSession: cap-session\n</kg>"}}
+

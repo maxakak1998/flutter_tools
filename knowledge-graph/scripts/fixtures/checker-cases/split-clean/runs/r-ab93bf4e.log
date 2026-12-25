@@ -1,0 +1,81 @@
+  ✅ kg goal get "fix a:b" is not read as serve:PORT
+  ✅ kg goal get exits 0
+  ✅ kg pr export --url https://... is not read as serve:PORT
+  ✅ kg pr export in a project that has not adopted the flow exits 2
+  ✅ kg settings set k {"a":1} is not read as serve:PORT
+  ✅ kg settings set writes the JSON value to the local layer of the temp project
+  ✅ bare kg change prints usage and exits 2
+  ✅ kg change --help prints usage and exits 0
+  ✅ kg goal -h prints the global help and exits 0 (LOW-7)
+  ✅ kg goal --help prints the global help and exits 0 (LOW-7)
+  ✅ kg session -h prints the global help and exits 0 (LOW-7)
+  ✅ kg session --help prints the global help and exits 0 (LOW-7)
+  ✅ kg pr lint --packet-dir x exits 2 as an unknown option (knowle-xnzgw4r)
+  ✅ kg pr gate --packet-dir x exits 2 as an unknown option (knowle-xnzgw4r)
+  ✅ kg change abandon --help prints its usage on stdout and exits 0
+  ✅ kg change abandon --help changes no file (no packet, no daemon files)
+  ✅ kg change bead --help prints its usage on stdout and exits 0
+  ✅ kg change bead --help changes no file (no packet, no daemon files)
+  ✅ kg change diff-hash --help prints its usage on stdout and exits 0
+  ✅ kg change diff-hash --help changes no file (no packet, no daemon files)
+  ✅ kg change epic --help prints its usage on stdout and exits 0
+  ✅ kg change epic --help changes no file (no packet, no daemon files)
+  ✅ kg change evidence --help prints its usage on stdout and exits 0
+  ✅ kg change evidence --help changes no file (no packet, no daemon files)
+  ✅ kg change export --help prints its usage on stdout and exits 0
+  ✅ kg change export --help changes no file (no packet, no daemon files)
+  ✅ kg change feedback --help prints its usage on stdout and exits 0
+  ✅ kg change feedback --help changes no file (no packet, no daemon files)
+  ✅ kg change gate --help prints its usage on stdout and exits 0
+  ✅ kg change gate --help changes no file (no packet, no daemon files)
+  ✅ kg change lint --help prints its usage on stdout and exits 0
+  ✅ kg change lint --help changes no file (no packet, no daemon files)
+  ✅ kg change list --help prints its usage on stdout and exits 0
+  ✅ kg change list --help changes no file (no packet, no daemon files)
+  ✅ kg change modules --help prints its usage on stdout and exits 0
+  ✅ kg change modules --help changes no file (no packet, no daemon files)
+  ✅ kg change new --help prints its usage on stdout and exits 0
+  ✅ kg change new --help changes no file (no packet, no daemon files)
+  ✅ kg change output --help prints its usage on stdout and exits 0
+  ✅ kg change output --help changes no file (no packet, no daemon files)
+  ✅ kg change rebind --help prints its usage on stdout and exits 0
+  ✅ kg change rebind --help changes no file (no packet, no daemon files)
+  ✅ kg change review --help prints its usage on stdout and exits 0
+  ✅ kg change review --help changes no file (no packet, no daemon files)
+  ✅ kg change setup --help prints its usage on stdout and exits 0
+  ✅ kg change setup --help changes no file (no packet, no daemon files)
+  ✅ kg change stamp --help prints its usage on stdout and exits 0
+  ✅ kg change stamp --help changes no file (no packet, no daemon files)
+  ✅ kg change status --help prints its usage on stdout and exits 0
+  ✅ kg change status --help changes no file (no packet, no daemon files)
+  ✅ kg change templates --help prints its usage on stdout and exits 0
+  ✅ kg change templates --help changes no file (no packet, no daemon files)
+  ✅ kg change tick --help prints its usage on stdout and exits 0
+  ✅ kg change tick --help changes no file (no packet, no daemon files)
+  ✅ kg change todo --help prints its usage on stdout and exits 0
+  ✅ kg change todo --help changes no file (no packet, no daemon files)
+  ✅ kg change validate --help prints its usage on stdout and exits 0
+  ✅ kg change validate --help changes no file (no packet, no daemon files)
+  ✅ kg change epic check --help prints its usage on stdout and exits 0
+  ✅ kg change epic check --help changes no file (no packet, no daemon files)
+  ✅ kg change epic review --help prints its usage on stdout and exits 0
+  ✅ kg change epic review --help changes no file (no packet, no daemon files)
+  ✅ kg change evidence run --help prints its usage on stdout and exits 0
+  ✅ kg change evidence run --help changes no file (no packet, no daemon files)
+  ✅ kg change evidence attach --help prints its usage on stdout and exits 0
+  ✅ kg change evidence attach --help changes no file (no packet, no daemon files)
+  ✅ kg change bead write --help prints its usage on stdout and exits 0
+  ✅ kg change bead write --help changes no file (no packet, no daemon files)
+  ✅ kg change bead refresh --help prints its usage on stdout and exits 0
+  ✅ kg change bead refresh --help changes no file (no packet, no daemon files)
+  ✅ kg change todo sync --help prints its usage on stdout and exits 0
+  ✅ kg change todo sync --help changes no file (no packet, no daemon files)
+  ✅ kg change templates show --help prints its usage on stdout and exits 0
+  ✅ kg change templates show --help changes no file (no packet, no daemon files)
+  ✅ kg change templates init --help prints its usage on stdout and exits 0
+  ✅ kg change templates init --help changes no file (no packet, no daemon files)
+  ✅ kg change new <slug> --bead B --help still prints the usage of new
+  ✅ a --help after -- belongs to the command, not to kg
+  ✅ serve:PORT parsing is unchanged for other commands
+
+📊 Results: 79 passed, 0 failed

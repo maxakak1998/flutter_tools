@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-2"
+  ],
+  "command": "npx tsx scripts/server-guards-test.ts",
+  "exit_code": 1,
+  "started_at": "2026-12-24T19:09:15.148Z",
+  "duration_ms": 41045,
+  "output_sha256": "048330036f2fea85bf70ffa32f975e52a438a592da5fa424c92eb56a57768787",
+  "output_bytes": 13263,
+  "tail": "  ❌ the first call is a store: refused with the rule's text — {\"ok\":true,\"data\":{\"id\":\"88c337ef-6ca4-40e6-ac86-e3bd2e107010\",\"auto_links\":[],\"warnings\":[\"No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop.\"],\"anchored_issue\":null}}\n  ❌ the first call is a store: validation, not retryable — undefined undefined\n  ❌ the first call is a store: nothing saved or changed\n  ❌ the caller sets topics_listed itself: refused with the rule's text — {\"ok\":true,\"data\":{\"id\":\"75df40f4-2306-4085-9793-d27ab1278b08\",\"auto_links\":[],\"warnings\":[\"No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop.\"],\"anchored_issue\":null}}\n  ❌ the caller sets topics_listed itself: validation, not retryable — undefined undefined\n  ok\n\n[restart of the session part (R-9)]\n  ❌ new session part: first store: refused with the rule's text — {\"ok\":true,\"data\":{\"id\":\"4bd551b9-6799-44ca-8c8f-99aa3f547516\",\"auto_links\":[],\"warnings\":[\"No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop.\"],\"anchored_issue\":null}}\n  ❌ new session part: first store: validation, not retryable — undefined undefined\n  ❌ new session part: first store: nothing saved or changed\n  BLOCK FAILED: restart of the session part (R-9)\n\n[a direct RPC without topics_listed (R-11)]\n  ❌ a broken rule is refused, without the topics text\n  BLOCK FAILED: a direct RPC without topics_listed (R-11)\n\n[beads, decisions and lessons are not guarded (R-12, E-6)]\n  ok\n\n[web page and sync are not guarded (R-12)]\n[knowledge-graph] Daemon spawned on port 52974\n  ok\n\n39 passed, 73 failed",
+  "diff_hash": "sha256:6715e919e1600282fc040954068969ebe988c3900b46159f444e7df51c90bbfe",
+  "head_sha": "6064016a6fbe39405e0ae42165c0bb22f37659f8",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-dded3e9f"
+}

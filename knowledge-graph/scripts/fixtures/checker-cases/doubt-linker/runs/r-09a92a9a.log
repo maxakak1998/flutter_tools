@@ -1,0 +1,26 @@
+
+📋 F: hook and terminal texts
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-f-J2Tvlp/work/.knowledge-graph/data/knowledge
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] Daemon spawned on port 65226
+  ✅ R-5: guard: edit hook without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: kg issue show without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: kg query without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: prompt hook without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: session start without a doubt is byte-identical to the old code's
+  ✅ R-5: guard: the close confirm list has no doubt line
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-f-0oNTFZ/work/.knowledge-graph/data/knowledge
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] Daemon spawned on port 65247
+  ✅ R-5: edit hook shows the doubt line once per doubted note (3)
+  ✅ R-5: kg issue show shows the doubt line once per doubted note (2)
+  ✅ R-5: kg query shows the doubt line once per doubted note (3)
+  ✅ R-5: prompt hook shows the doubt line once per doubted note (1)
+  ✅ R-5: session start shows the doubt line once per doubted note (1)
+  ✅ R-5: the confirm list of a bead close shows it once
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-f2-IkvVoG/work/.knowledge-graph/data/knowledge
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] Daemon spawned on port 65271
+  ✅ R-2: the close confirm list leaves the refuted rule out
+
+📊 Results: 13 passed, 0 failed

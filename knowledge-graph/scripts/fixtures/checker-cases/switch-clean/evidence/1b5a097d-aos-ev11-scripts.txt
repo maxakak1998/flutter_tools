@@ -1,0 +1,15 @@
+M	knowledge-graph/scripts/approval-words-test.ts
+M	knowledge-graph/scripts/approvals-chat-test.ts
+M	knowledge-graph/scripts/approvals-docs-test.ts
+M	knowledge-graph/scripts/approvals-gate-test.ts
+M	knowledge-graph/scripts/approvals-settings-test.ts
+M	knowledge-graph/scripts/approvals-store-test.ts
+A	knowledge-graph/scripts/approvals-switch-test.ts
+M	knowledge-graph/scripts/fixtures/pr-fixture.ts
+M	knowledge-graph/scripts/goal-test.ts
+M	knowledge-graph/scripts/local-packets-test.ts
+M	knowledge-graph/scripts/pr-hook-cross-project-test.ts
+M	knowledge-graph/scripts/pr-hook-test.ts
+M	knowledge-graph/scripts/pr-skill-test.ts
+M	knowledge-graph/scripts/release-test.ts
+M	knowledge-graph/scripts/worktree-hook-test.ts

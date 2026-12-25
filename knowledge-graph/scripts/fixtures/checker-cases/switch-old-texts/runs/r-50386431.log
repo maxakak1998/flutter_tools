@@ -1,0 +1,36 @@
+
+📋 A: kg change ask
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-bejPIG/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-bejPIG/work
+  ✅ R-1: ask epic with agent prints the agent line, exit 0, writes nothing
+  ✅ R-1: ask output with agent prints the agent line, exit 0, writes nothing
+  ✅ R-1: ask handover with agent prints the agent line, exit 0, writes nothing
+  ✅ R-2: ask epic with owner writes one pending record
+  ✅ R-2: ask output with owner writes one pending record
+  ✅ R-2: ask handover with owner writes one pending record
+  ✅ R-9: ask release with agent prints the agent line and writes no record
+  ✅ R-9: ask release with unset prints the agent line and writes no record
+  ✅ R-9: ask release with owner writes one pending record
+
+📋 E-2, E-3, E-4, E-5
+  ✅ E-2: ask handover with no packet on the branch refuses as before, no record
+  ✅ E-3: an unknown point is the usage error, exit 2
+  ✅ E-4: an old pending record stays byte for byte when the point is agent
+  ✅ E-5: the local file raises a shared agent to owner: ask writes the record
+
+📋 R-14: a rejected hand-over of a packet that is not urgent, then handover agent
+  ✅ R-14: setup: with owner the rejected record gives A3
+  ✅ R-14: with handover agent the gate gives no A1, A2 or A3 line
+
+📋 R-6: urgent packet with handover agent
+  ✅ R-6: nothing asked: U1
+  ✅ R-6: ask handover writes a pending record although handover is agent
+  ✅ R-6: the record pending: U1
+  ✅ R-6: the record rejected: U1
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-Ps1ovA/work
+  ✅ R-6: rejected record and a saved review of the same change: no U1
+  ✅ R-6: the change edited after the saved review: U2
+  ✅ R-6: the record approved: no U1
+  ✅ R-6: the change edited after the approval: U1
+
+23 passed, 0 failed

@@ -1,0 +1,110 @@
+W1 workflow hooks test
+==================================================
+
+[nudges] reach the model through additionalContext; nothing on stderr
+  ok   plan nudge: valid PostToolUse JSON, exit 0, no stderr
+  ok   plan nudge: ready state_save_plan call with the plan path
+  ok   plan nudge: names decision_record, state_task_upsert (outside a packet), goal_set
+  ok   plan nudge: falls back to tool_input.planFilePath
+  ok   R-6: the reminder after a plan holds its five calls within 653 characters
+  ok   R-6: the knowledge_store line: at most 130 characters, only a new rule the user confirmed
+  ok   R-6: nothing is registered before leaving planning, so the first try passes
+  ok   WT-4: PostToolUse Agent completed -> lead gets the ready life_store call
+  ok   WT-4: PostToolUse Agent async_launched -> silent
+  ok   WT-4: PostToolUse Task completed -> lead gets the ready life_store call
+  ok   WT-4: PostToolUse Task async_launched -> silent
+  ok   R-7: SubagentStart -> the helper gets at most 380 characters
+  ok   R-7: it names both calls with their fields and asks for no repeated report
+  ok   R-7: a SubagentStop input gives no output
+  ok   subagent nudge: garbage input -> silent exit 0
+
+[retired] no consult gate script is written; a failed Bash command prints nothing
+  ok   setup-hooks.sh does not write kg-require-consult-before-edit.sh
+  ok   setup-hooks.sh does not write kg-mark-consulted.sh
+  ok   setup-hooks.sh does not write kg-mark-consulted-bash.sh
+  ok   setup-hooks.sh does not write kg-clear-consulted-after-edit.sh
+  ok   a failed Bash command (ls -la) prints nothing
+  ok   a failed Bash command (kg query 'x') prints nothing
+  ok   a failed Bash command (kg list) prints nothing
+  ok   an MCP tool failure still gets the recovery text
+  FAIL a server refusal prints nothing -- {
+  "hookSpecificOutput": {
+    "hookEventName": "PostToolUseFailure",
+    "additionalContext": "[KG Recovery] Database may be locked by another process. Try: kg stop, then kg serve | Error: {\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"validation\",\n    \"message\": \"BLOCKED: Call knowledge_list first to check existing domains before storing.\",\n    \"retryable\": false\n  }\n}"
+  }
+}
+
+  ok   another failure that names a locked database keeps its advice
+  ok   no consult-failed mark is written
+
+[actor] markers are keyed by session_id plus agent_id: a subagent and its lead never share one
+  ok   a) kg_marker_key {} -> nothing, status 1
+  ok   a) kg_marker_key {session_id} -> S
+  ok   a) kg_marker_key {session_id, agent_id} -> S-A
+  ok   a) a null agent_id (the lead) -> S
+  ok   g) SubagentStop(A) removes the 4 *-S-A markers and none of the lead's
+  ok   g) a SubagentStop without agent_id removes nothing
+  ok   h) SessionEnd(S) removes kg-*-S and kg-*-S-*
+  ok   h) SessionEnd(S) keeps session T
+  ok   i) SessionStart: the cleanup script removes nothing
+  ok   no session_id: the marker hook exits 0 and writes nothing
+
+[shell start] kg-pr-gate.sh leaves one mark per call, silent, exit 0 for a command it does not judge
+  ok   R-13: setup-hooks.sh writes no kg-shell-start.sh
+  ok   one empty mark kg-shell-start-<session>-<tool_use_id>, no output
+  ok   a slash and a quote are cleaned out of the name
+  ok   no usable id ({"session_id":"SS3"}): exit 0, silent
+  ok   no usable id ({"tool_use_id":"toolu_x"}): exit 0, silent
+  ok   no usable id ({"session_id":"SS3","tool_use_id":"///"}): exit 0, silent
+  ok   no usable id (not json): exit 0, silent
+  ok   and no mark is written for them
+  ok   no jq on PATH: exit 0, silent, no mark
+
+[install] registered once after two runs; remove-hooks removes them
+  ok   setup-hooks.sh runs a second time
+  ok   registered exactly once: .claude/hooks/kg-run.sh hook post-tool @ PostToolUse:mcp__knowledge-graph__.*
+  ok   registered exactly once: .claude/hooks/kg-nudge-subagent-learning.sh @ SubagentStart:(all)
+  ok   registered exactly once: .claude/hooks/kg-nudge-subagent-learning.sh @ PostToolUse:Agent|Task
+  ok   registered exactly once: kg goal pre-edit @ PreToolUse:Edit|Write
+  ok   registered exactly once: .claude/hooks/kg-nudge-plan-capture.sh @ PostToolUse:ExitPlanMode
+  ok   registered exactly once: .claude/hooks/kg-session-end-cleanup.sh @ SessionEnd:(all)
+  ok   registered exactly once: .claude/hooks/kg-session-end-cleanup.sh @ SubagentStop:(all)
+  ok   registered exactly once: .claude/hooks/kg-pr-gate.sh @ PreToolUse:Bash
+  ok   R-16: no SessionStart registration of the cleanup script
+  ok   R-16: setup-hooks.sh removes the old SessionStart registration
+  ok   R-16: SessionEnd and SubagentStop keep it
+  ok   R-16: kg init retires the SessionStart registration only
+  ok   remove-hooks.sh succeeds
+  ok   removed: .claude/hooks/kg-run.sh hook post-tool @ PostToolUse:mcp__knowledge-graph__.*
+  ok   removed: .claude/hooks/kg-nudge-subagent-learning.sh @ SubagentStart:(all)
+  ok   removed: .claude/hooks/kg-nudge-subagent-learning.sh @ PostToolUse:Agent|Task
+  ok   removed: kg goal pre-edit @ PreToolUse:Edit|Write
+  ok   removed: .claude/hooks/kg-nudge-plan-capture.sh @ PostToolUse:ExitPlanMode
+  ok   removed: .claude/hooks/kg-session-end-cleanup.sh @ SessionEnd:(all)
+  ok   removed: .claude/hooks/kg-session-end-cleanup.sh @ SubagentStop:(all)
+  ok   removed: .claude/hooks/kg-pr-gate.sh @ PreToolUse:Bash
+
+[merged] an older project gets one registration for Agent|Task and Edit|Write, and loses kg-shell-start.sh
+  ok   setup: the set of 3865837 is installed
+  ok   --local: each merged pair is registered once, no start-mark registration
+  ok   --local: the unedited kg-shell-start.sh is deleted
+  ok   setup: the set of 3865837 is installed
+  ok   --local then kg init: each merged pair is registered once, no start-mark registration
+  ok   --local then kg init: the unedited kg-shell-start.sh is deleted
+  ok   shared: each merged pair is registered once, no start-mark registration
+  ok   shared: the unedited kg-shell-start.sh is deleted
+
+[init] kg init on a kg_format 29 project installs and registers kg-pr-gate.sh
+  ok   kg init succeeds
+  ok   the change check is installed, the old start-mark script is not
+  ok   and registered once under PreToolUse Bash
+
+[doctor] lists the W1 registrations, flags an invisible nudge
+  ok   doctor: every gate hook registered, W1 ones included
+  ok   doctor: installed nudges reach the model
+  ok   doctor flags a nudge without additionalContext
+  ok   doctor names the missing Edit|Write registration
+==================================================
+
+Results: 81 passed, 1 failed
+

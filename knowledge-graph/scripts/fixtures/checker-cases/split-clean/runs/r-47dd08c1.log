@@ -1,0 +1,69 @@
+
+📋 Part A: the table parser and the checks U1 to U8 (T-1.1)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-cov-9pAdXS/work
+  ✅ a passing table (full and short refs): no problem, two rows, two children, the full commit
+  ✅ U1: no table with the cells item, verdict, by and proof
+  ✅ the header cells come in any order and case, and other columns are allowed
+  ✅ U2: a verdict that is not fixed, ruled or moved
+  ✅ the first table with the four cells is the one read
+  ✅ U3: a fixed row naming no bead
+  ✅ U3: a word that is no bead
+  ✅ U3/E-11: a bead that is not a child: the blocked_by fix
+  ✅ U3: a child that is not done
+  ✅ R-1: an open child named in a fixed row: exactly one problem, the U3 line, no U6 line
+  ✅ E-2: an open and a done child in one fixed row: one U3 line for the open one, no U6 line
+  ✅ U6: an umbrella with no child
+  ✅ U6: a child named in no fixed row
+  ✅ E-1: a child named only in a ruled row still gets U6
+  ✅ a ruled row naming a decision by its sync id passes
+  ✅ a ruled row naming a decision by its printed id passes with the service
+  ✅ U4: a ruled row with no decision id
+  ✅ U4: an id that matches no decision
+  ✅ E-1: service stopped: a printed id gives U4 with the service fix, the sync id passes
+  ✅ a moved row naming an existing bead that is no child passes
+  ✅ U5: a moved row naming no bead, an unknown bead, or a child
+  ✅ E-3/U7: a commit that does not resolve here: the fetch fix, nothing else
+  ✅ U7: a child with no commit naming it in a Refs trailer reachable from the commit
+  ✅ E-2: a closed-elsewhere child: one info line
+  ✅ U8: no CI capture
+  ✅ R-4: the U8 hint names the command with databaseId,workflowName,headSha,conclusion
+  ✅ U8: an empty CI capture
+  ✅ R-4: a capture with the commit and no workflow name gives no U8 problem
+  ✅ E-5: a capture with a workflow name and not the commit still gives U8
+  ✅ U8: a capture that does not hold the first 7 characters of the commit
+  ✅ U8: the capture holds the commit in upper case: passes
+
+📋 Part B: kg change coverage review (T-2.1)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-cov-mVxvtt/work
+  ✅ a table with a problem: exit 1, the U lines, no record, no reviewer started
+  ✅ coverage check on a good table: the ok line, exit 0
+  ✅ coverage check with no file: the usage line, exit 2
+  ✅ a pass: exit 0, one start
+  ✅ the reviewer folder holds EPIC.md, COVERAGE.md, CI.txt, CHILDREN.md and DECISIONS.md
+  ✅ COVERAGE.md is the table plus the Integration block with the full commit and the capture hash
+  ✅ CHILDREN.md: ref, title, status, close line and Epic of each child
+  ✅ DECISIONS.md: the ids, summary and text of the decision a ruled row names
+  ✅ EPIC.md is the umbrella text, CI.txt the capture
+  ✅ the prompt holds the four coverage rule lines
+  ✅ one coverage record: pass, source umbrella <ref>, model opus
+  ✅ the record binds the children, the full commit, the capture hash and the umbrella text hash
+  ✅ the record file is coverage-<hash16>.json
+  ✅ the next: line names the umbrella and the first 12 hex characters of the record hash
+  ✅ a fail: exit 1, no next: line
+  ✅ a re-review: the earlier findings and the changes are in the folder, the answer is shown
+  ✅ R-2, R-3: --answer P1 after the umbrella text changed: exit 2, no start, no earlier finding to answer
+  ✅ R-2: the run without answers is a re-review with EPIC_CHANGES.md
+  ✅ an error run: exit 4, the record keeps the error, no next: line
+  ✅ pr.output_reviewer.model sonnet refuses the coverage review before any start
+
+📋 Part C: no close call, and the three texts (T-4.1, R-11, R-12)
+  ✅ R-11: src/pr/coverage.ts and the coverage command call no issue_close or issue_update and import neither close-gate nor tools/issue
+  ✅ R-11: the next: message string is no call (the pattern looks for a daemon request, not the bare word)
+  ✅ R-11: the pattern does match a request naming the method and an import of tools/issue
+  ✅ R-12: skills/kg-work/SKILL.md: the umbrella row names kg change coverage review before the consent line
+  ✅ R-12: .claude/skills/kg-work/SKILL.md: the umbrella row names kg change coverage review before the consent line
+  ✅ R-12: the issue_close description sends an umbrella to kg change coverage review before the consent
+  ✅ R-5: the issue_close description: merged_change needs no consent, no_packet_reason needs the person's consent
+  ✅ R-4: the docs/cli.md coverage row names the capture command with workflowName
+
+59 passed, 0 failed

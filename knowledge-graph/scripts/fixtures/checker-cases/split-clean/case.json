@@ -1,0 +1,16 @@
+{
+  "checker": "code",
+  "packet": "split-pr-cli",
+  "bead": "knowle-jhuz4l0",
+  "base": "cbc7be7fd3d61e02f0c39aceafdc0acb869a7160",
+  "head": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "branch": "refactor/split-pr-cli",
+  "scope": [],
+  "modules": [
+    "M10"
+  ],
+  "kind": "clean",
+  "why": "a move of code with no change of behaviour, merged as it is; no fault of this change is known",
+  "lint": [],
+  "changes": []
+}

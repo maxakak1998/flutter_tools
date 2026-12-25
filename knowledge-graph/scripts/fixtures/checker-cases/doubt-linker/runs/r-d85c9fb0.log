@@ -1,0 +1,69 @@
+
+📋 D: tool results and lists
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-d1-reXHU7/db/knowledge
+[knowledge-graph] Embedding failed, falling back to keyword-only search: Error: down
+    at Object.embed (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:389:64)
+    at Retriever.search (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/engine/retriever.ts:50:44)
+    at surfaces (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:389:88)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:409:65)
+    at async check (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:46:9)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:409:5)
+    at async withStorage (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:72:9)
+    at async partD (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:406:3)
+    at async main (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:613:20)
+[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 1 decisions
+[knowledge-graph] state_resume: project proj -> 0 context, 0 open tasks, 0 plans, 1 decisions, 0 orphaned
+  ✅ R-5: knowledge_query vector shows exactly one doubt line
+  ✅ R-5: knowledge_query governing_rules shows exactly one doubt line
+  ✅ R-5: knowledge_query keyword-only shows exactly one doubt line
+  ✅ R-5: knowledge_list shows exactly one doubt line
+  ✅ R-5: issue_show linked shows exactly one doubt line
+  ✅ R-5: issue_briefs linked shows exactly one doubt line
+  ✅ R-5: state_checkpoint json shows exactly one doubt line
+  ✅ R-5: state_resume json shows exactly one doubt line
+  ✅ R-5: state_resume markdown shows exactly one doubt line
+  ✅ R-8: every kept verdict with kind, action, by, at, text and about
+  ✅ R-8: the field is absent when there is no evidence
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-d2-wAjwYD/db/knowledge
+[knowledge-graph] Embedding failed, falling back to keyword-only search: Error: down
+    at Object.embed (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:389:64)
+    at Retriever.search (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/engine/retriever.ts:50:44)
+    at surfaces (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:389:88)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:430:19)
+    at async check (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:46:9)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:429:5)
+    at async withStorage (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:72:9)
+    at async partD (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:427:3)
+    at async main (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/evidence-doubt-test.ts:613:20)
+[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 1 decisions
+[knowledge-graph] state_resume: project proj -> 0 context, 0 open tasks, 0 plans, 1 decisions, 0 orphaned
+  ✅ R-5: guard: knowledge_query vector has no doubt key or line
+  ✅ R-5: guard: knowledge_query governing_rules has no doubt key or line
+  ✅ R-5: guard: knowledge_query keyword-only has no doubt key or line
+  ✅ R-5: guard: knowledge_list has no doubt key or line
+  ✅ R-5: guard: issue_show linked has no doubt key or line
+  ✅ R-5: guard: issue_briefs linked has no doubt key or line
+  ✅ R-5: guard: state_checkpoint json has no doubt key or line
+  ✅ R-5: guard: state_resume json has no doubt key or line
+  ✅ R-5: guard: state_resume markdown has no doubt key or line
+  ✅ E-6: guard: neither is returned
+  ✅ E-6: the doubt is stored on it
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-d3-lnsWDw/db/knowledge
+[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 10 decisions
+[knowledge-graph] Validated chunk no: action=refute, kind=reality, confidence=0.050, lifecycle=refuted
+[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 10 decisions
+[knowledge-graph] state_resume: project p -> 0 context, 0 open tasks, 0 plans, 10 decisions, 0 orphaned
+  ✅ R-2: recent_decisions drops it and still returns the newest ones up to the limit
+  ✅ R-2: state_resume drops it too
+  ✅ R-2: issue_orphans drops it
+[knowledge-graph] Validated chunk nearno: action=refute, kind=owner, confidence=0.050, lifecycle=refuted
+[knowledge-graph] Stored chunk: d6ed3252-d514-42ce-96c7-a143ae2e7635 with 0 auto-links
+[knowledge-graph] Created issue: knowle-vcrnf7x (chunk d6ed3252-d514-42ce-96c7-a143ae2e7635)
+  ✅ R-2: the back-scan of issue_create names neither the auto-band nor the border refuted chunk
+  ✅ R-2: and makes no edge to it
+  ✅ R-2: knowledge_list still shows it with its lifecycle
+[knowledge-graph] KuzuStorage closed
+
+📊 Results: 28 passed, 0 failed

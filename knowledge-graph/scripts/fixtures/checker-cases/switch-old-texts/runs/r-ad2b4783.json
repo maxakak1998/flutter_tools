@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-6"
+  ],
+  "command": "bash scripts/run-suite-parallel.sh scripts/pr-agent-review-test.ts scripts/goal-test.ts scripts/worktree-hook-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:53:08.989Z",
+  "duration_ms": 221046,
+  "output_sha256": "52ba691555731cc62cecce8763ff9ffce25b6576cbb5c081be8f0af9bf247fda",
+  "output_bytes": 166,
+  "tail": "logs: $TMPDIR//kg-suite.t09IAc\nPASS scripts/worktree-hook-test.ts 79s 29/0\nPASS scripts/goal-test.ts 196s -\nPASS scripts/pr-agent-review-test.ts 213s 121/0\nWALL 221s",
+  "diff_hash": "sha256:7e1213fd9890b0378a2a66caf14d6cab6be70257e774a0a21af06e5e7235ea3b",
+  "head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-ad2b4783"
+}

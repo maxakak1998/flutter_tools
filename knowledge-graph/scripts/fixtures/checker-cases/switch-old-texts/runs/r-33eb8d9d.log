@@ -1,0 +1,23 @@
+
+📋 R-12: the design spec
+  ✅ section 1 defines agent as "no approved record is needed for the step to pass"
+  ✅ section 1 no longer says "the agent approves itself"
+  ✅ section 3 holds the person-stop rule, amended by knowle-9xbm4fb
+  ✅ section 4 holds the plain reply to the question line
+
+📋 R-12: the docs
+  ✅ docs/cli.md holds the question line
+  ✅ .claude/rules/pr-flow.md holds the question line
+  ✅ docs/testing.md names approvals-chat-test.ts and approvals-docs-test.ts
+  ✅ docs/key-files.md names approvals-chat-test.ts and approvals-docs-test.ts
+
+📋 R-12 (Epic knowle-e7erx1q): the owner words, the ask line, the coverage frame and the proof-cell checks
+  ✅ docs/cli.md names `kg change coverage new`
+  ✅ docs/cli.md names the accepted replies of ask, duyet included
+  ✅ docs/cli.md names the proof-cell faults (machine temp path, <proof>)
+  ✅ docs/cli.md says the umbrella close needs a converged review
+  ✅ docs/testing.md names approval-words-test.ts and coverage-rows-test.ts
+  ✅ docs/key-files.md names approval-words-test.ts and coverage-rows-test.ts
+  ✅ the PR flow area rule names coverage new and the proof-cell faults
+
+15 passed, 0 failed

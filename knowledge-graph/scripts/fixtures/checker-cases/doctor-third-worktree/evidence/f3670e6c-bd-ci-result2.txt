@@ -1,0 +1,6 @@
+Fri Dec 25 01:46:23 UTC 2026
+{"conclusion":"success","databaseId":51702241582,"headSha":"3df9e06b4853c440a89741e453d19255fc2bf388","name":"kg-ci","status":"completed","url":"https://github.com/<repo-owner>/flutter_tools/actions/runs/51702241582"}
+
+suite	Run the suite	2026-12-25T01:34:00.1001498Z PASS scripts/doctor-worktree-link-test.ts 8s 31/0
+suite	Run the suite	2026-12-25T01:37:38.0376917Z PASS scripts/newcomer-cli-test.ts 13s 27/0
+suite	Run the suite	2026-12-25T01:45:46.5648793Z WALL 847s

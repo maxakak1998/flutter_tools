@@ -1,0 +1,11 @@
+team onboarding test (spec 8.3, TR4)
+
+[Part E2] ARTIFACTS_HASH (R9: one format, one artifact set)
+  ok   E2: the shipped artifacts hash equals ARTIFACTS_HASH (after changing an artifact: raise KG_FORMAT, set ARTIFACTS_HASH)
+  ok   E2: ARTIFACTS_HASH changed since the branch point, so KG_FORMAT must be raised
+  ok   E2: a repo with one commit and no origin/main is skipped with a note
+  ok   E2: a committed hash change without a KG_FORMAT raise fails
+  ok   E2: a hash change with a KG_FORMAT raise passes
+
+Results: 5 passed, 0 failed
+

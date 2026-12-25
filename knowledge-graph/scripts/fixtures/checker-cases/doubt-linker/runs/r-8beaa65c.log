@@ -1,0 +1,11 @@
+
+📋 Part A: the package folder
+  ✅ every shipped target of the package folder is ok
+
+📋 Part B: the check names a modified skill and a deleted hook
+  ✅ the untouched copy of the .claude folder is ok
+  ✅ exactly two lines
+  ✅ the lines name the deleted hook (missing) and the edited skill (modified) with the fix text
+  ✅ the package folder itself was not touched
+
+5 passed, 0 failed

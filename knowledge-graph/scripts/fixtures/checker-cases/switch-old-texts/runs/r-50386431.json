@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-1"
+  ],
+  "command": "npx tsx scripts/approvals-switch-test.ts A",
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:48:26.766Z",
+  "duration_ms": 49196,
+  "output_sha256": "13246bc5c452247c33a040c77956aeeb3454e55c92f32ba35e28bd1bc8a844d6",
+  "output_bytes": 1885,
+  "tail": "  ✅ E-3: an unknown point is the usage error, exit 2\n  ✅ E-4: an old pending record stays byte for byte when the point is agent\n  ✅ E-5: the local file raises a shared agent to owner: ask writes the record\n\n📋 R-14: a rejected hand-over of a packet that is not urgent, then handover agent\n  ✅ R-14: setup: with owner the rejected record gives A3\n  ✅ R-14: with handover agent the gate gives no A1, A2 or A3 line\n\n📋 R-6: urgent packet with handover agent\n  ✅ R-6: nothing asked: U1\n  ✅ R-6: ask handover writes a pending record although handover is agent\n  ✅ R-6: the record pending: U1\n  ✅ R-6: the record rejected: U1\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-a-Ps1ovA/work\n  ✅ R-6: rejected record and a saved review of the same change: no U1\n  ✅ R-6: the change edited after the saved review: U2\n  ✅ R-6: the record approved: no U1\n  ✅ R-6: the change edited after the approval: U1\n\n23 passed, 0 failed",
+  "diff_hash": "sha256:7e1213fd9890b0378a2a66caf14d6cab6be70257e774a0a21af06e5e7235ea3b",
+  "head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-50386431"
+}

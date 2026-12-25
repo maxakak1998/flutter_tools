@@ -1,0 +1,11 @@
+
+> knowledge-graph-mcp@1.0.0 arch:check
+> npm run arch:graph && node dist/cli.js change modules --check
+
+
+> knowledge-graph-mcp@1.0.0 arch:graph
+> tsx scripts/import-graph.ts
+
+import graph: 182 files -> .knowledge-graph/cache/import-graph.json
+info: boundaries: 26 faults accepted by the baseline
+ok: 16 changed source files, each owned by one module; module dependencies match the docs

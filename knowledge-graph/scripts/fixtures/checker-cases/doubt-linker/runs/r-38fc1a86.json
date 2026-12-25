@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-12"
+  ],
+  "command": "npx tsx scripts/consult-push-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:10:07.846Z",
+  "duration_ms": 197369,
+  "output_sha256": "a4a7b959c8e87247ca319ebd72bd01e578fcccbb8719c2cd602331414e96086e",
+  "output_bytes": 12166,
+  "tail": "  ✅ L3: only the Bash failure registration of kg-tool-failure.sh goes, the MCP one stays\n  ✅ L1: the kept line says --overwrite deletes an edited gate script\n  ✅ L1: kg init --overwrite deletes it\n  ✅ kg setup-hooks --local runs\n  ✅ H1: --local leaves no gate registration and keeps the MCP failure one\n  ✅ H1: --local deletes the unedited gate scripts\n  ✅ L6: --local raises kg_format like kg init\n  ✅ H1: and drops their installed.json entries\n  ✅ H1: a person's own hook stays\n  ✅ a hand-run setup-hooks.sh runs\n  ✅ H1: the generator removes the gate registrations itself (any matcher, any form), keeps the MCP failure one\n  ✅ L7: an event whose only entries were gate ones is deleted, not left as an empty array\n  ✅ L7: kg-tool-failure.sh is matched on a word boundary (a person's my-kg-tool-failure.sh stays)\n  ✅ kg setup-hooks --local runs on a project with no installed.json\n  ✅ MED-1: unedited gate scripts are deleted by their shipped content version, with no installed.json\n  ✅ MED-1: an edited gate script is kept, with the kept line\n  ✅ MED-1: --local does not create installed.json\n  ✅ L6: --local on a newer kg_format exits 1 and writes nothing (no hook scripts, settings untouched)\n\n📊 Results: 144 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-38fc1a86"
+}

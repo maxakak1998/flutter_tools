@@ -11,7 +11,8 @@
         { "role": "result", "header": "Result" },
         { "role": "reason", "header": "Evidence / Reason" }
       ],
-      "result_words": { "pass": "PASS", "fail": "FAIL", "not_proven": "NOT_PROVEN" } },
+      "result_words": { "pass": "PASS", "fail": "FAIL", "not_proven": "NOT_PROVEN" },
+      "places": { "capture_words": "shown by a capture only" } },
     "issues": {
       "heading": "### Issues Found",
       "severities": [

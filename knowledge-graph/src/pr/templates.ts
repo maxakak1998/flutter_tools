@@ -24,7 +24,8 @@ export interface RoleSection {
 }
 export interface OutputDecl {
   verdict?: { heading: string; line_prefix: string; words: Record<string, string> };
-  requirement_table?: { heading: string; columns: ColumnDecl[]; result_words: Record<string, string> };
+  /** `places` switches on the place check of passed requirements (verdict.ts); its capture words stand in the step prompt (T2). */
+  requirement_table?: { heading: string; columns: ColumnDecl[]; result_words: Record<string, string>; places?: { capture_words: string } };
   /** The optional section where a re-review answers each earlier finding (P-number) with one of three words. */
   earlier?: { heading: string; words: Record<string, string>; optional?: boolean };
   issues?: { heading: string; severities: { key: string; word: string; blocking: boolean }[]; fields: { role: string; line_prefix: string }[]; none_text?: string };
@@ -226,6 +227,8 @@ function checkT2(name: string, roles: RolesFile, text: string, push: (r: string,
       const at = headingHits(lines, o.requirement_table.heading, false)[0];
       const cells = at ? headerCellsAfter(lines, at) : [];
       for (const c of o.requirement_table.columns) if (!cells.includes(c.header)) push('T2', file, `table header "${c.header}" is declared but not in the text`);
+      const words = o.requirement_table.places?.capture_words;
+      if (words !== undefined && (!words || !text.includes(words))) push('T2', file, `capture words "${words}" are declared but not in the text`);
     }
   }
 }

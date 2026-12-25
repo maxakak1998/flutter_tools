@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-14"
+  ],
+  "command": "npx tsx scripts/protocol-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:14:21.667Z",
+  "duration_ms": 2912,
+  "output_sha256": "1d27df6dd1f587077bd783228a4418f9f23676df45562774b05c77e731bdcafb",
+  "output_bytes": 10821,
+  "tail": "  ok   L: skills/kg-storing/SKILL.md lists its earlier versions (decision 7)\n  ok   L: skills/kg-storing/SKILL.md: previous does not hold the current version\n  ok   L: skills/kg-exploring/SKILL.md lists its earlier versions (decision 7)\n  ok   L: skills/kg-exploring/SKILL.md: previous does not hold the current version\n  ok   L: skills/kg-lifecycle/SKILL.md lists its earlier versions (decision 7)\n  ok   L: skills/kg-lifecycle/SKILL.md: previous does not hold the current version\n  ok   L: skills/kg-life-knowledge/SKILL.md lists its earlier versions (decision 7)\n  ok   L: skills/kg-life-knowledge/SKILL.md: previous does not hold the current version\n  ok   L: skills/kg-session-state/SKILL.md lists its earlier versions (decision 7)\n  ok   L: skills/kg-session-state/SKILL.md: previous does not hold the current version\n  ok   L: skills/kg-beads/SKILL.md lists its earlier versions (decision 7)\n  ok   L: skills/kg-beads/SKILL.md: previous does not hold the current version\n  ok   L: skills/kg-troubleshooting/SKILL.md lists its earlier versions (decision 7)\n  ok   L: skills/kg-troubleshooting/SKILL.md: previous does not hold the current version\n  ok   L: skills/kg-work/SKILL.md lists its earlier versions (decision 7)\n  ok   L: skills/kg-work/SKILL.md: previous does not hold the current version\n  ok   L: artifactsHash computes over the shipped set\n\nResults: 159 passed, 0 failed\n",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-9fdd1191"
+}

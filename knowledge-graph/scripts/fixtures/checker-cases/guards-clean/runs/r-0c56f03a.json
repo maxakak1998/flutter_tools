@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-11"
+  ],
+  "steps": "gh run view 51678494334 --repo <repo-owner>/flutter_tools --log, the result lines of the suite",
+  "by": "session:author",
+  "file_name": "evidence/423a09fa-ev11.txt",
+  "file_kind": "log",
+  "file_sha256": "423a09fa91d6d2310dd802d38c7f136f44dfd6dc10a7874e07fa949daf420ab5",
+  "file_bytes": 8956,
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:41:53.531Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:cf3916857f0ccfed32db4abb897eef4f9def338ab3e7dced9cd06cf002488abc",
+  "head_sha": "dacec07d9701e6646094a552d92252467b5517b5",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-0c56f03a"
+}

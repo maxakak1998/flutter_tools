@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-2"
+  ],
+  "command": "npx tsx scripts/doctor-worktree-link-test.ts",
+  "exit_code": 1,
+  "started_at": "2026-12-25T01:06:51.078Z",
+  "duration_ms": 26529,
+  "output_sha256": "c58407036c87000c5dc9405dd518fa18a42934a0f81c34dee40e9fef0274800b",
+  "output_bytes": 6810,
+  "tail": "  ❌ E-1: no line — got [\"  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e1/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e1/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)\"] [knowledge-graph] Discovered project \"e1\" at $TMPDIR/kg-doctor-link-80E4Bo/e1/main\n  ❌ E-9: from inside the E-1 worktree, no line — got [\"  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e1/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e1/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)\"] \n  ❌ E-2: no line — got [\"  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e2/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e2/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)\"] [knowledge-graph] Discovered project \"e2\" at $TMPDIR/kg-doctor-link-80E4Bo/e2/main\n  ❌ E-3: no line — got [\"  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e3/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e3/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)\"] [knowledge-graph] Discovered project \"e3\" at $TMPDIR/kg-doctor-link-80E4Bo/e3/main\n  ❌ E-4: the linked line, no rm — got [\"  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e4/wt/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e4/wt/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)\"] [knowledge-graph] Discovered project \"e4\" at $TMPDIR/kg-doctor-link-80E4Bo/e4/main\n  ❌ E-11: no line about the second worktree — got [\"  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e11/wt-b/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e11/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)\"] [knowledge-graph] Discovered project \"a\" at $TMPDIR/kg-doctor-link-80E4Bo/e11/wt-a\n\n\n📋 E-12: another project whose data folder is a link\n  ❌ E-12: no line — got [\"  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-80E4Bo/e12/wt-b/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-80E4Bo/e12/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)\"] [knowledge-graph] Discovered project \"a\" at $TMPDIR/kg-doctor-link-80E4Bo/e12/wt-a\n\n\n📋 R-5: the no-project line and the supported way\n  ❌ the no-project line —   ! Artifacts: no project here — run kg init in the project root\n  ✅ a new worktree has no kg folder\n  ✅ doctor in the worktree uses the main checkout database\n  ✅ the shared setting is read from the copy\n  ✅ git lists nothing and the folder holds only the two copies\n\n📋 R-7: the docs\n  ❌ docs/cli.md doctor row: both lines and the no-project text\n  ❌ artifacts-install.md names the supported way\n  ❌ testing.md and key-files.md name this test\n\n📊 Results: 13 passed, 17 failed",
+  "diff_hash": "sha256:bc8a011875cf44497de07c63c5e055b0a9808d62b9e50fda2c3f973b8bdb2cfa",
+  "head_sha": "b640c24ce5f2730fee5b88c9be874d464bf8f688",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-bdf6b12f"
+}

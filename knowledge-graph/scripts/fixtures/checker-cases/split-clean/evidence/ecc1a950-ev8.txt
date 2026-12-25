@@ -1,0 +1,42 @@
+Trials made 2026-12-24T20:47:12Z on commit 13a9c91; each is undone afterwards
+
+## Trial 1: a file in src/pr/commands/ that imports child_process
+import { spawnSync } from 'child_process';
+export const x = spawnSync;
+
+📋 Part C: only runner.ts starts a process from runner settings (task B4)
+  ❌ processes are started only by runner.ts, diff-hash.ts and sealed-copy.ts (git, a fixed program) and evidence.ts (the captured command) — commands/zz-trial.ts,diff-hash.ts,evidence.ts,runner.ts,sealed-copy.ts
+  ✅ the two other starters never read runner or launcher settings
+  ✅ no other file resolves a runner (they call runStep / checkStep)
+
+📊 Results: 2 passed, 1 failed
+exit 1
+
+## Trial 2: a request naming issue_close in the coverage command file
+ knowledge-graph/src/pr/commands/coverage.ts | 1 +
+ 1 file changed, 1 insertion(+)
+diff --git a/knowledge-graph/src/pr/commands/coverage.ts b/knowledge-graph/src/pr/commands/coverage.ts
+index d182547..245ea32 100644
+--- a/knowledge-graph/src/pr/commands/coverage.ts
++++ b/knowledge-graph/src/pr/commands/coverage.ts
+@@ -55,3 +55,4 @@ export const commands: Record<string, Handler> = {
+ export const usage: Record<string, string> = {
+   coverage: COVERAGE_USAGE,
+ };
++export const trial = { body: { method: 'issue_close', params: {} } };
+
+📋 Part C: no close call, and the three texts (T-4.1, R-11, R-12)
+  ❌ R-11: src/pr/coverage.ts and the coverage command call no issue_close or issue_update and import neither close-gate nor tools/issue
+  ✅ R-11: the next: message string is no call (the pattern looks for a daemon request, not the bare word)
+  ✅ R-11: the pattern does match a request naming the method and an import of tools/issue
+  ✅ R-12: skills/kg-work/SKILL.md: the umbrella row names kg change coverage review before the consent line
+  ✅ R-12: .claude/skills/kg-work/SKILL.md: the umbrella row names kg change coverage review before the consent line
+  ✅ R-12: the issue_close description sends an umbrella to kg change coverage review before the consent
+  ✅ R-5: the issue_close description: merged_change needs no consent, no_packet_reason needs the person's consent
+  ✅ R-4: the docs/cli.md coverage row names the capture command with workflowName
+
+7 passed, 1 failed
+exit 1
+
+## After undo: git status --short
+(end)

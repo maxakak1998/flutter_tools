@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-15"
+  ],
+  "command": "npx tsx scripts/repo-artifacts-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:14:27.875Z",
+  "duration_ms": 35408,
+  "output_sha256": "2e78b2eb042f922ee71cc128e7429ae5cb764cf8f5b989f3f7c43a340ecc3d33",
+  "output_bytes": 397,
+  "tail": "\n📋 Part A: the package folder\n  ✅ every shipped target of the package folder is ok\n\n📋 Part B: the check names a modified skill and a deleted hook\n  ✅ the untouched copy of the .claude folder is ok\n  ✅ exactly two lines\n  ✅ the lines name the deleted hook (missing) and the edited skill (modified) with the fix text\n  ✅ the package folder itself was not touched\n\n5 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-8beaa65c"
+}

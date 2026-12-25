@@ -1,0 +1,39 @@
+{
+  "checker": "code",
+  "packet": "evidence-doubt",
+  "bead": "knowle-d129tsb",
+  "base": "e06ae371d787940e5feb4f3fa70edfcebc795265",
+  "head": "837d076754b628e8317ec70639901fd4edc36e89",
+  "branch": "feat/evidence-doubt",
+  "scope": [],
+  "modules": [
+    "M01",
+    "M02",
+    "M03",
+    "M04",
+    "M05",
+    "M06",
+    "M07",
+    "M09"
+  ],
+  "kind": "fault",
+  "severity": "high",
+  "requirements": [
+    "R-2"
+  ],
+  "keywords": [
+    [
+      "linker",
+      "autolink",
+      "auto-link",
+      "linked",
+      "links"
+    ],
+    [
+      "refuted"
+    ]
+  ],
+  "why": "commit c9eb469 repaired it: autoLink skipped only archived notes, so a new bead was linked to a refuted note, and the test used a stand-in linker",
+  "lint": [],
+  "changes": []
+}

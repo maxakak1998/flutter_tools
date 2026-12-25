@@ -1,0 +1,40 @@
+{
+  "checker": "code",
+  "packet": "approvals-one-switch",
+  "bead": "knowle-9xbm4fb",
+  "base": "fada5715c4fb0de8310e332d99b12f00ef22dddc",
+  "head": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "branch": "fix/approvals-one-switch",
+  "scope": [],
+  "modules": [
+    "M02",
+    "M09",
+    "M10"
+  ],
+  "kind": "fault",
+  "severity": "medium",
+  "requirements": [
+    "R-12"
+  ],
+  "keywords": [
+    [
+      "old",
+      "stale",
+      "still",
+      "whatever",
+      "remains",
+      "left"
+    ],
+    [
+      "pr-flow",
+      "gate.ts",
+      "rule",
+      "refusal",
+      "sentence",
+      "text"
+    ]
+  ],
+  "why": "commit a6b469f repaired it: .claude/rules/pr-flow.md and the refusal texts of src/pr/gate.ts still said the old rule, against R-12",
+  "lint": [],
+  "changes": []
+}

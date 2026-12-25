@@ -1,0 +1,105 @@
+
+📋 B: the handler
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-b1-Btua8r/db/knowledge
+  ✅ R-1: refute without a kind (E-3: an old client) is refused as validation with its message
+  ✅ R-1: refute with an unknown kind is refused as validation with its message
+  ✅ R-1: refute with empty evidence is refused as validation with its message
+  ✅ R-1: refute with no evidence is refused as validation with its message
+  ✅ R-1: confirm with reasoning is refused as validation with its message
+  ✅ R-1: confirm with an unknown kind is refused as validation with its message
+  ✅ R-1: confirm with a kind and empty evidence is refused as validation with its message
+  ✅ R-1: refute of a bead is refused as validation with its message
+  ✅ R-1: no refusal writes anything
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-b2-EuAgH9/db/knowledge
+[knowledge-graph] Validated chunk hide-reality: action=refute, kind=reality, confidence=0.050, lifecycle=refuted
+  ✅ R-2: one reality refute gives refuted at 0.05
+  ✅ R-2: the reality evidence is kept
+[knowledge-graph] Validated chunk hide-reality: action=refute, kind=reality, confidence=0.050, lifecycle=refuted
+  ✅ E-5: a second reality refute keeps it refuted and replaces the evidence
+[knowledge-graph] Validated chunk hide-owner: action=refute, kind=owner, confidence=0.050, lifecycle=refuted
+  ✅ R-2: one owner refute gives refuted at 0.05
+  ✅ R-2: the owner evidence is kept
+[knowledge-graph] Validated chunk hide-owner: action=refute, kind=owner, confidence=0.050, lifecycle=refuted
+  ✅ E-5: a second owner refute keeps it refuted and replaces the evidence
+[knowledge-graph] Validated chunk doubt: action=refute, kind=reasoning, confidence=0.700, lifecycle=active
+  ✅ R-3: the result is doubted with a next_step naming the owner
+  ✅ R-3: lifecycle, confidence, counts and last_validated_at stay
+  ✅ R-3: the query score stays
+[knowledge-graph] Validated chunk doubt: action=refute, kind=reasoning, confidence=0.700, lifecycle=active
+  ✅ R-3: a second doubt replaces the first
+[knowledge-graph] Validated chunk doubt: action=refute, kind=reasoning, confidence=0.700, lifecycle=active
+  ✅ R-3: the stored reason is cut to 200 characters
+[knowledge-graph] Validated chunk clear-reality: action=refute, kind=reasoning, confidence=0.500, lifecycle=active
+  ✅ R-6: clear-reality carries a line after the doubt
+[knowledge-graph] Validated chunk clear-reality: action=confirm, kind=reality, confidence=0.750, lifecycle=active
+  ✅ R-6: a confirm with reality clears it and is kept
+[knowledge-graph] Validated chunk clear-owner: action=refute, kind=reasoning, confidence=0.500, lifecycle=active
+  ✅ R-6: clear-owner carries a line after the doubt
+[knowledge-graph] Validated chunk clear-owner: action=confirm, kind=owner, confidence=0.750, lifecycle=active
+  ✅ R-6: a confirm with owner clears it and is kept
+[knowledge-graph] Validated chunk clear-none: action=refute, kind=reasoning, confidence=0.500, lifecycle=active
+  ✅ R-6: clear-none carries a line after the doubt
+[knowledge-graph] Validated chunk clear-none: action=confirm, kind=unstated, confidence=0.750, lifecycle=active
+  ✅ R-6: a confirm with no kind clears it and is kept
+[knowledge-graph] Validated chunk ev1: action=refute, kind=reasoning, confidence=0.500, lifecycle=active
+[knowledge-graph] Evolved chunk: ev1 to v2 | reason: relabel
+  ✅ R-6: the same content with a new summary keeps the line
+[knowledge-graph] Evolved chunk: ev1 to v3 | reason: corrected
+  ✅ R-6: a different content ends the line and keeps the evidence
+[knowledge-graph] Validated chunk rev-reality-0: action=refute, kind=reasoning, confidence=0.950, lifecycle=active
+[knowledge-graph] Validated chunk rev-reality-0: action=refute, kind=reality, confidence=0.050, lifecycle=refuted
+[knowledge-graph] Validated chunk rev-reality-0: action=confirm, kind=reality, confidence=0.300, lifecycle=hypothesis
+  ✅ R-7: reality confirm after 0 confirms: hypothesis, at least 0.3, found, no old line
+[knowledge-graph] Validated chunk rev-owner-0: action=refute, kind=reasoning, confidence=0.950, lifecycle=active
+[knowledge-graph] Validated chunk rev-owner-0: action=refute, kind=owner, confidence=0.050, lifecycle=refuted
+[knowledge-graph] Validated chunk rev-owner-0: action=confirm, kind=owner, confidence=0.300, lifecycle=hypothesis
+  ✅ R-7: owner confirm after 0 confirms: hypothesis, at least 0.3, found, no old line
+[knowledge-graph] Validated chunk old-0: action=confirm, kind=unstated, confidence=0.300, lifecycle=hypothesis
+  ✅ R-7: guard: confirm without a kind after 0 confirms is the old arithmetic
+[knowledge-graph] Validated chunk rev-reality-3: action=refute, kind=reasoning, confidence=0.950, lifecycle=active
+[knowledge-graph] Validated chunk rev-reality-3: action=refute, kind=reality, confidence=0.050, lifecycle=refuted
+[knowledge-graph] Validated chunk rev-reality-3: action=confirm, kind=reality, confidence=0.300, lifecycle=hypothesis
+  ✅ R-7: reality confirm after 3 confirms: hypothesis, at least 0.3, found, no old line
+[knowledge-graph] Validated chunk rev-owner-3: action=refute, kind=reasoning, confidence=0.950, lifecycle=active
+[knowledge-graph] Validated chunk rev-owner-3: action=refute, kind=owner, confidence=0.050, lifecycle=refuted
+[knowledge-graph] Validated chunk rev-owner-3: action=confirm, kind=owner, confidence=0.300, lifecycle=hypothesis
+  ✅ R-7: owner confirm after 3 confirms: hypothesis, at least 0.3, found, no old line
+[knowledge-graph] Validated chunk old-3: action=confirm, kind=unstated, confidence=0.182, lifecycle=refuted
+  ✅ R-7: guard: confirm without a kind after 3 confirms is the old arithmetic
+[knowledge-graph] Validated chunk rev-reality-10: action=refute, kind=reasoning, confidence=0.950, lifecycle=active
+[knowledge-graph] Validated chunk rev-reality-10: action=refute, kind=reality, confidence=0.050, lifecycle=refuted
+[knowledge-graph] Validated chunk rev-reality-10: action=confirm, kind=reality, confidence=0.300, lifecycle=hypothesis
+  ✅ R-7: reality confirm after 10 confirms: hypothesis, at least 0.3, found, no old line
+[knowledge-graph] Validated chunk rev-owner-10: action=refute, kind=reasoning, confidence=0.950, lifecycle=active
+[knowledge-graph] Validated chunk rev-owner-10: action=refute, kind=owner, confidence=0.050, lifecycle=refuted
+[knowledge-graph] Validated chunk rev-owner-10: action=confirm, kind=owner, confidence=0.300, lifecycle=hypothesis
+  ✅ R-7: owner confirm after 10 confirms: hypothesis, at least 0.3, found, no old line
+[knowledge-graph] Validated chunk old-10: action=confirm, kind=unstated, confidence=0.113, lifecycle=refuted
+  ✅ R-7: guard: confirm without a kind after 10 confirms is the old arithmetic
+[knowledge-graph] Validated chunk skew: action=confirm, kind=owner, confidence=0.750, lifecycle=active
+  ✅ E-1: the confirm is stamped after the latest at and clears the doubt
+[knowledge-graph] Validated chunk fix: action=refute, kind=reality, confidence=0.050, lifecycle=refuted
+[knowledge-graph] Evolved chunk: fix to v2 | reason: relabel
+  ✅ R-11: the same content stays refuted
+[knowledge-graph] Evolved chunk: fix to v3 | reason: corrected
+  ✅ R-11: a different content makes it active at 0.5 and searchable
+  ✅ R-11: a refuted chunk at 0.8 is not promoted
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-b3-KIxGjb/db/knowledge
+[knowledge-graph] Semantic duplicate detected (similarity: 1.0000 ), returning existing chunk: dup
+  ✅ R-11: knowledge_store says it was refuted and that knowledge_evolve brings it back
+[knowledge-graph] Operational duplicate detected (similarity: 1.0000 ), returning existing chunk: dupop
+  ✅ R-11: life_store says the same
+  ✅ R-11: guard: nothing is created
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] Daemon spawned on port 64776
+  ✅ R-16: guard: the note has a sync file
+  ✅ R-16: a refute without a kind answers with the refusal and writes nothing
+  ✅ R-1: the tool call is refused too and the sync file stays byte-identical
+  ✅ R-16: a refute with a kind stores by `dashboard` and the sync file holds it
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-dash-xkeG0d/work/.knowledge-graph/data/knowledge
+  ✅ E-4: a learning keeps its verdict here, by the session, and writes no sync file
+[knowledge-graph] KuzuStorage closed
+
+📊 Results: 49 passed, 0 failed

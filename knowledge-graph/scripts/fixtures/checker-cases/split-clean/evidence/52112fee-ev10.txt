@@ -1,0 +1,89 @@
+git diff --name-only cbc7be7..13a9c91
+knowledge-graph/.claude/rules/links-push.md
+knowledge-graph/.claude/rules/pr-flow.md
+knowledge-graph/docs/architect/M10-pr-packet/README.md
+knowledge-graph/docs/architect/M10-pr-packet/module.yaml
+knowledge-graph/docs/key-files.md
+knowledge-graph/docs/mcp-server.md
+knowledge-graph/docs/testing.md
+knowledge-graph/scripts/coverage-close-test.ts
+knowledge-graph/scripts/pr-runner-test.ts
+knowledge-graph/src/approvals/cli.ts
+knowledge-graph/src/pr/bead-write.ts
+knowledge-graph/src/pr/cli.ts
+knowledge-graph/src/pr/commands/bead.ts
+knowledge-graph/src/pr/commands/checks.ts
+knowledge-graph/src/pr/commands/coverage.ts
+knowledge-graph/src/pr/commands/evidence.ts
+knowledge-graph/src/pr/commands/handover.ts
+knowledge-graph/src/pr/commands/modules.ts
+knowledge-graph/src/pr/commands/packet.ts
+knowledge-graph/src/pr/commands/reviews.ts
+knowledge-graph/src/pr/commands/settings.ts
+knowledge-graph/src/pr/commands/setup.ts
+knowledge-graph/src/pr/commands/shared.ts
+knowledge-graph/src/pr/commands/status.ts
+knowledge-graph/src/pr/commands/tasks.ts
+
+## diff of docs/architect and the test files
+diff --git a/knowledge-graph/docs/architect/M10-pr-packet/README.md b/knowledge-graph/docs/architect/M10-pr-packet/README.md
+index f1759cd..3bc0b7c 100644
+--- a/knowledge-graph/docs/architect/M10-pr-packet/README.md
++++ b/knowledge-graph/docs/architect/M10-pr-packet/README.md
+@@ -38,6 +38,7 @@ Does not:
+ ## Owns
+ 
+ - `src/pr/cli.ts`
++- `src/pr/commands/**`
+ - `src/pr/diff-hash.ts`
+ - `src/pr/config.ts`
+ - `src/pr/settings.ts`
+diff --git a/knowledge-graph/docs/architect/M10-pr-packet/module.yaml b/knowledge-graph/docs/architect/M10-pr-packet/module.yaml
+index 1e2df27..028072f 100644
+--- a/knowledge-graph/docs/architect/M10-pr-packet/module.yaml
++++ b/knowledge-graph/docs/architect/M10-pr-packet/module.yaml
+@@ -33,6 +33,7 @@ responsibilities:
+ icon: null
+ owns:
+   - "src/pr/cli.ts"
++  - "src/pr/commands/**"
+   - "src/pr/diff-hash.ts"
+   - "src/pr/config.ts"
+   - "src/pr/settings.ts"
+diff --git a/knowledge-graph/scripts/coverage-close-test.ts b/knowledge-graph/scripts/coverage-close-test.ts
+index 0be861d..c85d5c6 100644
+--- a/knowledge-graph/scripts/coverage-close-test.ts
++++ b/knowledge-graph/scripts/coverage-close-test.ts
+@@ -244,8 +244,7 @@ async function partC(): Promise<void> {
+   const CALL = /method:\s*['"](issue_close|issue_update)['"]/;
+   const IMPORT = /from\s+['"][^'"]*(close-gate|tools\/issue)(\.js)?['"]/;
+   const coverage = read('src/pr/coverage.ts');
+-  const cli = read('src/pr/cli.ts');
+-  const handler = cli.slice(cli.indexOf('async function coverageCommand'), cli.indexOf('type Handler ='));
++  const handler = read('src/pr/commands/coverage.ts'); // the whole command file, imports included
+   assert(handler.length > 200 && !CALL.test(coverage) && !IMPORT.test(coverage) && !CALL.test(handler) && !IMPORT.test(handler), 'R-11: src/pr/coverage.ts and the coverage command call no issue_close or issue_update and import neither close-gate nor tools/issue');
+   assert(coverage.includes('next: issue_close on') && !CALL.test(coverage), 'R-11: the next: message string is no call (the pattern looks for a daemon request, not the bare word)');
+   assert(CALL.test("body: { method: 'issue_close', params }") && IMPORT.test("import { handleIssueClose } from '../tools/issue.js';"), 'R-11: the pattern does match a request naming the method and an import of tools/issue');
+diff --git a/knowledge-graph/scripts/pr-runner-test.ts b/knowledge-graph/scripts/pr-runner-test.ts
+index 06669de..6ac9e77 100644
+--- a/knowledge-graph/scripts/pr-runner-test.ts
++++ b/knowledge-graph/scripts/pr-runner-test.ts
+@@ -152,7 +152,7 @@ async function partB(): Promise<void> {
+ function partC(): void {
+   console.error('\n📋 Part C: only runner.ts starts a process from runner settings (task B4)');
+   const dir = join(REPO, 'src', 'pr');
+-  const srcs = readdirSync(dir).filter(f => f.endsWith('.ts'));
++  const srcs = [...readdirSync(dir), ...readdirSync(join(dir, 'commands')).map(f => `commands/${f}`)].filter(f => f.endsWith('.ts'));
+   const text = (f: string) => readFileSync(join(dir, f), 'utf-8');
+   const starters = srcs.filter(f => /from 'child_process'/.test(text(f))).sort();
+   assert(starters.join() === 'diff-hash.ts,evidence.ts,runner.ts,sealed-copy.ts', 'processes are started only by runner.ts, diff-hash.ts and sealed-copy.ts (git, a fixed program) and evidence.ts (the captured command)', starters.join());
+
+## search for src/pr/cli.ts in docs/*.md docs/architect .claude/rules skills and the comments of src
+docs/key-files.md:76:| `src/pr/cli.ts` | The routing table of `kg change` / `kg settings`: it joins the command files of `src/pr/commands/`, prints the command list and starts a command |
+docs/mcp-server.md:65:| `change <sub>`, `settings <sub>` | change-flow family, routed by `src/pr/cli.ts` (`runPrCli`) to one command file per group in `src/pr/commands/`: daemon-less, no MCP. Subcommands: `setup [--check]`, `templates`, `epic check`, `epic review <ref> | --file F`, `output review [--file F] [--bead REF | --epic-file F]` (the independent agent review, see pr-flow.md "Agent review"), `new [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]` (`--urgent`: needs the person's recorded declaration, see pr-flow.md "Urgent work"; writes the session goal from the Epic, origin `epic`; there is no approval command, KG decision 07a5a90c), `evidence run|manual|attach|detach|retire|sync` (U6b: `attach --row IDS --steps "..." <file>` copies any file into the packet's gitignored `evidence/` and records it in the ledger; `export` also writes the change body and prints one `gh`/`glab` command), `feedback <file> [--mark KEYS] [--json]` (reads a returned Validation file, copies it to the packet's `validations/`, lists the unmarked findings and ends with one ready `life_store` call each), `status`, `lint`, `gate [--hook]`, `review --person` (an urgent packet's one review before merge), `stamp`, `rebind`, `export` (records the hashes in `handed_over`, writes the change body into `state/pr/<id>/` and prints the host command; no hand-over folder, no `ci/`: a packet stays on the developer's machine, knowle-xnzgw4r; a ready export records the hand-over row through a running daemon, else prints the `state_set_context` call), `diff-hash`, `evidence`, `modules`, `validate` (`kg change validate`: the validation prompt through the built-in `claude` runner in a sealed copy of the checked commit (a folder `kg-validate-<random>` of the temporary folder), refused with exit 2 on uncommitted edits of tracked files and on any configured start command; exit 130 on an interrupt; writes `VALIDATION.md` and `verdict.json`), `todo sync` (step beads through `/rpc` `issue_steps_sync`, daemon method only; `lint` and `evidence sync` also run it) `tick <T-id> [--undo]` (flips one task checkbox under a per-packet lock, refused when W4/W5 would fire, then syncs the steps) and `abandon --reason` (drops the packet's steps, moves the folder to `state/pr-abandoned/`) or `abandon --epic REF --reason` (no packet folder on this machine: drops the Epic's open steps). `kg doctor` also prints the launchers (`Launcher <runner>`, a missing one with its fix line), the runners and the non-default settings. With a `pr` section `kg prime` adds the work packet block (rule, branch, one line per slot). The work skill `kg-work` ships in `skills/` and is installed by `kg init` and `kg setup-skills` like the other skills (the retired skill folder `.claude/skills/kg-pr-flow` is removed by `kg init`). See `CLAUDE.md` for flags |
+docs/architect/M10-pr-packet/README.md:40:- `src/pr/cli.ts`
+docs/architect/M10-pr-packet/module.yaml:35:  - "src/pr/cli.ts"
+src/pr/commands/shared.ts:2: * The helpers two or more command files of `kg change` / `kg settings` use (spec 4.1). With src/pr/cli.ts and the files of this
+src/approvals/cli.ts:2: * `kg change ask|wait|approve|reject|approved` (board-approvals). The handlers take their helpers from `src/pr/commands/shared.ts`, handed in by `src/pr/cli.ts`
+
+Reason per remaining hit: docs/mcp-server.md:65 = says the commands are routed by cli.ts to the command files in src/pr/commands/; docs/key-files.md = the routing-table row; docs/architect/M10-pr-packet (module.yaml, README.md) = the owner line of the file that still exists; src/approvals/cli.ts = says the helpers are handed in BY cli.ts (their home named is commands/shared.ts); src/pr/commands/shared.ts = says cli.ts prints too. None gives cli.ts as the home of a moved command.

@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-10"
+  ],
+  "steps": "git diff origin/main..HEAD -- docs .claude/rules/daemon-client.md src/tools/promote.ts",
+  "by": "session:author",
+  "file_name": "evidence/8bd493c7-ev10.diff",
+  "file_kind": "other",
+  "file_sha256": "8bd493c757a6ef7968a5927f9056e933582cff1cea98836c933406f78db640d2",
+  "file_bytes": 13722,
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:26:02.599Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:cf3916857f0ccfed32db4abb897eef4f9def338ab3e7dced9cd06cf002488abc",
+  "head_sha": "dacec07d9701e6646094a552d92252467b5517b5",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-12d52177"
+}

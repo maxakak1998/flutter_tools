@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-7"
+  ],
+  "command": "bash scripts/run-suite-parallel.sh scripts/pr-skill-test.ts scripts/repo-artifacts-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T23:32:53.261Z",
+  "duration_ms": 12341,
+  "output_sha256": "45996a2851a8abbfc49b8d6623f02b5ba617f7485a242c6770b0b863b22343ed",
+  "output_bytes": 119,
+  "tail": "logs: $TMPDIR//kg-suite.3L6TCF\nPASS scripts/repo-artifacts-test.ts 8s -\nPASS scripts/pr-skill-test.ts 8s 83/0\nWALL 12s",
+  "diff_hash": "sha256:76887d0a6d372b289decb87fd04202a1ba9f5d7c0f7e342adbc08954c2491ae1",
+  "head_sha": "a6b469fcfe2688bf171f9df6b10b9c4a806cac0c",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-fb868c40"
+}

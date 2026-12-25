@@ -1,0 +1,22 @@
+{
+  "checker": "epic",
+  "kind": "gap",
+  "packet": "approval-defaults",
+  "bead": "knowle-mblbd9v",
+  "severity": "high",
+  "keywords": [
+    [
+      "worktree",
+      "working copy",
+      "working copies",
+      "two copies",
+      "checkout"
+    ],
+    [
+      "setting"
+    ]
+  ],
+  "why": "the plan missed that two working copies of one project can hold different settings",
+  "reason": "the plan reviewer sees no code, so it cannot find how the settings of two working copies are read",
+  "changes": []
+}

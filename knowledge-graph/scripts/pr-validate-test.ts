@@ -38,8 +38,8 @@ async function partA(): Promise<void> {
     const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });
     const p = existsSync(file) ? readFileSync(file, 'utf-8') : '';
     assert(r.exitCode === 0 && p.length > 0, '--print-prompt writes the prompt and needs no runner (env has no PATH)', r.lines.join('; '));
-    const order = ['Facts about this change', 'You are an independent Software Validation Agent', '----- EPIC.md -----', '----- OUTPUT.md -----', '----- TODO.md -----', '----- EVIDENCE.md -----', '----- diff -----', 'diff --git'].map(s => p.indexOf(s));
-    assert(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])), 'facts, the step prompt, the Epic, the files, the diff, in that order (14.6)', order.join(','));
+    const order = ['Facts about this change', 'You are an independent Software Validation Agent', '----- EPIC.md -----', '----- OUTPUT.md -----', '----- diff -----', 'diff --git', '----- captured runs -----', '----- TODO.md -----', '----- EVIDENCE.md -----'].map(s => p.indexOf(s));
+    assert(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])), 'facts, the step prompt, the Epic, the contract, the diff, the runs, the notes, in that order (14.6, knowle-nj1tn3i)', order.join(','));
     assert(p.includes('on branch feat/bulk-export at repos ') && !p.includes('{{'), 'the slots are filled');
     assert(p.includes('- mode: full') && p.includes('Bead: upcozm-fix0001') && p.includes('- diff hash: sha256:'), 'the facts and the Epic footer');
   } finally { g.cleanup(); }
@@ -199,18 +199,7 @@ async function questionOf(c: { max: number; all: boolean }): Promise<{ text: str
   return { text: normalizeQuestion(readFileSync(file, 'utf-8'), g), g };
 }
 
-// R-2 (evidence-flow): the saved copies predate the proof files: each run line gains its log path, and the facts gain one line
-const PROOF_FACT = '- proof files: the .knowledge-graph/packet/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit';
-const PATHS_FACT = '- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is .knowledge-graph/packet/<same path> in your working folder; a path that already starts with .knowledge-graph/packet/ is complete as it is';
-const READ_RULE = '4. Before listing a proof file under missing evidence, Read it at .knowledge-graph/packet/<path>; list it only if that Read fails, quoting the error.';
-const withProofLines = (text: string): string => text
-  .replace(/^(  - <run> .*for the current diff: (?:yes|no))$/gm, '$1, log: .knowledge-graph/packet/runs/<run>.log')
-  .replace('- scope: ', `${PROOF_FACT}\n${PATHS_FACT}\n- scope: `)
-  .replace('3. Answer in the required format below and write nothing after it.\n', `3. Answer in the required format below and write nothing after it.\n${READ_RULE}\n`);
 const KG_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
-const NOT_VIEWABLE = ['Not viewable in your working folder:', '- .claude/settings.json (left out of your working folder)', '- CLAUDE.md (left out of your working folder)', '- test/export_test.dart (deleted by this change)'].join('\n');
-const OLD_HINT = /The diff is (\d+) bytes, above (\d+); read each changed file listed above with: git diff <sha> <sha> -- <file>/;
-const NEW_HINT = 'The diff is $1 bytes, above $2, so it is in .knowledge-graph/packet/change.diff of your working folder: read it in parts with Read (offset, limit) or search it with Grep.';
 function firstDifference(a: string, b: string): string {
   const x = a.split('\n'); const y = b.split('\n');
   const i = x.findIndex((l, k) => l !== y[k]);
@@ -225,25 +214,13 @@ async function partD(): Promise<void> {
     try {
       const path = join(GOLDEN, `question-${c.name}.txt`);
       if (process.env.KG_WRITE_GOLDEN === '1') writeFileSync(path, text);
-      const golden = withProofLines(readFileSync(path, 'utf-8'));
-      // the saved copies are today's question; the new hint of a cut diff (R-20) is the only difference of the plain fixtures,
-      // and the .knowledge-graph line and the not-viewable list (R-24, R-23) appear only where such a file is in the change
-      let expected = golden;
-      if (c.all) {
-        const stripped = golden.replace(/diff --git a\/\.knowledge-graph\/[\s\S]*?(?=diff --git a\/CLAUDE\.md|$)/, '');
-        expected = golden.replace('----- diff -----\n', `----- diff -----\n${KG_LINE}\n`);
-        if (c.max !== 10) expected = stripped.replace('----- diff -----\n', `----- diff -----\n${KG_LINE}\n`);
-      }
-      if (c.max === 10) {
-        const want = c.all ? `${NEW_HINT}\n${NOT_VIEWABLE}` : NEW_HINT;
-        expected = expected.replace(OLD_HINT, want);
-        if (c.all) {
-          // the size git itself gives the diff the question would hold: the whole change minus the knowledge graph data and the .knowledge-graph files
-          const git = (...a: string[]) => spawnSync('git', ['-C', g.root, ...a], { encoding: 'utf-8' }).stdout;
-          const base = git('merge-base', 'origin/main', 'HEAD').trim();
-          const bytes = Buffer.byteLength(git('-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', base, 'HEAD', '--', '.', ':(exclude).knowledge-graph/sync', ':(exclude).knowledge-graph/state', ':(exclude).knowledge-graph/attachments', ':(exclude).knowledge-graph/reports', ':(exclude).knowledge-graph/packets', ':(exclude,glob)**/.knowledge-graph/**'));
-          expected = expected.replace(/The diff is \d+ bytes/, `The diff is ${bytes} bytes`);
-        }
+      let expected = readFileSync(path, 'utf-8');
+      if (c.all && c.max === 10) {
+        // the size git itself gives the diff the question would hold: the whole change minus the knowledge graph data and the .knowledge-graph files
+        const git = (...a: string[]) => spawnSync('git', ['-C', g.root, ...a], { encoding: 'utf-8' }).stdout;
+        const base = git('merge-base', 'origin/main', 'HEAD').trim();
+        const bytes = Buffer.byteLength(git('-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', base, 'HEAD', '--', '.', ':(exclude).knowledge-graph/sync', ':(exclude).knowledge-graph/state', ':(exclude).knowledge-graph/attachments', ':(exclude).knowledge-graph/reports', ':(exclude).knowledge-graph/packets', ':(exclude,glob)**/.knowledge-graph/**'));
+        expected = expected.replace(/The diff is \d+ bytes/, `The diff is ${bytes} bytes`);
       }
       assert(text === expected, `${c.name}: the question is today's saved copy${c.max === 10 ? ' with the cut-diff hint (R-20)' : ''}${c.all ? ', the .knowledge-graph differences left out with one line (R-24)' : ', byte for byte (R-14)'}${c.all && c.max === 10 ? ' and the not-viewable list (R-23)' : ''}`, firstDifference(text, expected));
       if (c.max === 10) assert(!/git (diff|show|log)/.test(text), `${c.name}: the cut question holds no git diff, git show or git log (E-25)`);
@@ -315,7 +292,7 @@ async function partF(): Promise<void> {
     assert(p.includes('- module verdicts (modules.md, the implementer\'s claims; judge each):') && p.includes('| M01 Export | unchanged | the export rules still hold |; card: M01 Export'), 'R-6: the question holds the row and the card of the touched module', p.slice(0, 1500));
     assert(p.includes('Contract: docs/architect/M01-export/contract.yaml') && p.includes('Decisions: docs/architect/M01-export/decisions/'), 'R-6: the card names the contract and the decisions folder');
     assert(/\n5\. For each module verdict, read the module's card/.test(p) && p.includes('[HIGH]') && p.includes('[MEDIUM]') && /unchanged verdict that the change makes untrue/.test(p), 'R-6: answer-form line 5 names HIGH for a wrong unchanged and MEDIUM for a wrong changed');
-    assert(p.indexOf('- module verdicts') > p.indexOf('- scope:') && p.indexOf('- module verdicts') < p.indexOf('Answer form:'), 'the verdicts come after the scope fact, before the answer form');
+    assert(p.indexOf('- module verdicts') > p.indexOf("----- author's notes") && p.indexOf('- module verdicts') < p.indexOf('----- TODO.md -----'), 'the verdicts stand in the author notes, before the task file (knowle-nj1tn3i)');
     rmSync(join(g.dir, 'modules.md'));
     p = await prompt();
     assert(p.includes('M01 Export: verdict: none; card: M01 Export'), 'a touched module with no row shows verdict: none', p.slice(0, 1500));

@@ -5,7 +5,7 @@
  * (verdict.ts), VALIDATION.md and verdict.json. No host, no scheduling (D12, D17). Prints nothing.
  * The runner works in a sealed copy of the checked commit (Epic knowle-um4mc6z, sealed-copy.ts), never in the developer's folder.
  */
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { appendFileSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { changedPaths, diffHash, git, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
 import { impactFacts, verdictAnswerLine } from './module-impact.js';
@@ -18,8 +18,10 @@ import { evidenceFilePath, hashFile, loadLedger, latestProofs, ciRunNumber, evid
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
-import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
+import { checkPlaces, parseValidation, tighten, type ParsedValidation, type Places } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
+import { reviewBuildCommit } from './agent-review.js';
+import { defaultOwnPackageDir } from '../build-stamp.js';
 
 const KG_DIFF_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 
@@ -69,6 +71,33 @@ export async function copyProofFiles(copyDir: string, plan: ProofFile[], o: { be
   }
 }
 
+/** A file inside a `.knowledge-graph` folder: its differences are not in the question. */
+const inKg = (path: string): boolean => path.split('/').includes('.knowledge-graph');
+
+/**
+ * What the place check reads (verdict.ts checkPlaces), taken from the sealed copy while it exists. A changed file that the
+ * copy leaves out is given too, as its differences stand in the question; its lines are counted at the head commit.
+ */
+function placesOf(o: Opened, diff: DiffHash, copy: SealedCopy, proof: ProofFile[], captureWords: string): Places {
+  const range = [diff.range.base, diff.range.head];
+  const count = (text: string): number => {
+    const t = text.split('\n');
+    return t.length - (t[t.length - 1] === '' ? 1 : 0);
+  };
+  const leftOut = git(o.project.workDir, ['-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', '--diff-filter=d', ...range, '--', '.', ...KG_DATA_EXCLUDES]).stdout
+    .split('\n').filter(f => isLeftOut(f) && !inKg(f));
+  return {
+    captureWords,
+    files: new Map([
+      ...copy.files.map((f): [string, () => number] => [f, () => count(readFileSync(join(copy.dir, f), 'utf-8'))]),
+      ...leftOut.map((f): [string, () => number] => [f, () => count(git(o.project.workDir, ['show', `${diff.range.head}:${f}`]).stdout)]),
+    ]),
+    deleted: git(o.project.workDir, ['-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', '--diff-filter=D', ...range]).stdout.split('\n').filter(Boolean),
+    captures: proof.filter(f => f.state === 'ok').map(f => `${PROOF_DIR}/${f.rel}`),
+    packetNames: [...o.set.set.files.map(n => `${n}.md`), 'modules.md'],
+  };
+}
+
 /** The end of each proof record's line in the question: the copy's path, or why there is none (R-2). */
 function proofNotes(plan: ProofFile[]): Map<string, string> {
   return new Map(plan.map(f => [f.id, f.state === 'ok' ? `${f.kind === 'file' ? 'file' : 'log'}: ${PROOF_DIR}/${f.rel}` : f.state === 'missing' ? NOT_MISSING : NOT_CHANGED]));
@@ -93,7 +122,19 @@ function runLine(r: RunRecord, hash: string, note: string | undefined): string {
   return `  - ${r.id} ${what}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, ${forDiff}`;
 }
 
-/** Spec 10 step 3: (a) facts and the answer's form, (b) the step prompt, slots filled, (c) the Epic and the files, (d) the diff. */
+/**
+ * A file of the set is the author's notes when it holds the task sections or the evidence table and no requirements
+ * (knowle-nj1tn3i): the question gives such files last, as claims to check. Found by role, so no file name stands in code.
+ */
+function isAuthorNotes(o: Opened, name: string): boolean {
+  const roles = (o.set.roles[name]?.sections ?? []).flatMap(s => [s.role, ...(s.parts ?? []).map(p => p.role)]);
+  return (roles.includes('phases') || roles.includes('evidence_table')) && !roles.includes('requirements');
+}
+
+/**
+ * Spec 10 step 3, in the order of knowle-nj1tn3i: the facts and the answer's form, the step prompt with its slots filled,
+ * the Epic and the files that are no author notes, the diff, the captured runs, and last the author's notes.
+ */
 export function buildPrompt(i: PromptInput): string {
   const { o, diff } = i;
   const p = o.packet;
@@ -116,12 +157,8 @@ export function buildPrompt(i: PromptInput): string {
     '- mode: full',
     '- changed files:', ...(files.length ? files : ['  - none']),
     `- lint (kg change lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`),
-    '- captured runs:', ...(runs.length ? runs : ['  - none']),
-    `- proof files: the ${PROOF_DIR}/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit`,
-    `- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is ${PROOF_DIR}/<same path> in your working folder; a path that already starts with ${PROOF_DIR}/ is complete as it is`,
     `- scope: ${p.scope.length ? p.scope.join(', ') : 'every item of the bead'}`,
     ...p.related.filter(r => r.carries.length).map(r => `- related change ${r.ref} (${r.relation}) carries ${r.carries.join(', ')}`),
-    ...verdictFacts,
     'Answer form:',
     '1. Start each row of the requirement table with the item id in brackets, for example [R-1].',
     '2. Read only; change nothing in the checkout.',
@@ -135,33 +172,43 @@ export function buildPrompt(i: PromptInput): string {
   const values: Record<string, string> = { branch: p.branch, repo: i.repo }; // keys = FILLED_SLOTS (templates.ts, rule T7)
   for (const [slot, token] of Object.entries(set.roles[name]?.slots ?? {})) prompt = prompt.split(token).join(values[slot] ?? '');
   const parts = [facts.join('\n'), '', prompt.trimEnd(), ''];
-  for (const f of o.modeFiles) {
+  const packetFile = (f: string): void => {
+    const path = join(o.dir, `${f}.md`);
+    parts.push(`----- ${f}.md -----`, existsSync(path) ? readFileSync(path, 'utf-8').trimEnd() : '(missing)', '');
+  };
+  for (const f of o.modeFiles.filter(n => !isAuthorNotes(o, n))) {
     if (f === set.set.bead) {
       const bead = o.model?.bead;
       if (bead) parts.push(`----- ${f}.md -----`, renderEpicFile(set.roles[f], bead, p, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))).trimEnd(), '');
       continue;
     }
-    const path = join(o.dir, `${f}.md`);
-    parts.push(`----- ${f}.md -----`, existsSync(path) ? readFileSync(path, 'utf-8').trimEnd() : '(missing)', '');
+    packetFile(f);
   }
   // R-24: the differences of files inside a `.knowledge-graph` folder are not in the question (the copy leaves that folder out); one line says so
   const changes = git(root, ['-c', 'core.quotepath=off', 'diff', '--name-status', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
     .map(l => { const t = l.indexOf('\t'); return { status: l.slice(0, t), path: l.slice(t + 1) }; });
-  const inKg = (path: string): boolean => path.split('/').includes('.knowledge-graph');
   const d = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', ...range, ':(exclude,glob)**/.knowledge-graph/**']).stdout;
   parts.push('----- diff -----');
   if (changes.some(c => inKg(c.path))) parts.push(KG_DIFF_LINE);
-  if (Buffer.byteLength(d) <= i.maxDiffBytes) { parts.push(d.trimEnd()); return `${parts.join('\n')}\n`; }
-  if (i.copyDir) {
-    mkdirSync(join(i.copyDir, PROOF_DIR), { recursive: true });
-    writeFileSync(join(i.copyDir, DIFF_FILE), d.trimEnd());
+  if (Buffer.byteLength(d) <= i.maxDiffBytes) parts.push(d.trimEnd());
+  else {
+    if (i.copyDir) {
+      mkdirSync(join(i.copyDir, PROOF_DIR), { recursive: true });
+      writeFileSync(join(i.copyDir, DIFF_FILE), d.trimEnd());
+    }
+    parts.push(`The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is in ${DIFF_FILE} of your working folder: read it in parts with Read (offset, limit) or search it with Grep.`);
+    // R-23: a deleted file, and a changed file under a left-out path, are not in the copy, so the question says so
+    const missing = changes.filter(c => !inKg(c.path) && (c.status === 'D' || isLeftOut(c.path)))
+      .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
+    if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
   }
-  parts.push(`The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is in ${DIFF_FILE} of your working folder: read it in parts with Read (offset, limit) or search it with Grep.`);
-  // R-23: a deleted file, and a changed file under a left-out path, are not in the copy, so the question says so
-  const missing = changes.filter(c => !inKg(c.path) && (c.status === 'D' || isLeftOut(c.path)))
-    .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
-  if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
-  return `${parts.join('\n')}\n`;
+  parts.push('', '----- captured runs -----',
+    '- captured runs:', ...(runs.length ? runs : ['  - none']),
+    `- proof files: the ${PROOF_DIR}/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit`,
+    `- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is ${PROOF_DIR}/<same path> in your working folder; a path that already starts with ${PROOF_DIR}/ is complete as it is`,
+    '', "----- author's notes: claims to check, read last -----", ...verdictFacts);
+  for (const f of o.modeFiles.filter(n => isAuthorNotes(o, n))) packetFile(f);
+  return `${parts.join('\n').trimEnd()}\n`;
 }
 
 /** One line per CI row (its text holds `gh run view`) with no proof, or whose newest CI proof tested a commit other than the head. */
@@ -234,6 +281,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     let error: { code: string; message: string } | null = null;
     let prompt = '';
     let ask = '';
+    let answer = '';
     let copy: SealedCopy;
     try {
       copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal });
@@ -252,7 +300,12 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
         if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
         if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
         const p = parseValidation(run.output, out, required);
-        if (p.ok) { parsed = p; error = null; break; }
+        if (p.ok) {
+          answer = run.output;
+          const places = out.requirement_table?.places;
+          parsed = places ? { ...p, requirements: checkPlaces(p.requirements, required, placesOf(o, diff, copy, proof, places.capture_words)) } : p;
+          error = null; break;
+        }
         error = { code: 'malformed_output', message: p.problems.join('; ') };
         ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
       }
@@ -277,6 +330,8 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     };
     // a stale text never sits beside a new verdict (index deviation 12)
     if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
+    // every verdict is kept: one line per finished check, with the full answer; nothing reads it as a verdict (knowle-nj1tn3i)
+    appendFileSync(join(o.dir, 'verdicts.jsonl'), `${JSON.stringify({ ...verdict, answer, kg_commit: reviewBuildCommit(defaultOwnPackageDir()) })}\n`);
     writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
     if (parsed) {
       o.packet.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };

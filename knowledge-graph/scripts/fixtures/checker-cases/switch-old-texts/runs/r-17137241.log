@@ -1,0 +1,8 @@
+logs: $TMPDIR//kg-suite.uf3g30
+PASS scripts/approvals-settings-test.ts 17s -
+PASS scripts/approval-words-test.ts 26s -
+PASS scripts/approvals-chat-test.ts 48s -
+PASS scripts/approvals-store-test.ts 74s -
+PASS scripts/approvals-hooks-test.ts 48s -
+PASS scripts/approvals-gate-test.ts 109s -
+WALL 118s

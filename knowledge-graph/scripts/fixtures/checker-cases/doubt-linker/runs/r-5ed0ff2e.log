@@ -1,0 +1,201 @@
+🧪 Team sync test (two clones, one bare remote)
+
+📋 T-0
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-0-qb8IAv/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: edge files in sync (5 wanted, 5 touched)
+[knowledge-graph] AutoExporter: exported 20 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-0-qb8IAv/B/.knowledge-graph/data/knowledge
+  ✅ T-0a: the clone has no manifest.json (ignored)
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 20 sync chunk files
+[knowledge-graph] importAll: created new chunk s-0 (sync_id: s-0)
+[knowledge-graph] importAll: created new chunk s-1 (sync_id: s-1)
+[knowledge-graph] importAll: created new chunk s-10 (sync_id: s-10)
+[knowledge-graph] importAll: created new chunk s-11 (sync_id: s-11)
+[knowledge-graph] importAll: created new chunk s-12 (sync_id: s-12)
+[knowledge-graph] importAll: created new chunk s-13 (sync_id: s-13)
+[knowledge-graph] importAll: created new chunk s-14 (sync_id: s-14)
+[knowledge-graph] importAll: created new chunk s-15 (sync_id: s-15)
+[knowledge-graph] importAll: created new chunk s-16 (sync_id: s-16)
+[knowledge-graph] importAll: created new chunk s-17 (sync_id: s-17)
+[... 235 lines cut from this case ...]
+[knowledge-graph] importAll: created new chunk e6 (sync_id: e6)
+[knowledge-graph] importAll: 6 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 6 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] Evolved chunk: 9120776d-4528-4211-9ad5-6a540a5dbdce to v2 | reason: team-sync test
+[knowledge-graph] Evolved chunk: e6 to v2 | reason: team-sync test
+[knowledge-graph] AutoExporter: edge files in sync (2 wanted, 2 touched)
+[knowledge-graph] AutoExporter: exported 2 chunks, removed 0 files
+[knowledge-graph] importAll: found 6 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] AutoExporter: edge files in sync (2 wanted, 2 touched)
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+  ✅ T-7: git merge reports no conflict under sync/edges (R6)
+[knowledge-graph] importAll: found 8 sync chunk files
+[knowledge-graph] importAll: created new chunk da36e6b3-139f-4046-9407-3232776b167b (sync_id: da36e6b3-139f-4046-9407-3232776b167b)
+[knowledge-graph] importAll: updated chunk e3 (sync_id: e3)
+[knowledge-graph] importAll: 1 new, 1 updated, 0 deleted, 0 blocked, 2 edges, 2 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 8 sync chunk files
+[knowledge-graph] importAll: created new chunk a0d04aba-dcb0-4f0f-b28e-10535f088d1a (sync_id: a0d04aba-dcb0-4f0f-b28e-10535f088d1a)
+[knowledge-graph] importAll: updated chunk 6da16e79-f8b7-4f80-bf8e-7255ed82a82c (sync_id: e6)
+[knowledge-graph] importAll: 1 new, 1 updated, 0 deleted, 0 blocked, 2 edges, 2 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-7: A has both edges
+  ✅ T-7: B has both edges
+  ✅ T-7: A validating a chunk changes no file (R5)
+[knowledge-graph] AutoExporter: edge files in sync (5 wanted, 1 touched)
+  ✅ T-7: a new link adds exactly one edge file
+  ✅ T-7: every other edge file untouched
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 T-10
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-10-VrHF11/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 2 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-10-VrHF11/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: created new chunk m (sync_id: m)
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 2 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 2 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] AutoExporter: exported 0 chunks, removed 1 files
+[knowledge-graph] Evolved chunk: x to v2 | reason: team-sync test
+  ✅ T-10: the pull removes x's file
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: the file of x is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 1 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 1 conflict(s) to .conflicts.json
+[knowledge-graph] AutoExporter: edge files in sync (1 wanted, 1 touched)
+[knowledge-graph] AutoExporter: exported 2 chunks, removed 0 files
+  ✅ T-10: B keeps x with a kind delete entry (R3)
+  ✅ T-10: x's held export did not bring its file back
+  ✅ T-10: B keeps the new chunk n and writes it
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: the file of x is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: the file of n is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 2 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 2 conflict(s) to .conflicts.json
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: the file of x is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: the file of n is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 2 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 2 conflict(s) to .conflicts.json
+  ✅ T-10: n kept, kind delete (index decision 5)
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: deleted local chunk m (sync_id: m) — removed from sync
+[knowledge-graph] importAll: the file of x is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: the file of n is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 1 deleted, 2 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 2 conflict(s) to .conflicts.json
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: the file of x is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: the file of n is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 2 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 2 conflict(s) to .conflicts.json
+  ✅ T-10: an unchanged exported chunk whose file vanishes is deleted (documented limit)
+[knowledge-graph] removeConflict: 1 conflict(s) remaining after resolving x
+  ✅ T-10: keep-local writes x's file back
+[knowledge-graph] removeConflict: removed .conflicts.json (last conflict resolved)
+  ✅ T-10: accept-remote deletes n
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 T-11
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-11-N7hY6v/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-11-N7hY6v/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk z (sync_id: z)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+  ✅ T-11: the pull lands before the flush
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-11: no conflict entry (merge fields only)
+  ✅ T-11: B's z has I1, I2 and P, not Q (R1)
+  ✅ T-11: B's file is re-exported with the merge
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-11: after A pulls, A's database equals B's
+  ✅ T-11: A rewrites no chunk file after pulling the merge (order is not content)
+  ✅ T-11: B's next round changes nothing either
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 T-12
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-12-skzyjK/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 2 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-12-skzyjK/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: created new chunk f (sync_id: f)
+[knowledge-graph] importAll: created new chunk y (sync_id: y)
+[knowledge-graph] importAll: 2 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 2 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: metadata update for chunk f (sync_id: f)
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-12: B imports f and keeps x_future in sync_extra
+[knowledge-graph] AutoExporter: export refused — this project needs kg format 2, this kg has 1: update kg
+  ✅ T-12: B writes no file (R9)
+  ✅ T-12: the status file holds export_refused
+  ✅ T-12: B's kg init refuses
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-12: with B updated the held edit is written, the status file gone
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+  ✅ T-12: B's re-export keeps x_future byte-equal (R9)
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: metadata update for chunk 4e7e7849-e73c-4b22-9e33-d06717647c87 (sync_id: f)
+[knowledge-graph] importAll: metadata update for chunk bb67d775-2bd1-48ef-b0f9-eee9ed71f261 (sync_id: y)
+[knowledge-graph] importAll: 0 new, 2 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-12: A imports it back with x_future
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 T-13
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-13-dScWbs/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-13-dScWbs/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-13: B validating x changes no file (R5)
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: created new chunk f (sync_id: f)
+[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-13: B's f carries the teammate's 2099 updated_at
+[knowledge-graph] AutoExporter: exported 2 chunks, removed 0 files
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: metadata update for chunk f (sync_id: f)
+[knowledge-graph] importAll: metadata update for chunk x (sync_id: x)
+[knowledge-graph] importAll: 0 new, 2 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-13: B's x and f have A's summaries (R0)
+  ✅ T-13: .conflicts.json absent
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📋 T-14
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-14-ELiFdA/A/.knowledge-graph/data/knowledge
+[knowledge-graph] AutoExporter: exported 2 chunks, removed 0 files
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-team-T-14-ELiFdA/B/.knowledge-graph/data/knowledge
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: created new chunk x (sync_id: x)
+[knowledge-graph] importAll: created new chunk y (sync_id: y)
+[knowledge-graph] importAll: 2 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 2 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-14: setup, the edit never reached the file
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: metadata update for chunk faac18ad-6f41-4850-acde-c0792bb22c95 (sync_id: x)
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ T-14: the next import re-exports the lost local edit
+  ✅ T-14: B's file is untouched
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage closed
+
+📊 Results: 74 passed, 0 failed
+

@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-8"
+  ],
+  "command": "npx tsx scripts/approvals-switch-test.ts F",
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:57:26.145Z",
+  "duration_ms": 732,
+  "output_sha256": "f930526c7d627e2bd54af1d61828c8dac97b091f85c5a8d41c0021f9f545acc3",
+  "output_bytes": 969,
+  "tail": "\n📋 F: skill, spec and docs\n  ✅ R-12: skill says what owner and agent mean\n  ✅ R-12: skill does not say to ask whatever pr.approvals says\n  ✅ R-12: spec section 1 says what owner and agent mean\n  ✅ R-12: spec section 1 does not say to ask whatever pr.approvals says\n  ✅ R-12: spec section 3 says what owner and agent mean\n  ✅ R-12: spec section 3 does not say to ask whatever pr.approvals says\n  ✅ R-12: docs/cli.md change ask row says what owner and agent mean\n  ✅ R-12: docs/cli.md change ask row does not say to ask whatever pr.approvals says\n  ✅ R-12: .claude/rules/pr-flow.md says what owner and agent mean\n  ✅ R-12: .claude/rules/pr-flow.md does not say to ask whatever pr.approvals says\n  ✅ R-12: the skill no longer says \"No exception.\"\n  ✅ R-12: the skill says \"`--review agent` decides no stop\"\n  ✅ R-12: the skill says \"only on the person's words\"\n  ✅ R-12: the skill says \"no waiver for one piece of work\"\n\n14 passed, 0 failed",
+  "diff_hash": "sha256:7e1213fd9890b0378a2a66caf14d6cab6be70257e774a0a21af06e5e7235ea3b",
+  "head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-05e03712"
+}

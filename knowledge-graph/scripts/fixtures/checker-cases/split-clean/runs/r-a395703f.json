@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-9"
+  ],
+  "command": "npm run arch:check",
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:46:50.385Z",
+  "duration_ms": 11626,
+  "output_sha256": "619e591229ec25233281aef49fdd2e7f79466655bc3dc504bdf57cd72c2ebd17",
+  "output_bytes": 387,
+  "tail": "\n> knowledge-graph-mcp@1.0.0 arch:check\n> npm run arch:graph && node dist/cli.js change modules --check\n\n\n> knowledge-graph-mcp@1.0.0 arch:graph\n> tsx scripts/import-graph.ts\n\nimport graph: 182 files -> .knowledge-graph/cache/import-graph.json\ninfo: boundaries: 26 faults accepted by the baseline\nok: 16 changed source files, each owned by one module; module dependencies match the docs",
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-a395703f"
+}

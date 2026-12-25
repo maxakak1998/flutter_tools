@@ -1,0 +1,89 @@
+
+📋 Part A: resolveRunnerCommand (task B3)
+  ✅ no setting: the claude runner starts claude
+  ✅ a user launcher ["ccs","claude"] gives exactly the argv of spec 5.2
+  ✅ its program base name and layer
+  ✅ a local launcher beats the user one
+  ✅ the role model option replaces the runner model, the rest stays
+  ✅ a runner with no model starts without its -m flag; model unknown (spec 5.1)
+  ✅ an unknown runner is a setup error
+  ✅ a launcher not on PATH is a setup error with its fix line
+  ✅ a launcher that is not an array
+  ✅ credential_env unset: refused before the start
+  ✅ a project command with its credential set
+  ✅ agent and command together
+  ✅ codex: exec, read-only sandbox, the result in a file, no -m while no model is set
+  ✅ a project model puts -m back for codex
+  ✅ codex: a launcher not on PATH is a setup error
+  ✅ codex: a credential_env a project sets is refused before the start when unset
+  ✅ E-7: codex: with the variable set it resolves and no value is in the argv
+  ✅ the launcher error names kg settings set, not "deferred"
+
+📋 Part B: runStep (task B4)
+  ✅ the prompt goes in on stdin; stdout is the result
+  ✅ the prompt arrives whole; provenance is the base name
+  ✅ the runner args follow the launcher; it starts in the project root
+  ✅ the second start gets the second answer
+  ✅ a non-zero exit is failed
+  ✅ timeout: the runner is killed before it answers
+  ✅ an unknown --runner is a setup error before any start
+  ✅ timeout: a wrapper launcher returns promptly and its grandchild is gone
+  ✅ child env: CLAUDE_CODE_*, CLAUDECODE and TMUX_PANE stripped; other variables kept
+
+📋 Part C: only runner.ts starts a process from runner settings (task B4)
+  ✅ processes are started only by runner.ts, diff-hash.ts and sealed-copy.ts (git, a fixed program) and evidence.ts (the captured command)
+  ✅ the two other starters never read runner or launcher settings
+  ✅ no other file resolves a runner (they call runStep / checkStep)
+
+📋 Part D: the launcher report, kg doctor (task B5)
+  ✅ a launcher not on PATH, with its fix line
+  ✅ the code_validator role resolves to its argv
+  ✅ on PATH: the command line, its layer and the program found
+  ✅ outside an adopted project: launchers only
+  ✅ kg doctor with a PATH lacking ccs reports it with the fix line
+  ✅ kg doctor lists a non-default setting with its layer
+
+📋 Part E: abort (T-2.2)
+  ✅ an abort stops a sleeping runner: kind interrupted, its pid gone when runStep returns
+  ✅ the fake runner logs its working folder, its listing and its pid
+  ✅ a held runner answers once the gate file exists
+  ✅ an abort while the runner is held stops it
+  ✅ a runner that ignores SIGTERM is still alive 1.5 s after the abort, and runStep has not returned
+  ✅ then SIGKILL lands about 5 s after the abort; the folder existed at every tick; the pid is gone when runStep returns
+  ✅ a signal that is already aborted starts nothing
+
+📋 Part F: roles, models and the sealed refusals (T-2.1)
+  ✅ code_validator.model sonnet: the start line and Resolved.model say sonnet
+  ✅ epic_reviewer starts with --model opus
+  ✅ output_reviewer starts with --model opus
+  ✅ E-4: reviewer model claude-opus-4-1 accepted
+  ✅ E-4: reviewer model Opus accepted
+  ✅ E-4: Epic reviewer model sonnet refused with layer and fix
+  ✅ E-4: output reviewer model sonnet refused
+  ✅ E-4: sonnet from KG_SETTINGS names the variable
+  ✅ E-4: Epic reviewer model sonnet-opus refused with layer and fix
+  ✅ E-4: output reviewer model sonnet-opus refused
+  ✅ E-4: sonnet-opus from KG_SETTINGS names the variable
+  ✅ E-4: Epic reviewer model "" refused with layer and fix
+  ✅ E-4: output reviewer model "" refused
+  ✅ E-4: "" from KG_SETTINGS names the variable
+  ✅ E-4: Epic reviewer model 5 refused with layer and fix
+  ✅ E-4: output reviewer model 5 refused
+  ✅ E-4: 5 from KG_SETTINGS names the variable
+  ✅ a hidden user-file reviewer model is not refused
+  ✅ E-5: validator model "" refused
+  ✅ E-5: validator model "" from KG_SETTINGS
+  ✅ E-5: validator model 5 refused
+  ✅ E-5: validator model 5 from KG_SETTINGS
+  ✅ E-5: validator model sonnet is allowed
+  ✅ SEALED_RUNNER_KEYS is budget_usd only
+  ✅ E-6: an old runners.claude.model is renamed, never refused
+  ✅ E-6: the validation starts with sonnet, both reviews with opus
+  ✅ E-6: runners.claude.args is still refused
+  ✅ budget_usd may stay
+  ✅ E-9: --runner codex for the validation names pr.code_validator.runner
+  ✅ E-9: --runner mine for the Epic review names pr.epic_reviewer.runner
+  ✅ a setting names the role key in its fix
+  ✅ launcherReport prints Runner epic_reviewer, output_reviewer and code_validator
+
+📊 Results: 75 passed, 0 failed

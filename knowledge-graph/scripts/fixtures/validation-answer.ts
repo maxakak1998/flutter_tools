@@ -1,6 +1,6 @@
 /** A Validation answer in the shipped format (VALIDATION_PROMPT.md "Required Output"), for tests. */
 export type RowSpec = [string, string, string];
-export const ALL_ROWS: RowSpec[] = ['R-1', 'R-2', 'R-3', 'R-4', 'R-5'].map(id => [`[${id}] requirement ${id}`, 'PASS', 'proved by the captured run']);
+export const ALL_ROWS: RowSpec[] = ['R-1', 'R-2', 'R-3', 'R-4', 'R-5'].map(id => [`[${id}] requirement ${id}`, 'PASS', 'lib/export.dart:1']);
 export function answer(a: { status?: string; rows?: RowSpec[]; issues?: string[]; missing?: string[] } = {}): string {
   return [
     '### Validation Result', `Status: ${a.status ?? 'PASS'}`, '',

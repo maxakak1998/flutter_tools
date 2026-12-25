@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-4"
+  ],
+  "command": "npx tsx scripts/envelope-test.ts",
+  "exit_code": 1,
+  "started_at": "2026-12-24T19:10:01.965Z",
+  "duration_ms": 2203,
+  "output_sha256": "97ec49f295a2141bb45e795b42ea39151fbb2da22ec8bfa67a3ea7138c6b0955",
+  "output_bytes": 3865,
+  "tail": "  ❌ guard refusal (topics) → validation/no-retry — got code=internal retryable=false\n  ❌ guard refusal (relations) → validation/no-retry — got code=internal retryable=false\n  ❌ guard refusal (category) → validation/no-retry — got code=internal retryable=false\n  ❌ guard refusal (golden evidence) → validation/no-retry — got code=internal retryable=false\n  ❌ guard refusal (a quoted source with \"embedding\") → validation/no-retry — got code=ollama_failed retryable=true\n\n📋 isDaemonGoneMessage()\n  ✅ startup timeout is a daemon-gone message\n  ✅ \"Storage is closing\" is a daemon-gone message\n  ✅ \"Chunk not found\" is NOT a daemon-gone message\n\n📋 wrapSuccess / wrapError shape\n  ✅ wrapSuccess(undefined) → {ok:true, data:null}\n  ✅ wrapSuccess([1,2]) → {ok:true, data:[1,2]}\n  ✅ wrapSuccess(object) preserves payload\n  ✅ wrapError() → {ok:false, error{code,message,retryable,hint}}\n\n📋 callWithRevive: a failed revive stays daemon_unreachable\n  ✅ revive failure is rethrown as DaemonUnreachableError\n  ✅ revive failure → daemon_unreachable/retryable\n  ✅ shutting-down error → revive + exactly one retry\n══════════════════════════════════════════════════════════\n\n📊 Results: 38 passed, 6 failed\n",
+  "diff_hash": "sha256:6715e919e1600282fc040954068969ebe988c3900b46159f444e7df51c90bbfe",
+  "head_sha": "6064016a6fbe39405e0ae42165c0bb22f37659f8",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-a35d0b48"
+}

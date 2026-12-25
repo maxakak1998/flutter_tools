@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-13"
+  ],
+  "command": "npx tsx scripts/hook-size-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:13:30.107Z",
+  "duration_ms": 48155,
+  "output_sha256": "92f65b5e1880f17209b09defba57f79f67108fa1882f5f3020b12b7199d22841",
+  "output_bytes": 1708,
+  "tail": "  ✅ Prompt task notification, goal not due (cut) 0/0  bytes ok, shape ok, content ok\n  ✅ Prompt real question, goal not due (cut) 256/400  bytes ok, shape ok, content ok\n  ✅ Prompt with a person rule, goal not due 133/600  bytes ok, shape ok, content ok\n  ✅ Edit, first edit of a file (cut) 765/1100  bytes ok, shape ok, content ok\n  ✅ Edit, same file again (cut) 312/400  bytes ok, shape ok, content ok\n  ✅ Shell, one changed file with one bead 124/250  bytes ok, shape ok, content ok\n  ✅ Shell, read-only command on a dirty tree 0/0  bytes ok, shape ok, content ok\n  ✅ Shell, five changed files 371/1500  bytes ok, shape ok, content ok\n  ✅ Anchor with no goal 306/400  bytes ok, shape ok, content ok\n  ✅ Anchor drift, umbrella goal 99/250  bytes ok, shape ok, content ok\n  ✅ Close of a named bead 92/250  bytes ok, shape ok, content ok\n  ✅ Goal set by a subagent (not changed) 98/150  bytes ok, shape ok, content ok\n  ✅ E-25: at most 5 task lines under \"N open\"\n  ✅ E-25: 3 plan titles, no path, no version\n  ✅ E-25: 3 decisions, each at most 120 characters\n  ✅ BR-8: one Knowledge line with counts and the unlinked captures\n  ✅ E-41: at most 2 hit lines, each an 8-character id and a summary of at most 100 characters\n  ✅ the start text holds no old header and no plan path\n\nall passed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-58ac37d6"
+}

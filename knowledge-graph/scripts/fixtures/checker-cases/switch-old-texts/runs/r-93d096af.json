@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-12"
+  ],
+  "command": "gh run view 51682335834 --exit-status --json headSha,conclusion",
+  "exit_code": 0,
+  "started_at": "2026-12-24T23:17:58.112Z",
+  "duration_ms": 1225,
+  "output_sha256": "b48059ce136f417e827daf07c615a291030f266d1eac39e8707d8ade96daef31",
+  "output_bytes": 78,
+  "tail": "{\"conclusion\":\"success\",\"headSha\":\"58255580f7ba8ea40588c18e027180511dc329d9\"}",
+  "diff_hash": "sha256:7e1213fd9890b0378a2a66caf14d6cab6be70257e774a0a21af06e5e7235ea3b",
+  "head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "ci_head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "id": "r-93d096af"
+}

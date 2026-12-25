@@ -1,0 +1,77 @@
+
+📋 the check (task B4)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-8dhvft/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-8dhvft/work
+  ✅ a complete packet: exit 0, nothing on stdout
+  ✅ run from a subfolder of the project it finds the packet
+  ✅ --json gives exit and lines
+  ✅ one file missing: P1 with the slot number and its fix
+  ✅ the evidence slot: its own fix line
+  ✅ no packet: exit 1 with S0 and its fix line
+  ✅ K2: exit 4
+  ✅ an unreadable packet.json: exit 2
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-ZZMsDh/work
+  ✅ B5 at the gate (links 11)
+
+📋 V1-V3 (task B5)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-Q2fJpp/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-Q2fJpp/work
+  ✅ no verdict: V1
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-M4YN5w/work
+  ✅ a current verdict with status pass: exit 0
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-M4YN5w/work
+  ✅ opening the change (an address in the change line) does not make the verdict stale
+  ✅ a verdict.json that does not parse is V1, never passed (R-13)
+  ✅ status needs_review: V3
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-M4YN5w/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-M4YN5w/work
+  ✅ a commit after the verdict: V2 with both hash pairs
+  ✅ code_validator.required off (default): no V rule runs without a verdict
+
+📋 rebind (task B6)
+  ✅ rebind moves the branch and records it
+  ✅ and records no bypass
+  ✅ it names the next step
+  ✅ rebind --full is gone: usage error
+  ✅ rebind --bypass is gone: usage error
+  ✅ rebind --target changes the packet target
+  ✅ rebind, evidence sync, gate: exit 0 on the new branch
+  ✅ a commit before a second rebind: matched false
+  ✅ rebind to a branch that has a packet: refused
+  ✅ D2: rebind --branch <target> is refused
+  ✅ D2: the refused rebind leaves the packet alone
+  ✅ D2: rebind --branch X --target X is refused (the given target)
+
+📋 a linked worktree (worktree-shared KG: the packet is the main checkout's, git questions are the worktree's)
+  ✅ worktree: the packet of the worktree branch is found in the main checkout
+  ✅ main: its own branch has no packet now (the branch question is per checkout)
+  ✅ worktree: the diff hash is the worktree branch's, not the main checkout's
+  ✅ worktree: git status lists no .knowledge-graph path
+
+📋 X6 and A2 stop the gate (knowle-og86vs4, R-1, R-2)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-TyOU0R/work
+  ✅ a secret-looking proof file: the gate stops with X6
+  ✅ with the waiver line the gate passes
+  ✅ a "Risk" line outside ## Risks: the gate stops with A2
+
+📋 the review stamp holds modules.md (R-8)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-sWmieP/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-sWmieP/work
+  ✅ R-8: packetHash is stable for a packet without modules.md
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-sWmieP/work
+  ✅ R-8: a packet with modules.md hashes differently
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-sWmieP/work
+  ✅ R-8: a verdict edit changes the hash
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-sWmieP/work
+  ✅ R-8: removing modules.md gives back the old hash (a packet without the file hashes as before)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-sWmieP/work
+  ✅ R-8: with a current record and a current validation the gate passes
+  ✅ R-8: a validation recorded before a verdict edit fails its packet-hash rule (V2)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-sWmieP/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-sWmieP/work
+  ✅ R-8: an urgent packet with a current review passes (urgent packets get the same J rules)
+  ✅ R-8: a person review recorded before a verdict edit is stale (U2)
+  ✅ BR-12: an urgent packet with no verdict gets J1 at the gate
+  ✅ R-4: the gate stops with J1 when a touched module has no verdict
+
+📊 Results: 45 passed, 0 failed

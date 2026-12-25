@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-14"
+  ],
+  "command": "npx tsx scripts/pr-gate-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:54:57.131Z",
+  "duration_ms": 182469,
+  "output_sha256": "536b0527f0672bbcf2e3ed78c8b91eb031c734ccfc5fcab5839cef32b71cda88",
+  "output_bytes": 4282,
+  "tail": "[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sWmieP/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sWmieP/work\n  ✅ R-8: packetHash is stable for a packet without modules.md\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sWmieP/work\n  ✅ R-8: a packet with modules.md hashes differently\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sWmieP/work\n  ✅ R-8: a verdict edit changes the hash\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sWmieP/work\n  ✅ R-8: removing modules.md gives back the old hash (a packet without the file hashes as before)\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sWmieP/work\n  ✅ R-8: with a current record and a current validation the gate passes\n  ✅ R-8: a validation recorded before a verdict edit fails its packet-hash rule (V2)\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sWmieP/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sWmieP/work\n  ✅ R-8: an urgent packet with a current review passes (urgent packets get the same J rules)\n  ✅ R-8: a person review recorded before a verdict edit is stale (U2)\n  ✅ BR-12: an urgent packet with no verdict gets J1 at the gate\n  ✅ R-4: the gate stops with J1 when a touched module has no verdict\n\n📊 Results: 45 passed, 0 failed",
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-04b779ef"
+}

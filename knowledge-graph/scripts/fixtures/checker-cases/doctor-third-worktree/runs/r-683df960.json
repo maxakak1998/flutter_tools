@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-3"
+  ],
+  "command": "npx tsx scripts/newcomer-cli-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T01:30:51.664Z",
+  "duration_ms": 13051,
+  "output_sha256": "f3a850ff46159374781b7cd9fc9e2c2a9464132e6d411f16bf4fc788b1f7ba96",
+  "output_bytes": 2141,
+  "tail": "  ✅ kg sync resolve none keep-local in a folder with no project: exit 1, no-project line\n  ✅ kg list in a folder with no project: exit 1, no-project line\n\n📋 E-9: a failed start says why and exits 1\n  ✅ kg list: \"Failed to start daemon:\" with the daemon's exit as the cause (not a timeout), exit 1\n\n📋 E-5: kg change status on a branch with no packet\n  ✅ exit 0 and the \"has no packet ... kg change new\" line\n  ✅ a project without a pr section still exits 2\n\n📋 E-6 / E-10: kg doctor warns about a leftover worktree database\n  ✅ before the leftover: no such line\n  ✅ exactly one warn line with the folder, 2 MB and the rm -rf command\n  ✅ doctor deleted nothing\n  ✅ the exit code equals the run without the leftover\n  ✅ E-10: run from inside the worktree prints the same line\n  ✅ worktree folder deleted: no line and no crash\n  ✅ the main checkout's own data folder never warns\n\n📊 Results: 27 passed, 0 failed",
+  "diff_hash": "sha256:09708fa992d9dab206eac4f7568bad5b7aa8d5a3d98b80b05cab165b098c7f08",
+  "head_sha": "3df9e06b4853c440a89741e453d19255fc2bf388",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-683df960"
+}

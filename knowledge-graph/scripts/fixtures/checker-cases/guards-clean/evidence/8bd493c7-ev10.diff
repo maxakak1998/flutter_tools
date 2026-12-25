@@ -1,0 +1,161 @@
+diff --git a/knowledge-graph/.claude/rules/daemon-client.md b/knowledge-graph/.claude/rules/daemon-client.md
+index af549f7..2816acb 100644
+--- a/knowledge-graph/.claude/rules/daemon-client.md
++++ b/knowledge-graph/.claude/rules/daemon-client.md
+@@ -71,6 +71,8 @@ Every tool response is wrapped in a **unified envelope** at a single chokepoint
+ 
+ The envelope lives **only inside the MCP `text` content**. The daemon `/rpc` contract and all handlers are untouched — this is client-side, at the MCP boundary, and does NOT change the internal JSON-RPC shape (`body.result`) that CLI hooks and tests read. On the error path `isError: true` stays (MCP standard); the `{ok:false}` sits inside the text.
+ 
++**Server rules**: `dispatchRpc` (daemon) calls `guardRefusal` (`src/tools/guards.ts`) after the chunk ids are resolved and throws its text; the handlers, the sync import and `/api/trigger/...` do not call it. `proxyTool` sends `topics_listed` with each `knowledge_store`, set after the caller's fields: true once a `knowledge_list` succeeded in this process. Only `false` breaks the topics rule, so a session part from before this change, or a direct RPC, is not judged by it.
++
+ **Error codes** (`classifyError`, ordered — first match wins):
+ 
+ | code | retryable | when |
+@@ -80,7 +82,7 @@ The envelope lives **only inside the MCP `text` content**. The daemon `/rpc` con
+ | `version_conflict` | true | optimistic-concurrency `expected_version` mismatch — re-read, then retry |
+ | `ollama_failed` | true | embedding backend down/5xx (checked **before** `not_found` — embedder throws "Model … not found. Run: ollama pull") |
+ | `not_found` | false | target id/ref does not exist |
+-| `validation` | false | caller-fixable precondition/arg error (Cannot promote/delete/link, requires …, across layers, ambiguous chunk-id prefix, …) |
++| `validation` | false | a rule refusal of the server (message starts with `BLOCKED: `, checked first, whatever it quotes), or a caller-fixable precondition/arg error (Cannot promote/delete/link, requires …, across layers, ambiguous chunk-id prefix, …) |
+ | `internal` | false | anything unrecognized — do not blindly retry |
+ 
+ **Two boundary limits Claude must know** (cannot be fixed in code — they are architectural):
+diff --git a/knowledge-graph/docs/architect/M03-knowledge-tools/module.yaml b/knowledge-graph/docs/architect/M03-knowledge-tools/module.yaml
+index 662d429..570316c 100644
+--- a/knowledge-graph/docs/architect/M03-knowledge-tools/module.yaml
++++ b/knowledge-graph/docs/architect/M03-knowledge-tools/module.yaml
+@@ -28,6 +28,7 @@ owns:
+   - "src/tools/promote.ts"
+   - "src/tools/delete.ts"
+   - "src/tools/link.ts"
++  - "src/tools/guards.ts"
+   - "src/tools/briefing.ts"
+   - "src/tools/export.ts"
+   - "src/tools/ingest.ts"
+diff --git a/knowledge-graph/docs/engine.md b/knowledge-graph/docs/engine.md
+index fc49dec..779f18d 100644
+--- a/knowledge-graph/docs/engine.md
++++ b/knowledge-graph/docs/engine.md
+@@ -247,7 +247,7 @@ Per-category decay rates (configurable via `learning.decayRates`):
+ 
+ ### Validation Policy (Golden Evidence)
+ 
+-Promotion from `validated` → `promoted` requires verification against **all 4 golden evidence sources**. This is a behavioral policy — Claude follows these rules when deciding whether to call `knowledge_promote`.
++Promotion from `validated` → `promoted` requires verification against **all 4 golden evidence sources**. Verifying the sources is a behavioral policy — Claude follows these rules when deciding whether to call `knowledge_promote`. The server (`src/tools/guards.ts`) and `kg-tool-guard.sh` refuse a `reason` without the four tags `[docs:]`, `[code:]`, `[tests:]`, `[task:]`.
+ 
+ **Evidence Tiers**:
+ 
+diff --git a/knowledge-graph/docs/hooks-deep-dive.md b/knowledge-graph/docs/hooks-deep-dive.md
+index 02e5c97..7df406d 100644
+--- a/knowledge-graph/docs/hooks-deep-dive.md
++++ b/knowledge-graph/docs/hooks-deep-dive.md
+@@ -51,7 +51,7 @@ It is silent without a `pr` section unless the change flow is required. `KG_PR_G
+ 
+ ## Guards: `kg-tool-guard.sh`
+ 
+-One PreToolUse registration for the KG calls with a rule or an agent id. A call that breaks a rule exits 2 with the reason on stderr; a store that breaks several rules gets the reasons of all of them in one refusal.
++One PreToolUse registration for the KG calls with a rule or an agent id. A call that breaks a rule exits 2 with the reason on stderr; a store that breaks several rules gets the reasons of all of them in one refusal. The server checks the same six rules in the same words (`src/tools/guards.ts`), so they also hold without the hooks. The script still adds the per-helper-agent topics check, the agent id, and a refusal before the call leaves Claude Code. The server's differences: blank evidence (only spaces) is refused, and the topics list is judged per session part, which forgets it on restart.
+ 
+ | Call | Rule |
+ |---|---|
+@@ -94,7 +94,7 @@ State between hooks lives in `${TMPDIR:-/tmp}/claude-kg-hooks-<uid>` (mode 700,
+ 
+ ## Failed KG calls: `kg-tool-failure.sh`
+ 
+-Matches the error text to a likely cause (daemon down, project not initialised, Ollama unavailable, database locked, lifecycle guard) and returns the fix as `additionalContext`. It does not block: the call has already failed.
++Matches the error text to a likely cause (daemon down, project not initialised, Ollama unavailable, database locked, lifecycle guard) and returns the fix as `additionalContext`. It does not block: the call has already failed. It prints nothing for a rule refusal of the server (`"message": "BLOCKED: ..."`), which already says what to do. A project that has not run `kg init` since this change keeps the old script: there a server refusal is followed by the wrong advice about a locked database (`BLOCKED` holds `lock`); `kg init` ends it.
+ 
+ ## Upgrading an older project
+ 
+diff --git a/knowledge-graph/docs/key-files.md b/knowledge-graph/docs/key-files.md
+index 0ae26e2..74d98b2 100644
+--- a/knowledge-graph/docs/key-files.md
++++ b/knowledge-graph/docs/key-files.md
+@@ -37,6 +37,7 @@ Moved word for word from the package CLAUDE.md.
+ | `src/tools/validate.ts` | Validate handler — confirm/refute lifecycle state machine |
+ | `src/tools/promote.ts` | Promote handler — lifecycle graduation |
+ | `src/tools/link.ts` | Link handler — create chunk→chunk edges; guards `supersedes` |
++| `src/tools/guards.ts` | `guardRefusal`: the server's check of the six store / evolve / promote / validate rules, same words as `kg-tool-guard.sh`; called by `dispatchRpc` |
+ | `scripts/near-at-store-test.ts` | `near` at store time, replaced notes, `knowledge_link` `supersedes`, the words for the agent |
+ | `scripts/near-replay.ts` | Replays recorded stores and counts how often `near` holds the replaced note (data folder on the command line; real Ollama) |
+ | `src/tools/delete.ts` | Delete handler — remove chunk + all edges |
+@@ -279,6 +280,7 @@ Moved word for word from the package CLAUDE.md.
+ | `scripts/hook-upgrade-test.ts`, `scripts/fixtures/hook-sets/` | Older hook installs upgraded by `kg init` / `kg setup-hooks`; the frozen old sets |
+ | `scripts/hook-post-tool-test.ts` | `kg hook post-tool` gives the output and files of the four old subcommands |
+ | `scripts/tool-guard-test.ts`, `scripts/fixtures/hook-guards/` | `kg-tool-guard.sh` refuses as the frozen old guard scripts did |
++| `scripts/server-guards-test.ts` | The server refuses the six rules with no hook installed (real session part, temp daemon); parity of its texts with `kg-tool-guard.sh` |
+ | `scripts/hook-count-test.ts` | Registrations, scripts and processes per event; `docs`: no doc presents a removed script |
+ | `docs/architecture.md` | 4-layer architecture overview, data flows, config, limitations |
+ | `docs/mcp-server.md` | Layer 1: CLI, transport, startup, shutdown lifecycle |
+diff --git a/knowledge-graph/docs/testing.md b/knowledge-graph/docs/testing.md
+index a940e4a..6387f34 100644
+--- a/knowledge-graph/docs/testing.md
++++ b/knowledge-graph/docs/testing.md
+@@ -27,6 +27,10 @@ npx tsx scripts/build-artifact-test.ts
+ # Pure (no daemon, no Ollama). Runs against source via tsx.
+ npx tsx scripts/envelope-test.ts
+ 
++# Server guards test (needs npm run build, bash, jq) — a project with no hooks: a temp daemon and real `kg serve` parts refuse
++# the six store / evolve / promote / validate rules; the texts equal the lines of kg-tool-guard.sh.
++npx tsx scripts/server-guards-test.ts
++
+ # Chunk-id prefix test — storage prefix lookup + resolver (temp KuzuDB), then a
+ # daemon RPC with an 8-char prefix. Part B uses dist/ — run `npm run build` first.
+ npx tsx scripts/chunk-id-test.ts
+diff --git a/knowledge-graph/docs/tools.md b/knowledge-graph/docs/tools.md
+index d3bb26e..cf9a430 100644
+--- a/knowledge-graph/docs/tools.md
++++ b/knowledge-graph/docs/tools.md
+@@ -21,7 +21,7 @@
+ | 5 | `knowledge_evolve` | Update chunk | New content, re-embed, version bump, re-link |
+ | 6 | `knowledge_delete` | Delete chunk | Remove chunk and all its relationships |
+ | 7 | `knowledge_validate` | Confirm/refute | Drive lifecycle via evidence-backed validation |
+-| 8 | `knowledge_promote` | Graduate chunk | Promote lifecycle status (caller should verify golden evidence) |
++| 8 | `knowledge_promote` | Graduate chunk | Promote lifecycle status (the reason cites golden evidence; caller verifies it) |
+ | 9 | `knowledge_briefing` | Domain overview | Session-start briefing: summaries, open questions, stale knowledge |
+ | 10 | `knowledge_export` | Export graph | Markdown/JSON dump grouped by domain/category/lifecycle |
+ | 11 | `knowledge_ingest` | Chunk raw text | Turn raw text into review candidates (does NOT auto-store) |
+@@ -272,7 +272,9 @@ Note: The `action` field in the response returns the past tense form: `'confirme
+ 
+ ## 8. knowledge_promote
+ 
+-Promote a knowledge chunk to a higher lifecycle status. Caller should verify all 4 golden evidence sources before use.
++Promote a knowledge chunk to a higher lifecycle status. The server refuses a `reason` that lacks `[docs:]`, `[code:]`, `[tests:]` or `[task:]`; verifying that the four sources hold stays the caller's job.
++
++**Server rules** (`src/tools/guards.ts`): the server checks six rules on an agent's `knowledge_store` (topics list read first; source fits the category; 2+ entities have relations), `knowledge_evolve` (no change to `insight` or `question`), `knowledge_promote` (the four proofs) and `knowledge_validate` (evidence not blank). A broken call is refused with a `validation` error that starts with `BLOCKED: `, nothing written. The hook script `kg-tool-guard.sh` gives the same words before the call; it also judges the topics list per helper agent.
+ 
+ **Parameters**:
+ 
+@@ -292,7 +294,7 @@ Promote a knowledge chunk to a higher lifecycle status. Caller should verify all
+ - Cannot promote low-confidence chunks (confidence < 0.5)
+ - Cannot promote already-canonical chunks
+ 
+-**Golden evidence guidance**: Before calling, verify ALL 4 golden evidence sources. This is caller-side policy; the handler itself only enforces lifecycle and confidence guards:
++**Golden evidence guidance**: Before calling, verify ALL 4 golden evidence sources. The server checks that the reason names each of the four tags, not that they are true:
+ 1. Documentation — `docs/` or `CLAUDE.md` confirms the knowledge
+ 2. Code — `src/` or `lib/` proves it
+ 3. Tests — `test/` or `scripts/` verifies it
+@@ -635,7 +637,7 @@ Auto-promotes hypothesis → validated when `validation_count >= 3` AND `confide
+ 
+ Lifecycle transitions: hypothesis → validated → promoted → canonical (requires conf ≥ 0.9). Also supports `active` → `promoted` directly. Guards: cannot promote chunks with confidence < 0.2 (typically refuted), cannot promote low-confidence chunks (confidence < 0.5), cannot promote already-canonical chunks. Note: The promote handler has no case for `refuted` lifecycle. In practice, `knowledge_validate` always revives refuted chunks to `hypothesis` before confidence can reach the 0.5 promotion threshold.
+ 
+-**Golden evidence**: Caller should verify ALL 4 golden evidence sources before calling. This is a behavioral policy documented in CLAUDE.md, not a runtime check enforced by the handler. Use `reason` format: `Golden Evidence: [docs:path] [code:path:line] [tests:path] [task:issue-id]`. See [Validation Policy](engine.md#validation-policy-golden-evidence).
++**Golden evidence**: Caller should verify ALL 4 golden evidence sources before calling. The server refuses a reason that lacks one of the four tags (`src/tools/guards.ts`); whether the sources hold is not checked. Use `reason` format: `Golden Evidence: [docs:path] [code:path:line] [tests:path] [task:issue-id]`. See [Validation Policy](engine.md#validation-policy-golden-evidence).
+ 
+ ### knowledge_list (enhanced)
+ 
+diff --git a/knowledge-graph/src/tools/promote.ts b/knowledge-graph/src/tools/promote.ts
+index b930b9b..c2370f0 100644
+--- a/knowledge-graph/src/tools/promote.ts
++++ b/knowledge-graph/src/tools/promote.ts
+@@ -27,8 +27,8 @@ export async function handlePromote(
+   const previousLifecycle = chunk.lifecycle;
+   let newLifecycle = chunk.lifecycle;
+ 
+-  // Golden evidence is a caller-side policy documented in CLAUDE.md.
+-  // This handler applies lifecycle/confidence guards only and does not verify evidence sources itself.
++  // The reason's four golden evidence tags are checked before this handler (tools/guards.ts); whether the sources hold is
++  // the caller's job. This handler applies lifecycle/confidence guards only.
+   // Lifecycle promotion
+   if (newLifecycle === 'canonical') {
+     throw new Error('Chunk is already canonical — highest lifecycle state.');
