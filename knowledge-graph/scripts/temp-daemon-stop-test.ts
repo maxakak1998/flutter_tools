@@ -11,11 +11,12 @@
  * Needs `npm run build` (temp daemon from dist/, the fake Ollama, temp HOME and KG_SESSIONS_DIR).
  */
 import { mkdirSync, writeFileSync, realpathSync, readFileSync } from 'fs';
+import { createServer } from 'http';
 import { join } from 'path';
 import dc from 'diagnostics_channel';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { startTempDaemon, shutdownAndWait } from './fixtures/pr-daemon.js';
 import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
@@ -102,6 +103,47 @@ async function main(): Promise<void> {
   }
   assert(gone, 'a { client: false } daemon stops answering /health within 20 s (idle limit 3 s)');
   await d4.stop();
+
+  // R-4: shutdownAndWait after the caller was blocked for longer than the daemon's 5 s idle limit (a CLI child in execFileSync):
+  // the pooled connection of the last rpc is dead by then, so the POST must not ride it
+  const f = makeProject('f');
+  const d5 = await startTempDaemon(f.proj);
+  await d5.rpc('state_get_context', {});
+  await new Promise(r => setTimeout(r, 100)); // the connection of that call goes back to the pool
+  const pid5 = pidOf(f.kgDir);
+  spawnSync('sleep', ['7']); // the load under test: this process's loop is blocked
+  pooledPaths.length = 0;
+  let sdError = '';
+  try { await shutdownAndWait(d5.url, join(f.kgDir, 'daemon.pid')); } catch (err) { sdError = (err as Error).message.split('\n')[0]; }
+  assert(sdError === '' && pid5 > 0 && !isAlive(pid5), 'R-4: shutdownAndWait ends the daemon after its caller was blocked for 7 s', `${sdError} pid ${pid5} alive ${isAlive(pid5)}`);
+  assert(!pooledPaths.includes('/rpc/shutdown'), 'R-4: shutdownAndWait sends no shutdown request through the fetch pool', JSON.stringify(pooledPaths));
+  if (isAlive(pid5)) process.kill(pid5, 'SIGKILL');
+  await d5.stop();
+
+  // E-4: the address the test holds is stale; the daemon that serves the project is the one in daemon.port
+  const g = makeProject('g');
+  const d6 = await startTempDaemon(g.proj);
+  const pid6 = pidOf(g.kgDir);
+  let e4Error = '';
+  try { await shutdownAndWait('http://127.0.0.1:9', join(g.kgDir, 'daemon.pid')); } catch (err) { e4Error = (err as Error).message.split('\n')[0]; }
+  assert(e4Error === '' && pid6 > 0 && !isAlive(pid6), 'E-4: shutdownAndWait stops the daemon on the port of daemon.port, not the stale address', `${e4Error} pid ${pid6} alive ${isAlive(pid6)}`);
+  if (isAlive(pid6)) process.kill(pid6, 'SIGKILL');
+  await d6.stop();
+
+  // E-3: the process ignores the request (a stub that answers 200 and a live child): the helper throws and names the POST outcome
+  const stub = createServer((req, res) => { req.resume(); req.on('end', () => res.end('{}')); });
+  await new Promise<void>(r => stub.listen(0, '127.0.0.1', r));
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const h = makeProject('h');
+  writeFileSync(join(h.kgDir, 'daemon.pid'), String(child.pid));
+  const stubUrl = `http://127.0.0.1:${(stub.address() as { port: number }).port}`;
+  const stopWith = shutdownAndWait as (url: string, pidFile: string, waitMs?: number) => Promise<void>; // the third parameter is new
+  let e3Error = '';
+  try { await stopWith(stubUrl, join(h.kgDir, 'daemon.pid'), 500); } catch (err) { e3Error = (err as Error).message; }
+  assert(/did not exit within .* \(POST: HTTP 200 /.test(e3Error), 'E-3: a process that stays alive: shutdownAndWait throws after waitMs and names the POST outcome', e3Error.split('\n')[0] || 'no error');
+  child.kill('SIGKILL');
+  stub.closeAllConnections();
+  await new Promise<void>(r => stub.close(() => r()));
 
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed\n`);
   process.exit(failed > 0 ? 1 : 0);

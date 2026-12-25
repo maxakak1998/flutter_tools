@@ -6,7 +6,8 @@
  * repositories where a case needs a remote or committed templates. The merge state itself is tested in board-git-test.ts.
  * Usage: npx tsx scripts/board-reader-test.ts
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, readFileSync, readdirSync, cpSync, symlinkSync, utimesSync, renameSync } from 'fs';
+import fs, { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, readFileSync, readdirSync, cpSync, symlinkSync, utimesSync, renameSync } from 'fs';
+import { syncBuiltinESMExports } from 'module';
 import { join, dirname } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
@@ -432,6 +433,39 @@ async function main(): Promise<void> {
       eq([v('v-reopen').split('/')[0], v('v-author').split('/')[0]], ['pass', 'pass'], `${label}: R-9 a reopened bead's verdict is read on the text without its close note; an author paragraph starting "Closed by" stays in the text`);
       assert(!d.waiting.some(r => r.folder === proj && /^v-/.test(r.ref ?? '')), `${label}: verdicts make no waiting rows`);
     }
+  }
+
+  console.error('R-5 E-5 one read of the review records per answer');
+  {
+    const w = world();
+    const p = w.project('reads');
+    const q = w.project('closed-only');
+    const set = activeTemplateSet(p, undefined).set!;
+    const textOf = (ref: string): string => { const s = splitBeadContent(`Title of ${ref}\n\nBody of ${ref}`); return epicText(set.roles[set.set.bead], s.title, s.description); };
+    const rec = (kg: string, text: string, status: ReviewStatus, at: string): void => {
+      writeRecord(kg, {
+        schema: 'kg-review/1', kind: 'epic', sha256: textHash(text), status, model_status: status, findings: [], text: '', error: null,
+        source: 't', runner: 'r', launcher: 'l', model: 'm', prompt_sha256: 'p', kg_version: '0', started_at: at, finished_at: at,
+      } as unknown as ReviewRecord);
+    };
+    for (const ref of ['n-1', 'n-2', 'n-3']) w.bead(p, ref);
+    rec(w.kg(p), textOf('n-1'), 'pass', ago(HOUR));
+    rec(w.kg(p), textOf('n-2'), 'fail', ago(HOUR));
+    for (const other of ['x-1', 'x-2', 'x-3']) rec(w.kg(p), textOf(other), 'pass', ago(HOUR));
+    w.bead(q, 'z-1', { status: 'closed' });
+    rec(w.kg(q), textOf('z-1'), 'pass', ago(HOUR));
+    const reads: string[] = [];
+    const real = fs.readFileSync;
+    fs.readFileSync = ((file: unknown, ...rest: unknown[]) => {
+      if (String(file).includes(join('state', 'reviews'))) reads.push(String(file));
+      return (real as (...a: unknown[]) => unknown)(file, ...rest);
+    }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    let d: BoardData;
+    try { d = await read(w); } finally { fs.readFileSync = real; syncBuiltinESMExports(); }
+    eq(['n-1', 'n-2', 'n-3'].map(r => bead(d, r, p).verdicts.epic), ['pass', 'fail', 'none'], 'R-5: the Epic verdicts are those of the records');
+    eq([reads.filter(f => f.startsWith(p)).length, new Set(reads.filter(f => f.startsWith(p))).size], [5, 5], 'R-5: E-5: 3 open beads and 5 review records: 5 reads of record files, each file once');
+    eq(reads.filter(f => f.startsWith(q)).length, 0, 'R-5: E-5: a project with closed beads only reads no record file');
   }
 
   console.error('E-15 panel');

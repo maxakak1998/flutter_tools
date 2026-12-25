@@ -207,6 +207,9 @@ async function main(): Promise<void> {
   assert(origin.status === 403 && !origin.body.includes('a-1'), 'Origin evil.example: 403, no board data');
   for (const m of ['POST', 'PUT', 'OPTIONS', 'HEAD']) eq((await get(port, '/api/board', { method: m })).status, 405, `${m} gives 405`);
   eq((await get(port, '/nope')).status, 404, '/nope gives 404');
+  const icon = await get(port, '/favicon.ico');
+  eq([icon.status, icon.body], [204, ''], 'R-9: GET /favicon.ico answers 204 with an empty body');
+  eq((await get(port, '/favicon.ico', { headers: { Host: 'evil.example' } })).status, 403, 'R-9: a foreign Host on /favicon.ico still gets 403');
   eq((await get(port, '/api/board', { headers: { Host: `localhost:${port}` } })).status, 200, 'Host localhost is allowed');
   eq((await get(port, '/api/board', { headers: { Host: `[::1]:${port}` } })).status, 200, 'Host [::1] is allowed');
   eq((await get(port, '/api/board', { headers: { Origin: `http://localhost:${port}` } })).status, 200, 'a local Origin is allowed');

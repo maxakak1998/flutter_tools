@@ -183,6 +183,20 @@ const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
   return cond();
 };
 
+// ---------------------------------------------------------------- the scratch repositories ignore what kg init ignores (R-1)
+function partIgnore(): void {
+  console.error('\n📋 R-1: a scratch repository ignores the daemon\'s files');
+  const p = makeProject('ignore');
+  const at = ['', 'sub/proj/'];
+  const rels = (names: string[]): string[] => at.flatMap(dir => names.map(n => `${dir}.knowledge-graph/${n}`));
+  const hidden = rels(['data/.write-1.tmp', 'logs/daemon.log', 'daemon.pid', 'daemon.port']);
+  const kept = rels(['config.json', 'settings.json', 'sync/chunks/a.json']);
+  const ignored = (rel: string): boolean => spawnSync('git', ['check-ignore', '-q', rel], { cwd: p.root }).status === 0;
+  assert(hidden.every(ignored), 'R-1: data/, logs/ and daemon.* are ignored, also for a project in a subfolder', hidden.filter(f => !ignored(f)).join(' '));
+  assert(!kept.some(ignored), 'R-1: config.json, settings.json and sync/ are not ignored', kept.filter(ignored).join(' '));
+  p.cleanup();
+}
+
 // ---------------------------------------------------------------- the session-start clean-up of kg prime (hook-dead-chain R-16)
 function partPrimeMarks(): void {
   console.error('\n📋 R-16: kg prime removes exactly the marks of its source (no daemon)');
@@ -1059,6 +1073,7 @@ if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build');
 try {
   const rec: HookRun = { code: 0, text: 'x', ms: 0, out: '', verdict: null, clockMs: 9999, spawnedAt: 1000, delayMs: 0, timeline: [{ at: 1700, kind: 'spawn', rest: 'start git -C x' }] };
   assert(clockDetail(rec).includes('hook clock 9999') && clockDetail(rec).includes('timeline: 700 spawn start git -C x'), 'R-5: a failing EV-4 check prints the hook clock and the timeline (a recorded run with a 9,999 ms clock)', clockDetail(rec));
+  partIgnore();
   partPrimeMarks();
   await partDaemon();
   await partFailures();
