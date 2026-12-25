@@ -128,6 +128,9 @@ async function theList(): Promise<void> {
     assert(at('You are an independent') < at('----- effects to judge -----') && at('## Required Output') < at('----- effects to judge -----') && at('----- effects to judge -----') < at('----- EPIC.md -----'), 'R-2: the list stands after the instructions and before the first packet file');
     assert(r.exit === 0 && r.verdict.status === 'pass', 'R-2: a full table passes', r.lines.join('; '));
 
+    r = await run({ effects: [listed({ 'R-1': ['a file is written'] }).split('\n').join('\r\n')], answers: [checked([row(1)])] });
+    assert(r.first.length === 1 && r.exit === 0 && listOf(r.question) === 'F-1 R-1: a file is written', 'R-2: a first answer with Windows line ends is read', `${r.first.length} ${r.exit} ${r.lines.join('; ')}`);
+
     r = await run({ answers: [checked(null)] });
     assert(r.first.length === 1 && !r.question.includes('----- effects to judge -----') && r.exit === 0 && r.checks === 1, 'R-5: every line `none`: no list, and the answer needs no table', `${r.first.length} ${r.exit} ${r.lines.join('; ')}`);
 
@@ -191,6 +194,10 @@ async function theTable(): Promise<void> {
     assert(asks(r, 'F-4'), 'E-5: two numbers in one row: only the first has its row', r.question.slice(-300));
     r = await run({ effects: [FIVE], answers: [checked([`| F-1 | \`a \\| b\` | ${PLACE} | none |`, `| [F-2] | \`x || y\` | ${PLACE} | none |`, `| **F-3** | \`p | q\` | ${PLACE} | none |`, row(4), row(5)])] });
     assert(r.first.length === 1 && r.exit === 0 && r.checks === 1 && results(r) === 'pass,pass,pass,pass,pass', 'E-6: `\\|` and a bare `|` in code: the row is full and its last cell decides', `${r.exit} ${r.checks} ${r.lines.join('; ')}`);
+    r = await second(checked(['| F-1 | | | | none |', ...five().slice(1)]));
+    assert(asks(r, 'F-1'), 'E-6: more than four cells with empty ones and no code is no full row', `${r.checks} ${r.lines.join('; ')}`);
+    r = await run({ effects: [FIVE], answers: [checked(five({ 1: 'none (`a | b`)' }))] });
+    assert(r.first.length === 1 && r.exit === 0 && r.checks === 1 && results(r) === 'pass,pass,pass,pass,pass', 'E-6: a `|` inside backticks does not split the last cell', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
     r = await second(answer({ rows: reqRows() }));
     assert(asks(r, 'F-1, F-2, F-3, F-4, F-5'), 'E-7: a missing table is an answer in the wrong form', `${r.checks}`);
     r = await run({ effects: [FIVE], answers: [answer({ rows: reqRows() }).replace('### Issues Found', `${table(...five({ 2: 'the bulk path' }))}\n### Issues Found`)] });
