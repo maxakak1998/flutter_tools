@@ -11,6 +11,8 @@ import { fileURLToPath } from 'url';
 import vm from 'vm';
 import { looksLikeSecret } from '../src/pr/evidence.js';
 
+// board-days: a card's day is the reader's local day, so the zone is fixed here
+process.env.TZ = 'UTC';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
 let failed = 0;
@@ -38,7 +40,7 @@ function load(): Page {
 const bead = (o: Record<string, unknown> = {}): any => ({
   project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'A title', priority: 'p2', stage: 'open', k: null, n: null, blocked: false, marked_blocked: false, blocked_by: [],
   packet: null, steps: [], verdicts: { epic: 'none', output: 'none' }, change: null, urgent: false, review_state: null, merge_unknown: false, not_in_sync: false, closed_by: null,
-  last_activity: null, closed_at: null, parts: null, part_list: [], parents: [], links: [], files: [], packet_notes: [], review_links: true, ...o,
+  last_activity: null, moved: { kind: 'created', at: '2026-12-16T10:00:00.000Z', day: null }, parts: null, part_list: [], parents: [], links: [], files: [], packet_notes: [], review_links: true, ...o,
 });
 const board = (beads: any[], waiting: any[] = [], extra: Record<string, unknown> = {}): any => ({
   generated_at: '2026-12-16T12:00:00.000Z', projects: [...new Map(beads.map(b => [b.folder, { name: b.project, folder: b.folder, id: b.folder, color: b.color, git_timed_out: false }])).values()],
@@ -49,6 +51,8 @@ const ui0 = (o: Record<string, unknown> = {}): any => ({ selected: null, project
 const DAY = 86_400_000;
 const GEN = Date.parse('2026-12-16T12:00:00.000Z');
 const iso = (msAgo: number): string => new Date(GEN - msAgo).toISOString();
+/** A closed bead's `moved` (packet board-day-groups replaced `closed_at`). */
+const closedAt = (at: string | null): any => ({ kind: at === null ? 'unknown' : 'closed', at, day: null });
 const step = (n: number, closed: boolean): any => ({ ref: `a-1/p/T-${n}`, summary: `Do thing ${n}`, closed });
 
 async function main(): Promise<void> {
@@ -170,8 +174,8 @@ async function main(): Promise<void> {
   assert(dflt.includes('T a-1') && !dflt.includes('T b-1'), 'BR-9: no choice: the first card of the project row (a: no work signs, so by name)');
   assert(P.renderBoard(two, ui0({ project: '/w/nope' })).includes('T a-1'), 'E-9: a choice naming no project: the first card');
 
-  console.error('E-14 Done: last 7 days and "n older"');
-  const done = [1, 2, 3].map(i => mk('a', '/w/a', `d-${i}`, 'closed', { closed_at: iso(i * DAY) })).concat([8, 20].map(i => mk('a', '/w/a', `o-${i}`, 'closed', { closed_at: iso(i * DAY) })));
+  console.error('board-days E-13 Done: the last seven days and "n older"');
+  const done = [1, 2, 3].map(i => mk('a', '/w/a', `d-${i}`, 'closed', { moved: closedAt(iso(i * DAY)) })).concat([8, 20].map(i => mk('a', '/w/a', `o-${i}`, 'closed', { moved: closedAt(iso(i * DAY)) })));
   const dboard = board(done);
   const dh = P.renderBoard(dboard, ui0());
   assert(/Done<\/span><span class="count">5</.test(dh), 'the Done header counts all five');
@@ -179,7 +183,7 @@ async function main(): Promise<void> {
   assert(dh.includes('2 older') && dh.includes('aria-expanded="false"') && !dh.includes('o-8'), 'a "2 older" line, folded');
   const dopen = P.renderBoard(dboard, ui0({ doneOlderOpen: true }));
   assert(dopen.includes('o-8') && dopen.includes('o-20') && dopen.includes('aria-expanded="true"'), 'it shows the two older ones when opened and stays open across a redraw');
-  assert(!P.renderBoard(board([mk('a', '/w/a', 'x-1', 'closed', { closed_at: null })]), ui0()).includes('data-ref="x-1"'), 'a closed bead with no readable time counts as older');
+  assert(!P.renderBoard(board([mk('a', '/w/a', 'x-1', 'closed', { moved: closedAt(null) })]), ui0()).includes('data-ref="x-1"'), 'a closed bead with no readable time counts as older');
 
   console.error('E-15 waiting list follows the picker');
   const row = (o: Record<string, unknown> = {}): any => ({ kind: 'answer', label: 'Answer', project: 'b', folder: '/w/b', color: 1, ref: null, title: 'Which port?', time: iso(DAY), age: '1d', id: 'abcd1234', ...o });
@@ -194,10 +198,12 @@ async function main(): Promise<void> {
 
   console.error('E-16 card order');
   const ord = P.renderBoard(board([mk('a', '/w/a', 'x-10', 'open', { priority: 'p2' }), mk('a', '/w/a', 'x-2', 'open', { priority: 'p2' }), mk('a', '/w/a', 'x-30', 'open', { priority: null }), mk('a', '/w/a', 'x-40', 'open', { priority: 'p0' })]), ui0());
-  eq([...ord.matchAll(/class="card[^"]*"[^>]*data-ref="([^"]+)"/g)].map((m: any) => m[1]), ['x-40', 'x-2', 'x-10', 'x-30'], 'p0, then p2 with x-2 before x-10, then no priority');
+  eq([...ord.matchAll(/class="card[^"]*"[^>]*data-ref="([^"]+)"/g)].map((m: any) => m[1]), ['x-40', 'x-2', 'x-10', 'x-30'], 'board-days E-12: at one time: p0, then p2 with x-2 before x-10, then no priority');
+  const newest = P.renderBoard(board([mk('a', '/w/a', 'x-40', 'open', { priority: 'p0' }), mk('a', '/w/a', 'x-30', 'open', { priority: null, moved: { kind: 'created', at: '2026-12-16T11:00:00.000Z', day: null } })]), ui0());
+  eq([...newest.matchAll(/class="card[^"]*"[^>]*data-ref="([^"]+)"/g)].map((m: any) => m[1]), ['x-30', 'x-40'], 'board-days E-12: the newer card stands above a higher priority');
 
   console.error('E-19 picking');
-  const twins = board([mk('app', '/one/app', 'a-1', 'open'), mk('app', '/one/app', 'a-2', 'closed', { closed_at: iso(DAY) }), mk('app', '/two/app', 'b-1', 'open')]);
+  const twins = board([mk('app', '/one/app', 'a-1', 'open'), mk('app', '/one/app', 'a-2', 'closed', { moved: closedAt(iso(DAY)) }), mk('app', '/two/app', 'b-1', 'open')]);
   const sel = P.renderBoard(twins, ui0());
   assert(!sel.includes('<select') && count(sel, /<a class="pcard/g) === 2 && sel.includes('title="/one/app"') && sel.includes('title="/two/app"') && count(sel, />1 to do</g) === 2, 'R-8: two cards of one name, each with its folder as title and "1 to do" (closed beads not counted)');
   assert(/<a class="pcard[^"]*is-selected[^"]*"[^>]*title="\/one\/app"[^>]*aria-current="true"/.test(sel), 'R-9: equal work: the folder that sorts first is the first card and is picked');
@@ -233,7 +239,7 @@ async function main(): Promise<void> {
   const plain = cards.find(r => r.includes('Plain card')) ?? '';
   assert(rich1.includes('r-1') && rich1.includes('>3/5<') && rich1.includes('aria-label="Priority p1"') && rich1.includes('aria-label="Blocked"'), 'a card holds ref, title, k/n, priority bars and the blocked mark', rich1.slice(0, 400));
   assert(!plain.includes('class="kn"') && !plain.includes('Blocked'), 'a plain card has no k/n and no blocked mark');
-  const all = P.renderBoard(board((['open', 'planned', 'building', 'change_open', 'merged', 'closed'] as const).map((st, i) => mk('a', '/w/a', `s${i}`, st, { k: st === 'building' ? 1 : null, n: st === 'building' ? 2 : null, closed_at: iso(DAY) }))), ui0());
+  const all = P.renderBoard(board((['open', 'planned', 'building', 'change_open', 'merged', 'closed'] as const).map((st, i) => mk('a', '/w/a', `s${i}`, st, { k: st === 'building' ? 1 : null, n: st === 'building' ? 2 : null, moved: closedAt(iso(DAY)) }))), ui0());
   for (const w of ['To do', 'Planned', 'Building', 'Change open', 'Merged', 'Done']) assert(all.includes(`aria-label="${w}"`), `stage icon labelled ${w}`);
   const svgs = all.match(/<svg[^>]*>/g) ?? [];
   assert(svgs.length > 0 && svgs.every(s => /role="img"/.test(s) && /aria-label="[^"]+"/.test(s)), 'every svg has role img and an aria-label');
@@ -401,7 +407,7 @@ async function main(): Promise<void> {
       mk('a', '/w/a', 'u-1', 'open', { part_list: [{ ref: 'p-1', stage: 'open' }, { ref: 'p-2', stage: 'building' }, { ref: 'p-3', stage: 'closed' }], parts: { n: 3, k: 1, m: 1 } }),
       mk('a', '/w/a', 'p-1', 'open', { parents: ['u-1'] }),
       mk('a', '/w/a', 'p-2', 'building', { parents: ['u-1'], k: 0, n: 1 }),
-      mk('a', '/w/a', 'p-3', 'closed', { parents: ['u-1'], closed_at: iso(DAY) }),
+      mk('a', '/w/a', 'p-3', 'closed', { parents: ['u-1'], moved: closedAt(iso(DAY)) }),
       mk('a', '/w/a', 'other', 'open'),
     ]);
     const marked = (html: string): string[] => html.split('<article class="card').slice(1).filter(c => /^[^"]*\bin-family\b/.test(c)).map(c => (/data-ref="([^"]+)"/.exec(c) ?? [])[1]).sort();
@@ -424,7 +430,7 @@ async function main(): Promise<void> {
     assert(/\.etitle\b[^}]*text-overflow: ellipsis/.test(html) && /\.etitle\b[^}]*var\(--accent\)/.test(html) && /\.esub\b[^}]*var\(--muted\)/.test(html), 'R-1: the title line is accent and cut with an ellipsis, the second line muted');
     const mix = board([
       mk('a', '/w/a', 'm-1', 'open', { title: 'Mixed', part_list: [{ ref: 'm-2', stage: 'closed' }, { ref: 'm-3', stage: 'building' }, { ref: 'zz-1', stage: 'unknown' }, { ref: 'm-4', stage: 'open' }, { ref: 'm-5', stage: 'open' }] }),
-      mk('a', '/w/a', 'm-2', 'closed', { parents: ['m-1'], closed_at: iso(DAY) }), mk('a', '/w/a', 'm-3', 'building', { parents: ['m-1'] }),
+      mk('a', '/w/a', 'm-2', 'closed', { parents: ['m-1'], moved: closedAt(iso(DAY)) }), mk('a', '/w/a', 'm-3', 'building', { parents: ['m-1'] }),
       mk('a', '/w/a', 'm-4', 'open', { title: '  ', parents: ['m-1'] }), mk('a', '/w/a', 'm-5', 'open', { title: '<b>&"x"', parents: ['m-1'] }),
     ]);
     const mp = P.renderPanel(mix.beads[0], mix);
@@ -446,7 +452,7 @@ async function main(): Promise<void> {
     const cyc = board([mk('a', '/w/a', 'c-1', 'open', { parents: ['c-2'], part_list: [{ ref: 'c-2', stage: 'open' }] }), mk('a', '/w/a', 'c-2', 'open', { parents: ['c-1'], part_list: [{ ref: 'c-1', stage: 'open' }] }), mk('a', '/w/a', 'c-3', 'open')]);
     eq(marked(P.renderBoard(cyc, ui0({ selected: { folder: '/w/a', ref: 'c-1' } }))), ['c-2'], 'E-2: a cycle: the family of c-1 is c-1 and c-2');
     // E-1: a parent closed long ago sits behind "n older"
-    const old = board([mk('a', '/w/a', 'u-9', 'closed', { closed_at: iso(30 * DAY), part_list: [{ ref: 'p-9', stage: 'open' }] }), mk('a', '/w/a', 'p-9', 'open', { parents: ['u-9'] })]);
+    const old = board([mk('a', '/w/a', 'u-9', 'closed', { moved: closedAt(iso(30 * DAY)), part_list: [{ ref: 'p-9', stage: 'open' }] }), mk('a', '/w/a', 'p-9', 'open', { parents: ['u-9'] })]);
     const oh = P.renderBoard(old, ui0({ selected: { folder: '/w/a', ref: 'p-9' } }));
     assert(oh.includes('part of <span class="ptitle">T u-9</span>') && cardOf(oh, 'u-9') === '' && marked(oh).length === 0, 'E-1: the part still reads "part of u-9"; the hidden parent has no card, so nothing is marked and nothing breaks');
   }
@@ -482,11 +488,11 @@ async function main(): Promise<void> {
     const bs = [
       mk('alpha', '/w/alpha', 'a1', 'open'), mk('alpha', '/w/alpha', 'a2', 'open'), mk('alpha', '/w/alpha', 'a3', 'open'),
       mk('alpha', '/w/alpha', 'a4', 'building', { k: 0, n: 1 }), mk('alpha', '/w/alpha', 'a5', 'building', { k: 0, n: 1 }), mk('alpha', '/w/alpha', 'a6', 'building', { k: 0, n: 1 }),
-      mk('alpha', '/w/alpha', 'a7', 'change_open'), mk('alpha', '/w/alpha', 'a8', 'closed', { closed_at: iso(DAY) }), mk('alpha', '/w/alpha', 'a9', 'closed', { closed_at: iso(DAY) }),
+      mk('alpha', '/w/alpha', 'a7', 'change_open'), mk('alpha', '/w/alpha', 'a8', 'closed', { moved: closedAt(iso(DAY)) }), mk('alpha', '/w/alpha', 'a9', 'closed', { moved: closedAt(iso(DAY)) }),
       mk('zeta', '/w/zeta', 'z1', 'merged'),
       mk('delta', '/w/delta', 'd1', 'open'),
       mk('beta', '/w/beta', 'b1', 'planned'),
-      mk('gamma', '/w/gamma', 'g1', 'closed', { closed_at: iso(DAY) }),
+      mk('gamma', '/w/gamma', 'g1', 'closed', { moved: closedAt(iso(DAY)) }),
       mk('omega', '/w/omega', 'o1', 'open'),
     ];
     const wrow = (folder: string, name: string, n: number): any[] => Array.from({ length: n }, (_, i) => ({ kind: 'answer', label: 'Answer', project: name, folder, color: 1, ref: null, title: `q${i}`, time: iso(DAY), age: '1d', id: `0000000${i}`, approval: null }));
