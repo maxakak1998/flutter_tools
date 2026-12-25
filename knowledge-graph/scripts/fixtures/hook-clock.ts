@@ -51,6 +51,37 @@ export function readTimeline(file: string): TimelineEvent[] {
   return out;
 }
 
+/**
+ * Null when every git call and fetch of a stand-in clock run got the time that was left, else one failure line. Before the `freeze`
+ * event a call needs a limit of its own, up to the one-hour budget; after it the limit must be `n` or `n - 1` (1 ms for the rounding up
+ * of the time already spent). The first git call after the freeze, or the first fetch that ends by its limit, is the cut one: no git
+ * call or fetch may start after it.
+ */
+export function judgeLimits(timeline: TimelineEvent[], n: number): string | null {
+  if (!timeline.some(e => e.kind === 'freeze')) return 'no freeze event: the stand-in clock never stopped';
+  let frozen = false;
+  let cut = false;
+  let fetchLimit: number | undefined;
+  for (let i = 0; i < timeline.length; i++) {
+    const { kind, rest } = timeline[i];
+    if (kind === 'freeze') { frozen = true; continue; }
+    if (kind === 'limit' && rest.endsWith(' fetch')) { fetchLimit = Number(rest.split(' ')[0]); continue; }
+    if (frozen && kind === 'fetch' && /^error \S+ (TimeoutError|AbortError)$/.test(rest)) { cut = true; continue; }
+    const git = kind === 'spawn' && /^start git( |$)/.test(rest);
+    if (!git && !(kind === 'fetch' && rest.startsWith('start '))) continue;
+    const next = timeline[i + 1];
+    const limit = git ? (next?.kind === 'limit' && next.rest.endsWith(' spawn') ? Number(next.rest.split(' ')[0]) : undefined) : fetchLimit;
+    if (!git) fetchLimit = undefined;
+    const call = `${git ? 'git call' : 'fetch'} \`${rest.slice('start '.length)}\``;
+    if (cut) return `${call} starts after the cut one`;
+    if (limit === undefined) return `${call} has no limit of its own`;
+    const [min, max] = frozen ? [n - 1, n] : [1, STANDIN_BUDGET_MS];
+    if (!(limit >= min && limit <= max)) return `${call} has a limit of ${limit} ms, not ${min} to ${max}`;
+    if (frozen && git) cut = true;
+  }
+  return null;
+}
+
 export interface HookClock { pid: number; clockMs: number; exitAt: number }
 
 export function readClock(clockFile: string): HookClock | null {

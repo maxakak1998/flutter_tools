@@ -21,8 +21,8 @@ import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
 import { artifactsDir, artifactsHash, contentVersion } from '../src/artifacts.js';
-import { buildPush, consultPush, PUSH_BUDGET_MS } from '../src/consult-push.js';
-import { HOOK_KILL_MS, clockLine, clockPath, judgeClock, preloadEnv, readClock, readTimeline, timelineEnv, type TimelineEvent } from './fixtures/hook-clock.js';
+import { buildPush, consultPush } from '../src/consult-push.js';
+import { HOOK_KILL_MS, clockLine, clockPath, judgeClock, judgeLimits, preloadEnv, readClock, readTimeline, standInEnv, timelineEnv, type TimelineEvent } from './fixtures/hook-clock.js';
 import { discoverProject } from '../src/project.js';
 import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
 import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
@@ -104,10 +104,12 @@ let clockSeq = 0;
 const hookTrace: string[] = [];
 /**
  * Async on purpose: the fake Ollama and the stub daemon live in this process and must keep answering while the hook runs.
- * Only the cases about the time limit run with the real 2000 ms budget (`realBudget`); the others get 15 s through
- * KG_PUSH_BUDGET_MS, so a loaded machine (a parallel suite, a CI runner) cannot turn a content check into a timeout.
+ * A content check runs with no deadline, so a loaded machine (a parallel suite, a CI runner) cannot turn it into a timeout.
+ * The slow-lookup checks run on the stand-in clock (`standin`, the clock file; hook-clock.cjs): the hook starts with START_DELAY_MS
+ * already spent, and a `freeze N` line decides the limit of each wait, not the machine's speed. Only the check of a budget already
+ * spent at the start runs with the real 2000 ms budget (`realBudget`).
  */
-function hook(root: string, sessionId: string, file: string, o: { agent?: string; path?: string; realBudget?: boolean; delayMs?: number } = {}): Promise<HookRun> {
+function hook(root: string, sessionId: string, file: string, o: { agent?: string; path?: string; realBudget?: boolean; delayMs?: number; standin?: string } = {}): Promise<HookRun> {
   const t0 = Date.now();
   return new Promise(done => {
     const clockFile = clockPath(TMP, `clock-${clockSeq++}`);
@@ -115,16 +117,17 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
     const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, ...(o.realBudget ? { KG_PUSH_BUDGET_MS: '' } : { KG_PUSH_NO_DEADLINE: '1' }), ...(o.path ? { PATH: o.path } : {}) };
     const child = spawn(process.execPath, [CLI, 'goal', 'pre-edit'], {
       cwd: root,
-      env: o.delayMs === undefined ? env : timelineEnv(timelineFile, preloadEnv(clockFile, o.delayMs, env)),
+      env: o.standin !== undefined ? standInEnv(o.standin, START_DELAY_MS, timelineEnv(timelineFile, env))
+        : o.delayMs === undefined ? env : timelineEnv(timelineFile, preloadEnv(clockFile, o.delayMs, env)),
     });
     let out = '';
     let err = '';
     let killed = false;
     child.stdout.on('data', c => { out += c; });
     child.stderr.on('data', c => { err += c; });
-    // A content check has no kill timer: it ends when the hook exits (a slow git must not decide its result). Only a time-promise run
-    // (`delayMs`: the hook must exit by itself) is cut, after HOOK_KILL_MS, and then judgeClock reports it.
-    const killer = o.delayMs === undefined ? undefined : setTimeout(() => { killed = true; child.kill('SIGKILL'); }, HOOK_KILL_MS);
+    // A content check has no kill timer: it ends when the hook exits (a slow git must not decide its result). Only a timed run
+    // (`delayMs` or `standin`: the hook must exit by itself) is cut, after HOOK_KILL_MS: it then fails on its exit code.
+    const killer = o.delayMs === undefined && o.standin === undefined ? undefined : setTimeout(() => { killed = true; child.kill('SIGKILL'); }, HOOK_KILL_MS);
     child.on('close', code => {
       if (killer) clearTimeout(killer);
       const verdict = o.delayMs === undefined ? null : judgeClock({ killed, clockFile, pid: child.pid! });
@@ -141,9 +144,10 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
 /**
  * A git on PATH for the cases about the daemon's time limit: the two calls a hook makes once the file's ranking is cached
  * (the combined `rev-parse`, `for-each-ref`) answer at once with what the real git answered just now, so the budget is spent
- * on the daemon, not on the speed of git. Any other call is logged to `calls` and goes to the real git.
+ * on the daemon, not on the speed of git. Any other call is logged to `calls` and goes to the real git. `during` is shell text
+ * run inside `for-each-ref`, before it answers.
  */
-function instantGit(root: string, name: string): { path: string; calls: () => string } {
+function instantGit(root: string, name: string, during = ''): { path: string; calls: () => string } {
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim(); // an absolute path, found before the fake folder is on PATH: the fake must never call itself
   const real = (...a: string[]): string => spawnSync(realGit, ['-C', root, '-c', 'core.quotepath=off', ...a], { encoding: 'utf-8' }).stdout;
   const dir = join(TMP, `instantgit-${name}`);
@@ -152,14 +156,10 @@ function instantGit(root: string, name: string): { path: string; calls: () => st
   writeFileSync(join(dir, 'tips'), real('for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'));
   const calls = join(dir, 'calls');
   writeFileSync(calls, '');
-  writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$*" in\n  --version) exit 0;;\n  *" rev-parse --is-inside-work-tree --is-shallow-repository --show-prefix") cat "${dir}/prefix"; exit 0;;\n  *" for-each-ref "*) cat "${dir}/tips"; exit 0;;\nesac\necho "$*" >> "${calls}"\nexec "${realGit}" "$@"\n`);
+  writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$*" in\n  --version) exit 0;;\n  *" rev-parse --is-inside-work-tree --is-shallow-repository --show-prefix") cat "${dir}/prefix"; exit 0;;\n  *" for-each-ref "*) ${during}cat "${dir}/tips"; exit 0;;\nesac\necho "$*" >> "${calls}"\nexec "${realGit}" "$@"\n`);
   return { path: `${dir}:${process.env.PATH}`, calls: () => readFileSync(calls, 'utf-8').trim() };
 }
-/**
- * The time promise of the push is counted from the hook's own start (hook-time R-1): a run with `delayMs` loads the clock
- * preload, which holds the start back by 600 ms (node start-up and load fall inside it) and writes the hook's clock at exit.
- * The check is that clock against the budget plus 500 ms, never this process's wall clock (dogfood items 38, 50, 51).
- */
+/** The time "already spent before the lookup" of a stand-in run, and the preload's start delay of a run with `delayMs`. */
 const START_DELAY_MS = 600;
 const HOUR = 3_600_000;
 /**
@@ -172,7 +172,12 @@ function clockJumpingAfter(realNow: () => number, flag: string): () => number {
   let first = true;
   return () => { if (first) { first = false; return t0; } return existsSync(flag) ? t0 + 60_000 : t0 - HOUR; };
 }
-const withinBudget = (r: HookRun): boolean => r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500;
+/** A clock file for one stand-in run, holding `lines` before the hook starts. */
+function standinFile(name: string, lines = ''): string {
+  const f = join(TMP, `standin-${name}-${clockSeq++}.txt`);
+  writeFileSync(f, lines);
+  return f;
+}
 /** A timed check's failure text: the judge's verdict when there is one, then where the time went (clockLine), then what the hook said. */
 const clockDetail = (r: HookRun): string => `${r.verdict ? `${r.verdict} | ` : ''}${clockLine({ spawnedAt: r.spawnedAt, clockMs: r.clockMs, delayMs: r.delayMs, timeline: r.timeline })}: ${r.text}`;
 // the reason lines of the Push item: plain lines two spaces in, naming a failed part of the lookup
@@ -431,10 +436,12 @@ async function partDaemon(): Promise<void> {
     await hook(p.root, 'K2warm', fileC);
     control.failEmbed = false;
     control.hangEmbed = true;
-    const quick = instantGit(p.root, 'k2');
-    const hang = (await hook(p.root, 'K2', fileC, { realBudget: true, delayMs: START_DELAY_MS, path: quick.path }));
+    const clockK2 = standinFile('k2');
+    const quick = instantGit(p.root, 'k2', `echo "freeze 1000" >> "${clockK2}"; `);
+    const hang = (await hook(p.root, 'K2', fileC, { standin: clockK2, path: quick.path }));
     assert(quick.calls() === '', 'EV-4: the timed call made no git call but the two of a cached ranking', quick.calls());
-    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'lookup timed out' && withinBudget(hang), 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of the hook start', clockDetail(hang));
+    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'lookup timed out', 'EV-4: a daemon that does not answer in time (hung Ollama) gives one line and exit 0', clockDetail(hang));
+    assert(judgeLimits(hang.timeline, 1000) === null, 'EV-4: each call got the time left of the budget, and none started after the cut one (hung Ollama)', `${judgeLimits(hang.timeline, 1000)} | ${clockDetail(hang)}`);
     control.hangEmbed = false;
   } finally {
     if (failed > 0) { try { console.error(`--- daemon.log (tail) ---\n${readFileSync(join(p.kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-25).join('\n')}`); } catch { /* no log */ } }
@@ -470,6 +477,7 @@ async function partFailures(): Promise<void> {
   let mode: 'ok' | 'searcherr' | 'nosim' | 'slow' | 'notfound' | 'foreign' | 'oldserver' = 'ok';
   const methods: string[] = [];
   let lastQuery: Record<string, unknown> = {};
+  const held: (() => void)[] = []; // the answers a slow daemon holds until the hook has ended
   const server: Server = createServer((req, res) => {
     let body = '';
     req.on('data', c => { body += c; });
@@ -496,7 +504,7 @@ async function partFailures(): Promise<void> {
       }
       if (mode === 'searcherr') return reply(undefined, { message: 'search exploded' });
       if (mode === 'nosim') return reply({ total: 1, chunks: [{ id: 'aaaaaaaa-1111', metadata: { category: 'fact', summary: 'no similarity field' } }] });
-      if (mode === 'slow') { setTimeout(() => reply({ total: 0, chunks: [] }), 3000); return; }
+      if (mode === 'slow') { held.push(() => reply({ total: 0, chunks: [] })); return; } // answered after the hook has ended
       reply({ total: 1, chunks: [{ id: 'bbbbbbbb-2222', metadata: { category: 'fact', summary: 'stub hit' }, similarity: 0.9 }] });
     });
   });
@@ -513,10 +521,14 @@ async function partFailures(): Promise<void> {
     const se = (await hook(p.root, 'F4', file));
     assert(se.code === 0 && pushLines(se.text).join('|') === 'KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
     mode = 'slow';
-    const quickF = instantGit(p.root, 'f5');
-    const sl = (await hook(p.root, 'F5', file, { realBudget: true, delayMs: START_DELAY_MS, path: quickF.path }));
+    // `for-each-ref` takes 1.6 s: a slow git changes nothing, the clock stands while the daemon is asked
+    const clockF5 = standinFile('f5');
+    const quickF = instantGit(p.root, 'f5', `echo "freeze 1000" >> "${clockF5}"; sleep 1.6; `);
+    const sl = (await hook(p.root, 'F5', file, { standin: clockF5, path: quickF.path }));
+    for (const answer of held.splice(0)) answer();
     assert(quickF.calls() === '', 'EV-4: the timed call made no git call but the two of a cached ranking', quickF.calls());
-    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'lookup timed out' && withinBudget(sl), 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of the hook start', clockDetail(sl));
+    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'lookup timed out', 'EV-4: a daemon that does not answer in time gives one line and exit 0', clockDetail(sl));
+    assert(judgeLimits(sl.timeline, 1000) === null, 'EV-4: each call got the time left of the budget, and none started after the cut one (slow daemon)', `${judgeLimits(sl.timeline, 1000)} | ${clockDetail(sl)}`);
 
     mode = 'ok';
     await hook(p.root, 'F6', file);
@@ -697,13 +709,15 @@ async function partFailures(): Promise<void> {
   const fake = (body: string) => { writeExe(join(bin, 'git'), `#!/bin/sh\n[ "$1" = --version ] && exit 0\n${body}\n`); }; // --version is the warm-up run of writeExe: it never reaches the body
   const path = `${bin}:${process.env.PATH}`;
   fake('exec sleep 5');
-  const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true, delayMs: START_DELAY_MS }));
-  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'git timed out' && withinBudget(slowGit), 'EV-4: a git that sleeps 5 s gives one line within 2500 ms of the hook start', clockDetail(slowGit));
-  assert(pushLines((await hook(p.root, 'G1', file, { path, realBudget: true })).text).length === 0, 'EV-4: a second call with the same reason adds no line');
+  const slowGit = (await hook(p.root, 'G1', file, { path, standin: standinFile('g1', 'freeze 500\n') }));
+  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'git timed out', 'EV-4: a git that sleeps 5 s gives one line and exit 0', clockDetail(slowGit));
+  assert(judgeLimits(slowGit.timeline, 500) === null, 'EV-4: the git call got the time left of the budget, and nothing started after it', `${judgeLimits(slowGit.timeline, 500)} | ${clockDetail(slowGit)}`);
+  const again = (await hook(p.root, 'G1', file, { path, standin: standinFile('g1b', 'freeze 500\n') }));
+  assert(again.code === 0 && pushLines(again.text).length === 0, 'EV-4: a second call with the same reason adds no line', again.text);
   fake('echo boom >&2; exit 3');
-  const badGit = (await hook(p.root, 'G2', file, { path, realBudget: true }));
+  const badGit = (await hook(p.root, 'G2', file, { path }));
   assert(badGit.code === 0 && pushLines(badGit.text).join('|') === 'git failed', 'EV-4: a failing git gives one line', badGit.text);
-  assert((await hook(p.root, 'G2', file, { path, realBudget: true })).text === '', 'EV-4: and is not repeated');
+  assert((await hook(p.root, 'G2', file, { path })).text === '', 'EV-4: and is not repeated');
   p.cleanup();
 }
 
