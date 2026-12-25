@@ -33,4 +33,10 @@ grep -q 'board-markdown-test' docs/testing.md
 grep -q 'approval panel shows that bead.s `Files` list' docs/cli.md
 grep -q "also opens the set's account file" docs/cli.md
 grep -q 'the bead.s `files` and `notes`' docs/key-files.md
+# owner approval status and media (packet board-approval-media)
+grep -q '/api/media' docs/cli.md
+grep -q '/media?folder=' docs/cli.md
+grep -q 'waits for your approval' docs/cli.md
+grep -q 'media.ts' docs/key-files.md
+grep -q 'media.ts' docs/architect/M11-board/module.yaml
 npx tsx scripts/change-flow-words-test.ts

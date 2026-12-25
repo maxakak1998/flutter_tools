@@ -6,9 +6,10 @@
  */
 import { createReadStream, readFileSync, readdirSync, realpathSync, statSync } from 'fs';
 import type { ServerResponse } from 'http';
-import { extname, join } from 'path';
+import { extname, join, relative } from 'path';
 import { pipeline } from 'stream';
 import { fileKindOf, fileLabel, fileProofs, isSafeEvidenceName, loadLedger, EVIDENCE_DIR, type RunRecord } from '../pr/evidence.js';
+import { packetsDir } from '../pr/packet-store.js';
 import type { ProjectState } from './reader.js';
 
 export type MediaKind = 'image' | 'video' | 'file';
@@ -32,8 +33,8 @@ const list = (dir: string): string[] => { try { return readdirSync(dir); } catch
 /** The path of a media file the board may send: in the attachment folder (`packet` empty) or a packet's `evidence/`; else null. */
 export function mediaPath(folder: string, packet: string, file: string): string | null {
   const kgDir = join(folder, '.knowledge-graph');
-  if (!isMedia(file) || (packet !== '' && !list(join(kgDir, 'state', 'pr')).includes(packet))) return null;
-  const parts = packet === '' ? ['attachments'] : ['state', 'pr', packet, EVIDENCE_DIR];
+  if (!isMedia(file) || (packet !== '' && !list(packetsDir(kgDir)).includes(packet))) return null;
+  const parts = packet === '' ? ['attachments'] : [relative(kgDir, packetsDir(kgDir)), packet, EVIDENCE_DIR];
   if (!list(join(kgDir, ...parts)).includes(file)) return null;
   const path = join(kgDir, ...parts, file);
   try {
