@@ -425,8 +425,10 @@ function folderBytes(dir: string): number {
 }
 
 /**
- * One line per linked worktree that holds its own leftover database (an older kg made one per worktree; the project now
- * uses the main checkout's). The main checkout's own data folder never counts. Nothing is deleted (Epic knowle-8fcunma R-5).
+ * One line per linked worktree that holds a database kg does not use there (Epic knowle-jfhfo4o). No line when the data
+ * folder is the project's own after links are followed, or when kg in that worktree uses another project (or cannot read
+ * its config). A delete command is printed only when no link lies between the worktree's top and the data folder: behind
+ * a link, another project may use the folder. Nothing is deleted (Epic knowle-8fcunma R-5).
  */
 function leftoverWorktreeDatabases(project: ProjectInfo): string[] {
   const git = (cwd: string, ...a: string[]) => spawnSync('git', a, { cwd, encoding: 'utf-8' });
@@ -435,16 +437,25 @@ function leftoverWorktreeDatabases(project: ProjectInfo): string[] {
   const top = realpathSync(topRun.stdout.trim());
   const listed = git(top, 'worktree', 'list', '--porcelain');
   if (listed.status !== 0) return [];
-  const rel = relative(top, realpathSync(project.projectDir));
+  const projectDir = realpathSync(project.projectDir);
+  const rel = relative(top, projectDir);
+  const mine = dirname(project.dbPath);
+  const myData = existsSync(mine) ? realpathSync(mine) : null;
   const lines: string[] = [];
-  for (const l of listed.stdout.split('\n')) {
-    if (!l.startsWith('worktree ')) continue;
+  // git lists the main working copy first; it is not a worktree, even when the checked project lives in one.
+  for (const l of listed.stdout.split('\n').filter((x) => x.startsWith('worktree ')).slice(1)) {
     const wt = l.slice('worktree '.length);
     if (!existsSync(wt) || realpathSync(wt) === top) continue;
     const data = join(wt, rel, '.knowledge-graph', 'data');
     if (!existsSync(data)) continue;
+    const real = realpathSync(data);
+    if (real === myData) continue;
+    const there = discoverProject(join(wt, rel), true);
+    if (there ? realpathSync(there.projectDir) !== projectDir : existsSync(join(wt, rel, '.knowledge-graph', 'config.json'))) continue;
     const mb = Math.round(folderBytes(data) / 1048576);
-    lines.push(`leftover database in a worktree: ${data} (${mb} MB) | fix: rm -rf '${data}' (the project uses the main checkout's database; kg deletes nothing)`);
+    lines.push(real === join(realpathSync(wt), rel, '.knowledge-graph', 'data')
+      ? `leftover database in a worktree: ${real} (${mb} MB) | fix: rm -rf '${real}' (the project uses the main checkout's database; kg deletes nothing)`
+      : `linked database folder in a worktree: ${data} leads to ${real} (${mb} MB) | fix: check who uses that folder before you remove anything; another project may use it (kg deletes nothing)`);
   }
   return lines;
 }
@@ -586,7 +597,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       checks.push({ name: 'Artifacts', status: 'warn', detail: `not checked: ${e instanceof Error ? e.message : String(e)}` });
     }
   } else {
-    checks.push({ name: 'Artifacts', status: 'warn', detail: 'no project here — run kg init in the project root' });
+    checks.push({ name: 'Artifacts', status: 'warn', detail: 'no project here — run kg init in the project root; in a linked git worktree do not run kg init: make a real .knowledge-graph folder at the same place as in the main checkout and copy config.json, and settings.json when there is one, from the main checkout\'s .knowledge-graph into it' });
   }
 
   // 6b and 6c read the hooks of BOTH settings files (TR4: shared since kg init, local on older setups),
