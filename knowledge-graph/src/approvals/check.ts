@@ -15,19 +15,24 @@ export function approvalWho(settings: LoadedSettings, point: ApprovalPoint, urge
   return getSetting(settings, `pr.approvals.${point}`) === 'owner' ? 'owner' : 'agent';
 }
 
-/**
- * The newest record of `point` and `work` that is not stale, judged against `currentHash`: approved with the same hash passes;
- * none is `missing`; pending with the same hash is `pending`; rejected is `rejected`; any other (the hash moved) is `stale`.
- * The `stale` here is computed, the file is not written.
- */
-export function approvalCheck(kgDir: string, point: ApprovalPoint, work: string, currentHash: string): CheckResult {
-  const recs = listApprovals(kgDir).filter(r => r.kind === point && r.work === work && r.status !== 'stale');
+/** `approvalCheck` over records already read (the board reads a project's records once per answer). */
+export function judgeApproval(records: ApprovalRecord[], point: ApprovalPoint, work: string, currentHash: string): CheckResult {
+  const recs = records.filter(r => r.kind === point && r.work === work && r.status !== 'stale');
   const r = recs.length ? recs[recs.length - 1] : null;
   if (!r) return { status: 'missing', record: null };
   if (r.status === 'approved' && r.subject.hash === currentHash) return { status: 'pass', record: r };
   if (r.status === 'pending' && r.subject.hash === currentHash) return { status: 'pending', record: r };
   if (r.status === 'rejected') return { status: 'rejected', record: r };
   return { status: 'stale', record: r };
+}
+
+/**
+ * The newest record of `point` and `work` that is not stale, judged against `currentHash`: approved with the same hash passes;
+ * none is `missing`; pending with the same hash is `pending`; rejected is `rejected`; any other (the hash moved) is `stale`.
+ * The `stale` here is computed, the file is not written.
+ */
+export function approvalCheck(kgDir: string, point: ApprovalPoint, work: string, currentHash: string): CheckResult {
+  return judgeApproval(listApprovals(kgDir), point, work, currentHash);
 }
 
 /** The one line a refused check prints (choice 9), or null when it passes. `kg change ask` and `wait` are the fixes. */

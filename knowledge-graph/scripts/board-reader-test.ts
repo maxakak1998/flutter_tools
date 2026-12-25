@@ -18,6 +18,9 @@ import { writeExe } from './fixtures/exe.js';
 import { activeTemplateSet, fileDeclaring, rolesHash, shippedTemplatesDir } from '../src/pr/templates.js';
 import { splitBeadContent } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
+import { approvalCheck } from '../src/approvals/check.js';
+import { epicSubject, outputSubject } from '../src/approvals/subject.js';
+import { PR_DEFAULTS } from '../src/pr/config.js';
 import { writeRecord, textHash, epicKeyOfText, type ReviewRecord, type ReviewKind, type ReviewStatus } from '../src/pr/agent-review.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -126,12 +129,12 @@ class World {
     return dir;
   }
   /** One approval record file under `state/approvals/` (board-approvals-ui, E-1); `raw` writes the text as is. */
-  approval(p: string, id: string, o: { kind?: string; work?: string; bead?: string; packet?: string; status?: string; asked_at?: string; text?: string; url?: string; raw?: string } = {}): void {
+  approval(p: string, id: string, o: { kind?: string; work?: string; bead?: string; packet?: string; status?: string; asked_at?: string; text?: string; url?: string; raw?: string; hash?: string; reason?: string } = {}): void {
     const dir = join(this.kg(p), 'state', 'approvals');
     mkdirSync(dir, { recursive: true });
     const body = o.raw ?? JSON.stringify({
-      schema: 'kg-approval/1', id, kind: o.kind ?? 'handover', work: o.work ?? o.packet ?? '', subject: { hash: 'sha256:x', ...(o.text !== undefined ? { text: o.text } : {}), ...(o.url ? { url: o.url } : {}) },
-      bead: o.bead ?? '', packet: o.packet ?? '', asked_by: 's', asked_at: o.asked_at ?? ago(HOUR), status: o.status ?? 'pending', reason: '', via: '', answered_at: '', replaced_by: '',
+      schema: 'kg-approval/1', id, kind: o.kind ?? 'handover', work: o.work ?? o.packet ?? '', subject: { hash: o.hash ?? 'sha256:x', ...(o.text !== undefined ? { text: o.text } : {}), ...(o.url ? { url: o.url } : {}) },
+      bead: o.bead ?? '', packet: o.packet ?? '', asked_by: 's', asked_at: o.asked_at ?? ago(HOUR), status: o.status ?? 'pending', reason: o.reason ?? '', via: '', answered_at: '', replaced_by: '',
     });
     writeFileSync(join(dir, o.raw !== undefined ? id : `${id}.json`), body);
   }
@@ -824,6 +827,111 @@ async function main(): Promise<void> {
     writeFileSync(join(w.packet(broken, 'pk-b', { bead: 'b-1' }), 'ACCOUNT.md'), '# Account\n');
     w.approval(broken, '000000b3', { kind: 'handover', bead: 'b-1', packet: 'pk-b' });
     eq(listOf(await read(w), '000000b3').files, [EPIC], 'approval-link E-6: a broken set lists the Epic only');
+  }
+
+  console.error('board-approval: the state of an owner point');
+  {
+    const w = world();
+    const settingsFile = (p: string, approvals: Record<string, string> | string): void =>
+      writeFileSync(join(w.kg(p), 'settings.json'), typeof approvals === 'string' ? approvals : JSON.stringify({ pr: { approvals } }));
+    const OWNER = { epic: 'owner', output: 'owner', handover: 'owner', release: 'agent' };
+    const p = w.project('owner'); settingsFile(p, OWNER);
+    const set = chooseSet(p)!;
+    const roles = set.roles[set.set.bead];
+    const epicHash = (ref: string, desc = `Body of ${ref}`): string => epicSubject(roles, `Title of ${ref}`, desc).hash;
+    let n = 0;
+    const record = (ref: string, kind: 'epic' | 'output', o: { status?: string; hash?: string; reason?: string; asked_at?: string; work?: string; packet?: string } = {}): void => {
+      n++;
+      w.approval(p, n.toString(16).padStart(8, '0'), { kind, work: o.work ?? (kind === 'epic' ? ref : `pk-${ref}`), bead: ref, packet: o.packet ?? (kind === 'output' ? `pk-${ref}` : ''), status: o.status, hash: o.hash, reason: o.reason, asked_at: o.asked_at });
+    };
+    const withPacket = (ref: string, o: Partial<PacketOpts> = {}): string => w.packet(p, `pk-${ref}`, { bead: ref, output: `# Output of ${ref}\n`, ...o });
+    const outHash = (ref: string): string => outputSubject(`# Output of ${ref}\n`).hash;
+
+    // the five results of the gate's check, for both points
+    const CASES: [string, { status: string; same: boolean; reason?: string } | null, string][] = [
+      ['pass', { status: 'approved', same: true }, 'approved'],
+      ['pending', { status: 'pending', same: true }, 'waiting'],
+      ['rejected', { status: 'rejected', same: true, reason: 'the pictures are missing' }, 'rejected'],
+      ['stale', { status: 'approved', same: false }, 'changed'],
+      ['missing', null, 'not_asked'],
+    ];
+    for (const [ref, rec] of CASES) {
+      w.bead(p, ref); withPacket(ref);
+      if (!rec) continue;
+      record(ref, 'epic', { status: rec.status, reason: rec.reason, hash: rec.same ? epicHash(ref) : 'sha256:old' });
+      record(ref, 'output', { status: rec.status, reason: rec.reason, hash: rec.same ? outHash(ref) : 'sha256:old' });
+    }
+    // E-1: the text edited after the answer
+    w.bead(p, 'open-edit'); record('open-edit', 'epic', { status: 'pending', hash: 'sha256:old' });
+    w.bead(p, 'rej-edit'); record('rej-edit', 'epic', { status: 'rejected', reason: 'no', hash: 'sha256:old' });
+    w.bead(p, 'asked-again'); record('asked-again', 'epic', { status: 'rejected', reason: 'no', hash: 'sha256:old', asked_at: ago(2 * HOUR) }); record('asked-again', 'epic', { status: 'pending', hash: epicHash('asked-again'), asked_at: ago(HOUR) });
+    // E-2: step beads and no packet
+    w.bead(p, 'no-packet');
+    w.bead(p, 'steps-away'); w.step(p, 'steps-away', 'T-1');
+    w.bead(p, 'steps-answered'); w.step(p, 'steps-answered', 'T-1'); record('steps-answered', 'epic', { status: 'approved', hash: epicHash('steps-answered') });
+    w.bead(p, 'steps-dropped'); w.step(p, 'steps-dropped', 'T-1', { dropped: true });
+    // E-3: urgent
+    w.bead(p, 'urgent'); withPacket('urgent', { urgent: true });
+    w.bead(p, 'urgent-ok'); withPacket('urgent-ok', { urgent: true }); record('urgent-ok', 'epic', { status: 'approved', hash: epicHash('urgent-ok') });
+    w.bead(p, 'no-output'); rmSync(join(withPacket('no-output'), 'OUTPUT.md'));
+    w.bead(p, 'done', { status: 'closed' }); withPacket('done'); record('done', 'epic', { status: 'pending', hash: epicHash('done') });
+    withPacket('not-synced');
+    // a reopened bead keeps its close note: the gate reads the text without it
+    w.bead(p, 'reopened', { desc: 'Body of reopened\n\nClosed by Kiet on 2026-12-01: packet kg-x passed the complete lint' });
+    record('reopened', 'epic', { status: 'approved', hash: epicHash('reopened', 'Body of reopened') });
+
+    const agent = w.project('agentside'); settingsFile(agent, { epic: 'agent', output: 'agent', handover: 'agent', release: 'agent' });
+    w.bead(agent, 'ag-1'); w.packet(agent, 'pk-ag-1', { bead: 'ag-1' });
+    const mixed = w.project('mixed'); settingsFile(mixed, { ...OWNER, output: 'agent' });
+    w.bead(mixed, 'mx-1'); w.packet(mixed, 'pk-mx-1', { bead: 'mx-1' });
+    const broken = w.project('brokentpl'); settingsFile(broken, OWNER);
+    mkdirSync(join(w.kg(broken), 'pr-templates'), { recursive: true }); writeFileSync(join(w.kg(broken), 'pr-templates', 'set.json'), '{ not json');
+    w.bead(broken, 'br-1'); w.packet(broken, 'pk-br-1', { bead: 'br-1' });
+    const badSettings = w.project('badsettings'); settingsFile(badSettings, '{ not json');
+    w.bead(badSettings, 'bs-1'); w.packet(badSettings, 'pk-bs-1', { bead: 'bs-1' });
+
+    const d = await read(w);
+    type St = { state: string; reason: string } | null;
+    const st = (ref: string, folder = p): { epic: St; output: St } => (bead(d, ref, folder) as unknown as { approvals: { epic: St; output: St } }).approvals;
+    const state = (ref: string, point: 'epic' | 'output', folder = p): string | null => st(ref, folder)?.[point]?.state ?? null;
+    const BY_RESULT: Record<string, string> = { pass: 'approved', pending: 'waiting', rejected: 'rejected', stale: 'changed', missing: 'not_asked' };
+    for (const [ref, rec, want] of CASES) {
+      eq([state(ref, 'epic'), state(ref, 'output')], [want, want], `board-approval R-1: ${ref} gives ${want} for both points`);
+      for (const [point, work, hash] of [['epic', ref, epicHash(ref)], ['output', `pk-${ref}`, outHash(ref)]] as const) {
+        const gate = approvalCheck(w.kg(p), point, work, hash).status;
+        eq([gate, state(ref, point)], [ref, BY_RESULT[gate]], `board-approval R-4: ${ref} ${point}: the board's state agrees with the gate's check`);
+      }
+      eq(st(ref)?.epic?.reason ?? '', rec?.reason ?? '', `board-approval R-1: ${ref} carries the reason of a rejection only`);
+    }
+    eq([state('open-edit', 'epic'), state('rej-edit', 'epic'), st('rej-edit')?.epic?.reason, state('asked-again', 'epic')], ['changed', 'rejected', 'no', 'waiting'], 'board-approval E-1: edited while asked is changed, a rejection stands, a new question waits');
+    eq([state('no-packet', 'epic'), state('steps-away', 'epic'), state('steps-answered', 'epic'), state('steps-dropped', 'epic')], ['not_asked', 'unknown', 'approved', 'not_asked'], 'board-approval E-2: step beads without a packet are unknown unless a record is here; dropped steps do not count');
+    eq(['no-packet', 'steps-away'].map(r => st(r)?.output ?? null), [null, null], 'board-approval R-3: no packet folder: no output state');
+    eq([state('urgent', 'epic'), state('urgent', 'output'), state('urgent-ok', 'epic')], ['urgent', 'urgent', 'approved'], 'board-approval E-3: an urgent packet with no record, and with an approved one');
+    eq([state('no-output', 'output'), state('reopened', 'epic'), state('not-synced', 'epic')], ['not_asked', 'approved', 'unknown'], 'board-approval R-1: no output contract yet; a reopened bead; a bead not in the sync files');
+    eq(st('done'), { epic: null, output: null }, 'board-approval R-3: a closed bead has no state');
+    eq(st('ag-1', agent), { epic: null, output: null }, 'board-approval R-3: an agent point has no state');
+    eq([state('mx-1', 'epic', mixed), st('mx-1', mixed).output], ['not_asked', null], 'board-approval R-3: each point is judged by its own setting');
+    eq([state('br-1', 'epic', broken), state('br-1', 'output', broken)], ['unknown', 'unknown'], 'board-approval E-4: a broken template set is unknown');
+    const dflt = (point: 'epic' | 'output'): string | null => (PR_DEFAULTS.approvals[point] === 'owner' ? 'not_asked' : null);
+    eq([state('bs-1', 'epic', badSettings), state('bs-1', 'output', badSettings), d.faults.length], [dflt('epic'), dflt('output'), 0], 'board-approval E-4: settings that do not parse count as the built-in defaults, and the board answers');
+  }
+
+  console.error('board-approval: a damaged approval record');
+  {
+    const w = world();
+    const p = w.project('damaged');
+    writeFileSync(join(w.kg(p), 'settings.json'), JSON.stringify({ pr: { approvals: { epic: 'owner', output: 'owner', handover: 'owner', release: 'agent' } } }));
+    const other = w.project('fine');
+    w.bead(p, 'dm-1'); w.bead(other, 'ok-1');
+    // parses, has the schema and its id, but lacks the fields the judgement reads
+    w.approval(p, 'deadbee1', { raw: JSON.stringify({ schema: 'kg-approval/1', id: 'deadbee1', kind: 'epic', work: 'dm-1', status: 'pending' }) });
+    w.approval(p, 'deadbee2', { raw: JSON.stringify({ schema: 'kg-approval/1', id: 'deadbee2', kind: 'epic', work: 'dm-1', status: 'approved', asked_at: ago(HOUR) }) });
+    renameSync(join(w.kg(p), 'state', 'approvals', 'deadbee1'), join(w.kg(p), 'state', 'approvals', 'deadbee1.json'));
+    renameSync(join(w.kg(p), 'state', 'approvals', 'deadbee2'), join(w.kg(p), 'state', 'approvals', 'deadbee2.json'));
+    let d: BoardData | null = null;
+    let thrown = '';
+    try { d = await read(w); } catch (e) { thrown = (e as Error).message; }
+    assert(!!d && d.beads.some(b => b.ref === 'ok-1') && d.beads.some(b => b.ref === 'dm-1'), 'board-approval R-1: a damaged record does not stop the board', thrown);
   }
 
   console.error('R-11 source scan');
