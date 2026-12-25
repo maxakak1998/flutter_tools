@@ -1,0 +1,70 @@
+# EV-9 (made 2026-12-24T22:20:53Z): session part of this branch on a daemon built from the merge base 019a221
+Repeat: git archive origin/main knowledge-graph into a folder, same for the branch head, npm run build in both, then in a scratch project start the daemon from the first and `kg serve` from the second, send knowledge_store.
+
+daemon pid 52825: <home>/.nvm/versions/node/v24.6.0/bin/node --require <home>/flutter_tools/.claude/worktrees/kg-server-guards/knowledge-graph/node_modules/tsx/dist/preflight.cjs --import file://<home>/flutter_tools/.claude/worktrees/kg-server-guards/knowledge-graph/node_modules/tsx/dist/loader.mjs /private/tmp/sg-cap.M3Kssa/base/knowledge-graph/dist/daemon.js
+session part: /tmp/sg-cap.M3Kssa/head/knowledge-graph/dist/cli.js serve
+knowledge_store, the first call, no knowledge_list before it -> {"ok":true,"data":{"id":"c31c8d26-2c10-492f-a9b2-ede8a8a90faf","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anch
+daemon pid after the call: 52825 (unchanged: true)
+knowledge_list -> [["c31c8d26-2c10-492f-a9b2-ede8a8a90faf","capture note"]] total 1
+
+## script (tsx cap.mts <daemonRoot> <sessionRoot> ev9)
+// Usage: <tsx of a root> cap.ts <daemonRoot> <sessionRoot> ev9|ev13
+import { spawn, spawnSync, execSync } from 'child_process';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+const [daemonRoot, sessionRoot, mode] = process.argv.slice(2);
+const { makePrProject } = await import(join(daemonRoot, 'scripts/fixtures/pr-fixture.ts'));
+const { startTempDaemon } = await import(join(daemonRoot, 'scripts/fixtures/pr-daemon.ts'));
+const fx = makePrProject({ prefix: 'kg-sg-cap-' });
+const d = await startTempDaemon(fx.root);
+const env = { ...process.env, HOME: fx.home, KG_SESSIONS_DIR: join(fx.root, '..', 'sessions'), CLAUDE_CODE_SESSION_ID: 'cap-session', CLAUDE_PROJECT_DIR: '', KG_MCP_RELAY_PROTOCOL: '1', KG_MCP_HOST_PID: String(process.pid) };
+const child = spawn(process.execPath, [join(sessionRoot, 'dist/cli.js'), 'serve'], { cwd: fx.root, env, stdio: ['pipe', 'pipe', 'pipe'] });
+let buf = ''; child.stdout.on('data', (x) => { buf += x; });
+let n = 0;
+async function rpc(method: string, params: unknown): Promise<any> {
+  const id = ++n;
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  for (;;) {
+    const hit = buf.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((m) => m?.id === id);
+    if (hit) return hit.result;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+const call = async (name: string, args: unknown) => JSON.parse((await rpc('tools/call', { name, arguments: args })).content[0].text);
+const daemonPid = () => readFileSync(join(fx.kgDir, 'daemon.pid'), 'utf-8').trim();
+try {
+  await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } });
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+  const store = { content: 'A capture statement about the export.', metadata: { summary: 'capture note', keywords: ['cap'], domain: 'cap', category: 'fact', importance: 'medium' } };
+  if (mode === 'ev9') {
+    const pid = daemonPid();
+    console.log(`daemon pid ${pid}: ${execSync(`ps -o command= -p ${pid}`).toString().trim()}`);
+    console.log(`session part: ${join(sessionRoot, 'dist/cli.js')} serve`);
+    const r = await call('knowledge_store', store);
+    console.log('knowledge_store, the first call, no knowledge_list before it ->', JSON.stringify(r).slice(0, 300));
+    console.log(`daemon pid after the call: ${daemonPid()} (unchanged: ${daemonPid() === pid})`);
+    const list = await call('knowledge_list', {});
+    console.log('knowledge_list ->', JSON.stringify(list.data.chunks.map((c: any) => [c.id, c.summary])), 'total', list.data.total);
+  } else {
+    const tools = (await rpc('tools/list', {})).tools;
+    console.log('## tools/list'); console.log(JSON.stringify(tools.sort((a: any, b: any) => a.name.localeCompare(b.name)), null, 1));
+    await call('knowledge_list', {});
+    const s = await call('knowledge_store', store);
+    const id = s.data.id;
+    const answers = {
+      store: s,
+      evolve: await call('knowledge_evolve', { id, new_content: 'A changed capture statement.', reason: 'capture' }),
+      validate: await call('knowledge_validate', { id, action: 'confirm', evidence: 'code:a:1' }),
+      promote: await call('knowledge_promote', { id, reason: '[docs:a] [code:b:1] [tests:c] [task:d]' }),
+    };
+    console.log('## answer fields');
+    for (const [k, v] of Object.entries(answers) as [string, any][]) console.log(k, 'ok', v.ok, 'fields', Object.keys(v.data ?? {}).sort().join(','), v.ok ? '' : JSON.stringify(v.error));
+    const prime = spawnSync(process.execPath, [join(sessionRoot, 'dist/cli.js'), 'prime'], { cwd: fx.root, env, input: JSON.stringify({ session_id: 'cap-session', source: 'startup' }), encoding: 'utf-8' });
+    console.log('## kg prime'); console.log(prime.stdout);
+  }
+} finally {
+  child.kill('SIGTERM');
+  await d.stop();
+  fx.cleanup();
+}
+process.exit(0);

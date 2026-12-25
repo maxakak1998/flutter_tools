@@ -1,0 +1,46 @@
+Capture made 2026-12-24T17:48:46Z, before the first move, base cbc7be7 Merge pull request #128 from <repo-owner>/feat/epic-review-setting-meaning
+
+## Open pull requests (gh pr list --state open)
+[]
+
+## Worktree branches not merged into origin/main, and their edit of src/pr/cli.ts (added removed file)
+fix/approvals-one-switch ce7fc0d: 1	1	knowledge-graph/src/pr/cli.ts
+diff --git a/knowledge-graph/src/pr/cli.ts b/knowledge-graph/src/pr/cli.ts
+index 3a430fe..6983a74 100644
+--- a/knowledge-graph/src/pr/cli.ts
++++ b/knowledge-graph/src/pr/cli.ts
+@@ -476,7 +476,7 @@ const PR_COMMANDS: Record<string, Handler> = {
+     const id = positional[0];
+     if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg change new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]');
+     // Epic knowle-mpwa6d9 BR-6: autonomy mode; the author's model is needed so rule V4 can compare it with the validator's
+-    if (flags.review !== undefined && flags.review !== 'agent') throw new UsageError('--review takes agent (the person\'s review is the default)');
++    if (flags.review !== undefined && flags.review !== 'agent') throw new UsageError('--review takes agent (it adds the checks V1 to V5; pr.approvals decides the stops)');
+     if (flags['author-model'] !== undefined && flags.review !== 'agent') throw new UsageError('--author-model needs --review agent');
+     if (flags.review === 'agent' && (typeof flags['author-model'] !== 'string' || !flags['author-model'].trim())) throw new UsageError('--review agent needs --author-model M, the model that writes the code (rule V4 compares it with the validator\'s) | fix: kg change new <slug> --bead REF --review agent --author-model sonnet');
+     if (flags.review === 'agent' && flags.urgent) throw new UsageError('an urgent packet takes the person\'s one review before merge, not the agent\'s');
+refactor/hook-dead-chain 8a7fb7f: no edit of src/pr/cli.ts
+
+Lead ruling 1 (brief of 2026-12-24): the one-line edit of fix/approvals-one-switch is not a stop; whoever merges second carries the line.
+
+## Commands and helpers of src/pr/cli.ts -> target file
+commands/setup.ts: setup, templates
+commands/packet.ts: new, rebind, abandon; helpers newHintOptions, dropRefusal
+commands/status.ts: status, list
+commands/bead.ts: bead
+commands/tasks.ts: todo, tick
+commands/evidence.ts: evidence; helper openChecked
+commands/modules.ts: modules, diff-hash; helper targetOf
+commands/checks.ts: lint, gate, validate; helper hookStartDir
+commands/reviews.ts: epic, output; helpers beadEpicText, urgentReviewNote, rulingDecisions, runReviewCommand, reviewEpic, reviewOutput
+commands/coverage.ts: coverage; COVERAGE_USAGE, coverageCommand, coverageNew
+commands/handover.ts: export, review, stamp, feedback
+commands/settings.ts: settings show, set, unset; helpers settingsTarget, valueAt
+commands/shared.ts: EXIT, out, err, startDir, UsageError, FlagKind, ParsedFlags, parseFlags, ProjectContext, loadProjectSettings, requireAdopted, open, openParsed, stepsAfter, rootSessionOf, readTextFile, takeAnswers, Handler
+stays in cli.ts: the two tables, SUBCOMMAND_USAGE, usage, runPrCli; approval commands stay in src/approvals/cli.ts
+
+## Tests of scripts/ that read src/pr/cli.ts or list src/pr by path
+scripts/coverage-close-test.ts:247:  const cli = read('src/pr/cli.ts');
+scripts/pr-no-literal-test.ts:86:for (const f of walk(join(REPO, 'src', 'pr'))) {
+scripts/pr-runner-test.ts:154:  const dir = join(REPO, 'src', 'pr');
+scripts/pr-sealed-validate-test.ts:806:  walkSrc(dir);
+scripts/pr-sealed-validate-test.ts:812:  const cli = readFileSync(join(dir, 'pr', 'cli.ts'), 'utf-8');

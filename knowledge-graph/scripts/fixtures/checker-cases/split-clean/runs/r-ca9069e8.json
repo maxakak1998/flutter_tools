@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-12"
+  ],
+  "steps": "gh run view 51666171682 --json workflowName,headSha,status,conclusion; gh run view 51666171682 --log, keep the PASS/FAIL lines",
+  "by": "session:author",
+  "file_name": "evidence/fa335720-ev12.txt",
+  "file_kind": "log",
+  "file_sha256": "fa335720325e1e1a5052a936471099cdef87d3f500204ea980b439508b8d1f17",
+  "file_bytes": 8720,
+  "exit_code": 0,
+  "started_at": "2026-12-24T21:13:24.861Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-ca9069e8"
+}

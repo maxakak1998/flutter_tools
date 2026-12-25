@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-4"
+  ],
+  "command": "bash scripts/run-suite-parallel.sh scripts/release-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:49:36.119Z",
+  "duration_ms": 94408,
+  "output_sha256": "6e2fe6f2a9a5d2931eab118acefe5ad97f44fc851a5ed2923824a11c5aaa854a",
+  "output_bytes": 78,
+  "tail": "logs: $TMPDIR//kg-suite.of0Bt7\nPASS scripts/release-test.ts 91s 33/0\nWALL 94s",
+  "diff_hash": "sha256:7e1213fd9890b0378a2a66caf14d6cab6be70257e774a0a21af06e5e7235ea3b",
+  "head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-9beee1a6"
+}

@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-3"
+  ],
+  "command": "npx tsx scripts/envelope-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:19:44.997Z",
+  "duration_ms": 1765,
+  "output_sha256": "3000b516eb0588680387f3762c8368c8faca95dfde16bb46a4b77e41fa657f19",
+  "output_bytes": 3629,
+  "tail": "\n📋 isDaemonGoneMessage()\n  ✅ startup timeout is a daemon-gone message\n  ✅ \"Storage is closing\" is a daemon-gone message\n  ✅ \"Chunk not found\" is NOT a daemon-gone message\n\n📋 wrapSuccess / wrapError shape\n  ✅ wrapSuccess(undefined) → {ok:true, data:null}\n  ✅ wrapSuccess([1,2]) → {ok:true, data:[1,2]}\n  ✅ wrapSuccess(object) preserves payload\n  ✅ wrapError() → {ok:false, error{code,message,retryable,hint}}\n\n📋 callWithRevive: a failed revive stays daemon_unreachable\n  ✅ revive failure is rethrown as DaemonUnreachableError\n  ✅ revive failure → daemon_unreachable/retryable\n  ✅ shutting-down error → revive + exactly one retry\n══════════════════════════════════════════════════════════\n\n📊 Results: 44 passed, 0 failed\n",
+  "diff_hash": "sha256:cf3916857f0ccfed32db4abb897eef4f9def338ab3e7dced9cd06cf002488abc",
+  "head_sha": "dacec07d9701e6646094a552d92252467b5517b5",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-8a5b46ff"
+}

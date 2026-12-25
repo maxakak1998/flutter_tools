@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-1"
+  ],
+  "command": "npx tsx scripts/evidence-doubt-test.ts A C",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:03:51.602Z",
+  "duration_ms": 3635,
+  "output_sha256": "9a7bb9e8a577df6c7ca30b3e1d4bdf5f6345e109b1ac6f757b51ffed9a42cabc",
+  "output_bytes": 2950,
+  "tail": "  ✅ R-13: kuzu after an update without an embedding: get, list and both vector searches read the list\n  ✅ R-13: kuzu after an update with a new embedding: get, list and both vector searches read the list\n  ✅ R-13: kuzu after a new embedding that does not name it: get, list and both vector searches read the list\n  ✅ R-13: kuzu a chunk without verdicts reads an empty list\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] SurrealStorage initialized at $TMPDIR/kg-doubt-c-surreal-DpSlVy/db/knowledge\n  ✅ R-13: surreal after create: get, list and both vector searches read the list\n  ✅ R-13: surreal after an update without an embedding: get, list and both vector searches read the list\n  ✅ R-13: surreal after an update with a new embedding: get, list and both vector searches read the list\n  ✅ R-13: surreal after a new embedding that does not name it: get, list and both vector searches read the list\n  ✅ R-13: surreal a chunk without verdicts reads an empty list\n[knowledge-graph] SurrealStorage closed\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-c-old-G3UGST/db/knowledge\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-c-old-G3UGST/db/knowledge\n  ✅ R-13: the old database reads an empty list\n  ✅ R-13: and takes a write\n[knowledge-graph] KuzuStorage closed\n\n📊 Results: 34 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-7a3eda87"
+}

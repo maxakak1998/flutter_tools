@@ -27,6 +27,8 @@ function assert(ok: boolean, name: string, detail?: string): void {
 const FAKE = join(PACKAGE_DIR, 'scripts', 'fixtures', 'fake-runner.mjs');
 const set = loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet;
 const REASON = 'the answer is known because a later commit repaired the delete command';
+/** A pass whose rows name a place of the scratch change. */
+const placed = answer({ rows: ['R-1', 'R-2', 'R-3', 'R-4', 'R-5'].map(id => [`[${id}] requirement ${id}`, 'PASS', 'knowledge-graph/lib/a.ts:1']) });
 
 /** A scratch repository with a KG project in knowledge-graph/ and one change on a branch. */
 function scratch(): { repo: string; base: string; head: string } {
@@ -62,10 +64,12 @@ function fake(needle: string): { env: NodeJS.ProcessEnv; starts(): number; maxOp
   const log = join(dir, 'fake.log');
   const found = join(dir, 'found.txt');
   const answers = join(dir, 'answers.json');
-  writeExe(join(dir, 'claude'), `#!/bin/sh\nfind . -name case.json >> "${found}"\ngrep -rlF -- "${needle}" . >> "${found}" && { pwd; echo "$@"; git -C . log -1 --oneline; } >> "${found}" 2>&1\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  // writeExe runs the file once with --version in this process's folder: that run searches nothing, or its grep of the whole
+  // package outlives the warm-up's time limit and writes into the emptied file (knowle-nj1tn3i PB-1)
+  writeExe(join(dir, 'claude'), `#!/bin/sh\n[ "$1" = --version ] && exit 0\nfind . -name case.json >> "${found}"\ngrep -rlF -- "${needle}" . >> "${found}"\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_PROMPT_OUT: join(dir, 'prompt.md') };
   delete env.CI;
-  writeFileSync(answers, JSON.stringify([answer()]));
+  writeFileSync(answers, JSON.stringify([placed]));
   writeFileSync(found, '');
   const lines = (): string[] => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : []);
   return {
@@ -182,7 +186,9 @@ function caseProblems(dir: string): string[] {
     }
   };
   walk(dir);
-  if (bytes > 700000) out.push(`the cases hold ${bytes} bytes, above 700000`);
+  // the limit guards the weight of the repository; the eleven cases measured 927,291 bytes. A change that adds a case may
+  // raise it, with the new measured size and the reason written here (output contract, Part E)
+  if (bytes > 1000000) out.push(`the cases hold ${bytes} bytes, above 1000000`);
   return out;
 }
 
@@ -199,7 +205,7 @@ async function savedCases(): Promise<void> {
     writeFileSync(join(d, file), text);
     return caseProblems(d);
   };
-  const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['secret', 'token=Zm9vYmFy'], ['above 700000', 'x'.repeat(700001)]];
+  const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['secret', 'token=Zm9vYmFy'], ['above 1000000', 'x'.repeat(1000001)]];
   for (const [kind, text] of samples) assert(planted('TODO.md', text).some(p => p.includes(kind)), `R-8: a sample with ${kind} is refused`, planted('TODO.md', text.slice(0, 40)).join(';'));
   assert(planted('TODO.md', 'knowle-nj1tn3i, a pre-existing and re-review case, per-project\n').length === 0, 'R-8: an own bead number and hyphenated words pass');
 

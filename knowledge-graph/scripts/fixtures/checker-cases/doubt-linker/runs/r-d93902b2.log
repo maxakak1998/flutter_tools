@@ -1,0 +1,201 @@
+🧪 Sync rules test
+
+📋 Part A: format helpers, SyncConflict, mergeBlockedBy, readConflictIds (B1)
+  ✅ stableStringify: same bytes as before for a flat object
+  ✅ stableStringify: nested keys kept and sorted
+  ✅ extrasOf: only fields this kg does not know
+  ✅ extrasJson: stable JSON of the unknown fields
+  ✅ extrasJson: empty string when there is none
+  ✅ parseExtras: object, or {} for junk/empty
+  ✅ canonicalSyncFile: defaults like storage, hash recomputed, unknown fields kept
+  ✅ sameFileIgnoringUpdatedAt: an old-format file equals its defaulted rewrite
+  ✅ sameFileIgnoringUpdatedAt: a version change is a change
+  ✅ mergeBlockedBy: a removal on one side travels, an addition on the other stays
+  ✅ mergeBlockedBy: additions on both sides kept
+  ✅ mergeBlockedBy: no base -> union (nothing removed)
+  ✅ mergeBlockedBy: each side removed one -> both gone
+  ✅ readConflictIds: no file -> empty
+  ✅ readConflictIds: every sync_id of .conflicts.json
+  ✅ readConflictIds: unparseable -> empty
+  ✅ formatConflictReport: kind, fields, the resolve commands
+[... 3 lines cut from this case ...]
+  ✅ chunkHash: 16 hex
+  ✅ a knowledge_validate-like change (confidence, updated_at) leaves the hash
+  ✅ version and the merge fields are outside the projection (decision 2)
+  ✅ lifecycle is inside the projection (R1)
+  ✅ an unknown field is inside the projection (R9)
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 5 sync chunk files
+[knowledge-graph] importAll: created new chunk rt-bead (sync_id: rt-bead)
+[knowledge-graph] importAll: created new chunk rt-extra (sync_id: rt-extra)
+[knowledge-graph] importAll: created new chunk rt-min (sync_id: rt-min)
+[knowledge-graph] importAll: created new chunk rt-old (sync_id: rt-old)
+[knowledge-graph] importAll: created new chunk rt-step (sync_id: rt-step)
+[knowledge-graph] gcOrphanBytesForRefs: GC'd orphan attachment aaaaaaaaaaaa… (0 refs)
+[knowledge-graph] importAll: deleted local chunk c1 (sync_id: sync-c1) — removed from sync
+[knowledge-graph] importAll: 5 new, 0 updated, 1 deleted, 0 blocked, 0 edges, 4 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ round trip keeps the hash: rt-min
+  ✅ round trip keeps the hash: rt-old
+  ✅ round trip keeps the hash: rt-bead
+  ✅ round trip keeps the hash: rt-step
+  ✅ round trip keeps the hash: rt-extra
+  ✅ chunkFromSyncFile keeps the unknown field in sync_extra
+  ✅ decide: same / local / remote / conflict
+  ✅ diffFields: projected fields only, content_hash left out, sorted
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-b2-CA5FlC/data/knowledge
+  ✅ the map lives beside the database (decision 1)
+  ✅ loadSyncBase seeds and saves when the file is missing
+  ✅ seed: every synced chunk, blocked_by for beads only
+  ✅ seed skips chunks without sync_id and excluded layers
+  ✅ save + load round trip (no reseed when the file exists)
+[knowledge-graph] loadSyncBase: $TMPDIR/kg-rules-b2-CA5FlC/data/knowledge.synced.json does not parse, reseeding from the database
+  ✅ an unparseable map is reseeded
+[knowledge-graph] KuzuStorage closed
+
+📋 Part C: write helper R4/R5/R9, stable edge files R6, exportAll (B3)
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-c-A3v2G6/data/knowledge
+  ✅ first export: written
+  ✅ exportChunk writes the unknown field back, never a sync_extra key (R9)
+  ✅ a write records the base
+  ✅ R5: a confidence-only change writes nothing
+  ✅ R5: file bytes and mtime untouched
+  ✅ R4: a file that does not parse is never written over
+  ✅ R4: the marker file is byte-identical
+  ✅ R9: the guard refuses
+  ✅ R9: nothing written under a refusal
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-c2-L5dsMB/data/knowledge
+[knowledge-graph] exportAll: exported 4 chunks, 2 edges to $TMPDIR/kg-rules-c2-L5dsMB/sync
+  ✅ exportAll: counts
+  ✅ R6: a new edge writes one file
+  ✅ R6: every existing edge file untouched (no created_at churn)
+  ✅ R6: an edge file not in this graph but with both endpoint files is kept
+  ✅ R6: an edge file whose endpoint chunk file is absent is removed
+  ✅ R6: an unparseable wanted edge file is rewritten
+  ✅ syncEdgeFiles reports what it touched
+[knowledge-graph] exportAll: exported 4 chunks, 3 edges to $TMPDIR/kg-rules-c2-L5dsMB/sync
+  ✅ exportAll: R5, an unchanged chunk file is not rewritten
+[knowledge-graph] exportAll: exported 3 chunks, 3 edges to $TMPDIR/kg-rules-c2-L5dsMB/sync
+  ✅ exportAll: R4 refusal reported, marker kept
+  ✅ exportAll records git_conflict in the status file
+  ✅ exportAll: R9 refusal, nothing written
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-c3-sMMb4M/data/knowledge
+[knowledge-graph] exportAll: exported 2 chunks, 0 edges to $TMPDIR/kg-rules-c3-sMMb4M/sync
+[knowledge-graph] persistConflicts: wrote 1 conflict(s) to .conflicts.json
+[knowledge-graph] exportAll: exported 1 chunks, 0 edges to $TMPDIR/kg-rules-c3-sMMb4M/sync
+  ✅ exportAll: a chunk held in .conflicts.json is not overwritten (finding 3)
+[knowledge-graph] KuzuStorage closed
+
+📋 Part D: import R0-R3, merge fields, delete conflicts, R7, resolveConflict (B4)
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-d-Tka9M0/data/knowledge
+[knowledge-graph] exportAll: exported 5 chunks, 0 edges to $TMPDIR/kg-rules-d-Tka9M0/sync
+[knowledge-graph] importAll: found 5 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 5 sync chunk files
+[knowledge-graph] importAll: metadata update for chunk r1 (sync_id: sync-r1)
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ R1: lifecycle imports like any field
+[knowledge-graph] importAll: found 5 sync chunk files
+[knowledge-graph] importAll: metadata update for chunk r3 (sync_id: sync-r3)
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ a file unchanged since the base never reverts a local edit (decision 3)
+[knowledge-graph] importAll: found 5 sync chunk files
+[knowledge-graph] importAll: both sides changed sync-r2 since the last sync — held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 1 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 1 conflict(s) to .conflicts.json
+  ✅ R3: kind edit with the differing fields
+  ✅ R3: neither side overwritten
+[knowledge-graph] importAll: metadata update for chunk r2 (sync_id: sync-r2)
+[knowledge-graph] removeConflict: removed .conflicts.json (last conflict resolved)
+  ✅ accept-remote: the whole file, not just the lifecycle
+  ✅ the entry is removed
+[knowledge-graph] importAll: found 5 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ after resolving, the next import is quiet
+[knowledge-graph] importAll: found 5 sync chunk files
+[knowledge-graph] importAll: both sides changed sync-r4 since the last sync — held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 1 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 1 conflict(s) to .conflicts.json
+[knowledge-graph] removeConflict: removed .conflicts.json (last conflict resolved)
+  ✅ keep-local: the database version, the teammate's attachment kept (R1 merge fields)
+  ✅ an unknown id is refused
+[knowledge-graph] importAll: found 5 sync chunk files
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ merge fields: attachments union, blocked_by three-way (Q removed there, P added here)
+  ✅ the merged value is re-exported (R1)
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-d2-wdg4Yy/data/knowledge
+[knowledge-graph] exportAll: exported 4 chunks, 0 edges to $TMPDIR/kg-rules-d2-wdg4Yy/sync
+[knowledge-graph] importAll: found 4 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: deleted local chunk d1 (sync_id: sync-d1) — removed from sync
+[knowledge-graph] importAll: the file of sync-d2 is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: the file of sync-d3 is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 1 deleted, 2 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 2 conflict(s) to .conflicts.json
+  ✅ an unchanged chunk whose file is gone is deleted
+  ✅ R3/TR-4: a changed chunk whose file is gone is kept, kind delete
+  ✅ decision 4: protection does not hide a teammate's delete of a changed chunk
+  ✅ a new local chunk without a file is shielded
+[knowledge-graph] readJsonFile: failed to parse $TMPDIR/kg-rules-d2-wdg4Yy/sync/chunks/sync-d4.json SyntaxError: Unexpected token '<', "<<<<<<< ours" is not valid JSON
+    at JSON.parse (<anonymous>)
+    at readJsonFile (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/sync/import.ts:52:17)
+    at readJsonDir (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/sync/import.ts:72:18)
+    at importAllRun (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/sync/import.ts:531:28)
+    at async recordingFailure (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/src/sync/import.ts:256:12)
+    at async <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/sync-rules-test.ts:334:5)
+    at async withDb (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/sync-rules-test.ts:41:9)
+    at async partD (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/sync-rules-test.ts:311:3)
+    at async main (<home>/flutter_tools/.claude/worktrees/kg-evidence-doubt/knowledge-graph/scripts/sync-rules-test.ts:394:30)
+[knowledge-graph] importAll: found 0 sync chunk files
+[knowledge-graph] importAll: 1 chunk file(s) failed to parse — skipping the delete pass: sync-d4.json
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 2 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 2 conflict(s) to .conflicts.json
+  ✅ delete entries survive an import that skipped the delete pass (decision 12)
+[knowledge-graph] removeConflict: 1 conflict(s) remaining after resolving sync-d2
+  ✅ keep-local on a delete writes the file back
+[knowledge-graph] removeConflict: removed .conflicts.json (last conflict resolved)
+  ✅ accept-remote on a delete deletes the chunk
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-d4-GMTcrm/data/knowledge
+[knowledge-graph] exportAll: exported 1 chunks, 0 edges to $TMPDIR/kg-rules-d4-GMTcrm/sync
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ a refused re-export leaves the base blocked_by alone (finding 4)
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-d5-AYp29Y/data/knowledge
+[knowledge-graph] exportAll: exported 1 chunks, 0 edges to $TMPDIR/kg-rules-d5-AYp29Y/sync
+[knowledge-graph] importAll: found 1 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] importAll: found 0 sync chunk files
+[knowledge-graph] importAll: the file of sync-verylongone is gone but the chunk changed here — kept, held for a person
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 1 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] persistConflicts: wrote 1 conflict(s) to .conflicts.json
+  ✅ setup: one held delete conflict
+  ✅ resolveConflict refuses the prefix "" (finding 5)
+  ✅ resolveConflict refuses the prefix "s" (finding 5)
+  ✅ resolveConflict refuses the prefix "sync-v" (finding 5)
+[knowledge-graph] removeConflict: removed .conflicts.json (last conflict resolved)
+  ✅ an 8-character prefix still resolves
+[knowledge-graph] KuzuStorage closed
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-d3-Lk11YH/data/knowledge
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-d3-Lk11YH/other/knowledge
+[knowledge-graph] exportAll: exported 2 chunks, 0 edges to $TMPDIR/kg-rules-d3-Lk11YH/sync
+[knowledge-graph] KuzuStorage closed
+  ✅ readManifestOrEmpty: missing -> last_import_at ""
+[knowledge-graph] importAll: no manifest found, treating as initial import
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: created new chunk sync-m1 (sync_id: sync-m1)
+[knowledge-graph] importAll: created new chunk sync-m2 (sync_id: sync-m2)
+[knowledge-graph] importAll: 2 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 2 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ R7: a fresh clone without a manifest imports everything and writes one
+  ✅ importPulled: nothing new -> null, no import
+[knowledge-graph] KuzuStorage closed
+
+📊 Results: 84 passed, 0 failed
+

@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-9"
+  ],
+  "command": "npx tsx scripts/sync-rules-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:07:58.206Z",
+  "duration_ms": 3597,
+  "output_sha256": "4f814ccf3bc82df8f41036760a99992968a2a08149b03339cc8db9edfba163c2",
+  "output_bytes": 14283,
+  "tail": "  ✅ resolveConflict refuses the prefix \"sync-v\" (finding 5)\n[knowledge-graph] removeConflict: removed .conflicts.json (last conflict resolved)\n  ✅ an 8-character prefix still resolves\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-d3-Lk11YH/data/knowledge\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-rules-d3-Lk11YH/other/knowledge\n[knowledge-graph] exportAll: exported 2 chunks, 0 edges to $TMPDIR/kg-rules-d3-Lk11YH/sync\n[knowledge-graph] KuzuStorage closed\n  ✅ readManifestOrEmpty: missing -> last_import_at \"\"\n[knowledge-graph] importAll: no manifest found, treating as initial import\n[knowledge-graph] importAll: found 2 sync chunk files\n[knowledge-graph] importAll: created new chunk sync-m1 (sync_id: sync-m1)\n[knowledge-graph] importAll: created new chunk sync-m2 (sync_id: sync-m2)\n[knowledge-graph] importAll: 2 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 2 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred\n  ✅ R7: a fresh clone without a manifest imports everything and writes one\n  ✅ importPulled: nothing new -> null, no import\n[knowledge-graph] KuzuStorage closed\n\n📊 Results: 84 passed, 0 failed\n",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-d93902b2"
+}

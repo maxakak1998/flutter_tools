@@ -1,0 +1,40 @@
+[knowledge-graph] Daemon spawned on port 64071
+
+[rule BR-1: topics list first (R-1, E-2, E-3)]
+  ok
+
+[rule BR-2: kind and source (R-2)]
+  ok
+
+[rule BR-3: relations (R-3)]
+  ok
+
+[rule BR-4: a new version to insight or question (R-4, E-7)]
+  ok
+
+[rule BR-5: a promotion names four proofs (R-5)]
+  ok
+
+[rule BR-6: a validation has evidence (R-6, E-4)]
+  ok
+
+[helper agent (R-10)]
+  ok
+
+[restart of the session part (R-9)]
+  ok
+
+[a direct RPC without topics_listed (R-11)]
+  ok
+
+[beads, decisions and lessons are not guarded (R-12, E-6)]
+  ok
+
+[web page and sync are not guarded (R-12)]
+[knowledge-graph] Daemon spawned on port 64299
+  ok
+
+[same words as the guard script (R-8, E-4)]
+  ok
+
+150 passed, 0 failed

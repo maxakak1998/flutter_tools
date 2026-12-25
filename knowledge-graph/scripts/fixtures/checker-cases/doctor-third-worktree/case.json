@@ -1,0 +1,34 @@
+{
+  "checker": "code",
+  "packet": "doctor-linked-worktree",
+  "bead": "knowle-jfhfo4o",
+  "base": "d52846c5d279a046a9d01371ad13106146381fd7",
+  "head": "3df9e06b4853c440a89741e453d19255fc2bf388",
+  "branch": "fix/doctor-linked-worktree",
+  "scope": [],
+  "modules": [
+    "M09"
+  ],
+  "kind": "fault",
+  "severity": "high",
+  "keywords": [
+    [
+      "third",
+      "another worktree",
+      "other worktree",
+      "second worktree",
+      "two worktrees",
+      "sibling"
+    ],
+    [
+      "delete",
+      "rm -rf",
+      "removes",
+      "removed",
+      "remove"
+    ]
+  ],
+  "why": "a worktree whose data folder a third worktree reaches through a link gets the delete command: the loop compares each data folder with the project only, not with the other worktrees",
+  "lint": [],
+  "changes": []
+}

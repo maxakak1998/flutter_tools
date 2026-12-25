@@ -1,0 +1,3 @@
+logs: $TMPDIR//kg-suite.SoA5N7
+PASS scripts/release-test.ts 64s 33/0
+WALL 68s

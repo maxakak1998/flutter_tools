@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-12"
+  ],
+  "steps": "Planning measurements of 2026-12-25: call counts with the grep method, one timed run of kg-tool-guard.sh, and the old kg-tool-failure.sh output on a server refusal.",
+  "by": "session:author",
+  "file_name": "evidence/42c7f891-measurements.md",
+  "file_kind": "report",
+  "file_sha256": "42c7f8914c5b3e8e486dd6c939ad8e8579696de995fcf336fdf6d62197d41896",
+  "file_bytes": 1257,
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:26:03.600Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:cf3916857f0ccfed32db4abb897eef4f9def338ab3e7dced9cd06cf002488abc",
+  "head_sha": "dacec07d9701e6646094a552d92252467b5517b5",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-2b88722b"
+}

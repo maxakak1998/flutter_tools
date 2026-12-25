@@ -1,0 +1,201 @@
+team onboarding test (spec 8.3, TR4)
+
+[Part H] kg-run.sh and remove-hooks.sh
+  ok   H: setup-hooks.sh runs
+  ok   H: setup-hooks.sh generates an executable kg-run.sh
+  ok   H: no kg on the test PATH
+  ok   H: no kg -> prime exits 0 with the install line
+  ok   H: no kg -> any other command exits 0, silent
+  ok   H: kg-run.sh passes args, stdin and exit code through
+  ok   H: KG registrations in the local file -> prime adds the one fix line inside the JSON
+  ok   H: no KG registration in the local file -> prime output untouched
+  ok   H: remove-hooks.sh succeeds
+  ok   H: remove-hooks.sh removed the KG registrations from settings.json
+  ok   H: remove-hooks.sh kept the non-KG hook in settings.json
+  ok   H: remove-hooks.sh removed the KG registrations from settings.local.json
+  ok   H: remove-hooks.sh kept the non-KG hook in settings.local.json
+  ok   H: other keys of settings.json survive
+  ok   H: remove-hooks.sh deletes kg-run.sh
+
+[Part H2] remove-hooks then kg init heals
+[... 1 lines cut from this case ...]
+  ok   H2: remove-hooks.sh succeeds
+  ok   H2: remove-hooks.sh leaves no KG registration in the shared file
+  ok   H2: remove-hooks.sh drops the hook and registration keys from installed.json
+  ok   H2: kg init after remove-hooks keeps nothing as modified
+  ok   H2: after the heal every hook target is ok
+  ok   H2: the shared file holds exactly the shipped KG registrations
+
+[Part A] kg setup-hooks: KG registrations to .claude/settings.json, the rest stays local
+  ok   A: kg setup-hooks succeeds and moves the local KG registration
+  ok   A: .claude/settings.json holds every KG registration
+  ok   A: shared registrations run kg through kg-run.sh
+  ok   A: the local file holds only the non-KG hook and its other keys
+  ok   A: kg setup-hooks installs hooks only
+  ok   A: kg setup-hooks --local keeps today's behaviour (local file, bare kg)
+
+[Part F] kg init: install, catch-up, states, --overwrite, legacy copies, refusals
+  ok   F: kg init installs the rule and both skills
+  ok   F: installed content equals the source
+  ok   F: installed.json records the three versions
+  ok   F: kg init says what to commit
+  ok   F: a second kg init prints unchanged three times
+  ok   F: a second kg init changes no byte
+  ok   F: the catch-up adds missing ignore lines
+  ok   F: .knowledge-graph/activity.log is ignored
+  ok   F: .knowledge-graph/activity.log.1 is ignored
+  ok   F: .knowledge-graph/audit.log is ignored
+  ok   F: a changed source -> doctor says stale
+  ok   F: kg init updates the stale skill
+  ok   F: a hand edit -> doctor says modified
+  ok   F: kg init keeps the edit
+  ok   F: kg init --overwrite replaces it
+  ok   F: a deleted skill -> doctor says missing
+  ok   F: kg init adds it back
+  ok   F: the 6 shipped legacy copies are removed, the 2 edited ones kept and reported
+  ok   F: the hand-written hub is reported not managed
+  ok   F: only the hub and the 2 edited copies remain
+  ok   F: a nested skill target is refused
+  ok   F: kg init refuses to create a project in $HOME
+  ok   F: kg init --force creates it anyway
+  ok   F: kg setup-hooks with no project is refused and writes nothing
+  ok   F: kg setup-skills with no project is refused and writes nothing
+  ok   F: kg init in $HOME is refused and writes nothing
+  ok   F: kg setup-hooks in $HOME is refused and writes nothing
+  ok   F: kg setup-skills in $HOME is refused and writes nothing
+  ok   F: --force still installs in $HOME
+  ok   F: kg setup-skills refuses a newer project
+
+[Part C] kg doctor in a clone; KG hooks also in the local file
+  ok   C: doctor in the clone: every hook script ok
+  ok   C: doctor in the clone: skills and rule ok
+  ok   C: doctor in the clone: registrations ok and shared
+  ok   C: doctor reports KG registrations in both files
+  ok   C: kg-run.sh prime prints the one fix line
+
+[Part E1] doctor expects exactly the hooks setup-hooks.sh generates
+  ok   E1: doctor counts 23 generated scripts
+  ok   E1: the two hooks the old doctor list missed are checked
+
+[Part B] a teammate's clone with no kg on PATH: every registered command exits as expected
+  ok   B: the clone's PATH has no kg
+  ok   B: every shared registration was run
+  ok   B: exit 0: PostToolUse||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-activity-tracker.sh
+  ok   B: no "command not found": PostToolUse||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-activity-tracker.sh
+  ok   B: exit 0: PostToolUse|Agent|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-nudge-subagent-learning.sh
+  ok   B: no "command not found": PostToolUse|Agent|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-nudge-subagent-learning.sh
+  ok   B: exit 0: PostToolUse|Bash|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal post-shell
+  ok   B: no "command not found": PostToolUse|Bash|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal post-shell
+  ok   B: exit 0: PostToolUse|Edit|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-track-code-edits.sh
+  ok   B: no "command not found": PostToolUse|Edit|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-track-code-edits.sh
+  ok   B: exit 0: PostToolUse|ExitPlanMode|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-clear-plan-reviewed-after-exit.sh
+  ok   B: no "command not found": PostToolUse|ExitPlanMode|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-clear-plan-reviewed-after-exit.sh
+  ok   B: exit 0: PostToolUse|ExitPlanMode|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-nudge-plan-capture.sh
+  ok   B: no "command not found": PostToolUse|ExitPlanMode|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-nudge-plan-capture.sh
+  ok   B: exit 0: PostToolUse|Task|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-nudge-subagent-learning.sh
+  ok   B: no "command not found": PostToolUse|Task|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-nudge-subagent-learning.sh
+  ok   B: exit 0: PostToolUse|Write|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-track-code-edits.sh
+  ok   B: no "command not found": PostToolUse|Write|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-track-code-edits.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__.*|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh session audit
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__.*|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh session audit
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__decision_record|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__decision_record|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__goal_clear|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal bind
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__goal_clear|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal bind
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__goal_set|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal bind
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__goal_set|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal bind
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__issue_close|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal on-close
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__issue_close|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal on-close
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_delete|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_delete|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_evolve|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_evolve|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_link|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_link|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_list|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-domains-checked.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_list|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-domains-checked.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_list|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_list|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_promote|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_promote|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_query|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_query|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__knowledge_validate|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__knowledge_validate|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__life_draft_skill|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__life_draft_skill|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__life_feedback|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__life_feedback|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__life_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__life_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-tool-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__state_checkpoint|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__state_checkpoint|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__state_save_plan|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__state_save_plan|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__state_set_context|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__state_set_context|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__state_set_context|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal on-anchor
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__state_set_context|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal on-anchor
+  ok   B: exit 0: PostToolUse|mcp__knowledge-graph__state_task_upsert|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: no "command not found": PostToolUse|mcp__knowledge-graph__state_task_upsert|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-mark-state-used.sh
+  ok   B: exit 0: PostToolUseFailure||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-activity-tracker.sh
+  ok   B: no "command not found": PostToolUseFailure||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-activity-tracker.sh
+  ok   B: exit 0: PostToolUseFailure|mcp__knowledge-graph__.*|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-tool-failure.sh
+  ok   B: no "command not found": PostToolUseFailure|mcp__knowledge-graph__.*|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-tool-failure.sh
+  ok   B: exit 0: PreToolUse|Bash|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-pr-gate.sh
+  ok   B: no "command not found": PreToolUse|Bash|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-pr-gate.sh
+  ok   B: exit 0: PreToolUse|Bash|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-shell-start.sh
+  ok   B: no "command not found": PreToolUse|Bash|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-shell-start.sh
+  ok   B: exit 0: PreToolUse|Edit|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal pre-edit
+  ok   B: no "command not found": PreToolUse|Edit|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal pre-edit
+  ok   B: exit 0: PreToolUse|ExitPlanMode|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-collect-plan-findings.sh
+  ok   B: no "command not found": PreToolUse|ExitPlanMode|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-collect-plan-findings.sh
+  ok   B: exit 0: PreToolUse|Write|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal pre-edit
+  ok   B: no "command not found": PreToolUse|Write|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal pre-edit
+  ok   B: exit 0: PreToolUse|mcp__knowledge-graph__(state_set_context|state_get_context|state_checkpoint|knowledge_store|life_store|decision_record|issue_close|issue_related|state_projection)|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-tag-actor.sh
+  ok   B: no "command not found": PreToolUse|mcp__knowledge-graph__(state_set_context|state_get_context|state_checkpoint|knowledge_store|life_store|decision_record|issue_close|issue_related|state_projection)|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-tag-actor.sh
+  ok   B: exit 0: PreToolUse|mcp__knowledge-graph__knowledge_evolve|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-source-category-check.sh
+  ok   B: no "command not found": PreToolUse|mcp__knowledge-graph__knowledge_evolve|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-source-category-check.sh
+  ok   B: exit 2: PreToolUse|mcp__knowledge-graph__knowledge_promote|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-require-golden-evidence.sh
+  ok   B: no "command not found": PreToolUse|mcp__knowledge-graph__knowledge_promote|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-require-golden-evidence.sh
+  ok   B: exit 0: PreToolUse|mcp__knowledge-graph__knowledge_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-entity-decomposition-check.sh
+  ok   B: no "command not found": PreToolUse|mcp__knowledge-graph__knowledge_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-entity-decomposition-check.sh
+  ok   B: exit 2: PreToolUse|mcp__knowledge-graph__knowledge_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-require-domain-check.sh
+  ok   B: no "command not found": PreToolUse|mcp__knowledge-graph__knowledge_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-require-domain-check.sh
+  ok   B: exit 0: PreToolUse|mcp__knowledge-graph__knowledge_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-source-category-check.sh
+  ok   B: no "command not found": PreToolUse|mcp__knowledge-graph__knowledge_store|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-source-category-check.sh
+  ok   B: exit 2: PreToolUse|mcp__knowledge-graph__knowledge_validate|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-require-validate-evidence.sh
+  ok   B: no "command not found": PreToolUse|mcp__knowledge-graph__knowledge_validate|"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-require-validate-evidence.sh
+  ok   B: exit 0: SessionEnd||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-session-end-cleanup.sh
+  ok   B: no "command not found": SessionEnd||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-session-end-cleanup.sh
+  ok   B: exit 0: SessionStart||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-session-end-cleanup.sh
+  ok   B: no "command not found": SessionStart||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-session-end-cleanup.sh
+  ok   B: exit 0: SessionStart||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh prime
+  ok   B: no "command not found": SessionStart||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh prime
+  ok   B: exit 0: Stop||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-learning-capture-check.sh
+  ok   B: no "command not found": Stop||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-learning-capture-check.sh
+  ok   B: exit 0: Stop||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal stop
+  ok   B: no "command not found": Stop||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh goal stop
+  ok   B: exit 0: SubagentStop||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-nudge-subagent-learning.sh
+  ok   B: no "command not found": SubagentStop||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-nudge-subagent-learning.sh
+  ok   B: exit 0: SubagentStop||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-session-end-cleanup.sh
+  ok   B: no "command not found": SubagentStop||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-session-end-cleanup.sh
+  ok   B: exit 0: UserPromptSubmit||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-sync-conflict-check.sh
+  ok   B: no "command not found": UserPromptSubmit||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-sync-conflict-check.sh
+  ok   B: exit 0: UserPromptSubmit||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh context
+  ok   B: no "command not found": UserPromptSubmit||"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh context
+  ok   B: kg-collect-plan-findings.sh without kg exits 0 and says so
+  ok   B: kg-collect-plan-findings.sh with kg on PATH still blocks (exit 2)
+  ok   B: kg-run.sh prime prints the install line
+
+[Part E2] ARTIFACTS_HASH (R9: one format, one artifact set)
+  ok   E2: the shipped artifacts hash equals ARTIFACTS_HASH (after changing an artifact: raise KG_FORMAT, set ARTIFACTS_HASH)
+  ok   E2: ARTIFACTS_HASH changed since the branch point, so KG_FORMAT must be raised
+  ok   E2: a repo with one commit and no origin/main is skipped with a note
+  ok   E2: a committed hash change without a KG_FORMAT raise fails
+  ok   E2: a hash change with a KG_FORMAT raise passes
+
+Results: 181 passed, 0 failed
+

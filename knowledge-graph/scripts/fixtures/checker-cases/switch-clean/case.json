@@ -1,0 +1,18 @@
+{
+  "checker": "code",
+  "packet": "approvals-one-switch",
+  "bead": "knowle-9xbm4fb",
+  "base": "fada5715c4fb0de8310e332d99b12f00ef22dddc",
+  "head": "a6b469fcfe2688bf171f9df6b10b9c4a806cac0c",
+  "branch": "fix/approvals-one-switch",
+  "scope": [],
+  "modules": [
+    "M02",
+    "M09",
+    "M10"
+  ],
+  "kind": "clean",
+  "why": "merged as it is; each requirement has a test row and no fault of this change is known",
+  "lint": [],
+  "changes": []
+}

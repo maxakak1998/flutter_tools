@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-11"
+  ],
+  "command": "npx tsx scripts/surreal-storage-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:10:04.661Z",
+  "duration_ms": 2050,
+  "output_sha256": "f642273a6b099c224ab8900cb0a318b2c553e940eed0624e82ac7f96b295b9f4",
+  "output_bytes": 1779,
+  "tail": "  ✅ createRelation writes edges, with and without properties\n  ✅ getAllEdges lists the four edges\n  ✅ getRelatedChunks: depth 1 is the direct links, depth 2 adds the two-hop chunk (E-6)\n  ✅ getGoverningNeighbors returns the CONSTRAINS neighbour\n  ✅ getSupersessionEdges returns newer, older and older tags\n  ✅ deleteAutoRelations removes only the auto edge\nStats and delete\n  ✅ getStats counts chunks, edges and groups\n  ✅ deleteChunk removes the chunk and its links from every table (E-7)\nSessionState\n  ✅ session state create, get, update, list, delete\nAttachment\n  ✅ attachment create, get, list, count refs, delete\nReopen\n[knowledge-graph] SurrealStorage closed\n[knowledge-graph] SurrealStorage initialized at $TMPDIR/kg-surreal-storage-0Cf52Y/db\n  ✅ close and open again: the open returns within 30 s and the chunk reads back (R-18)\n[knowledge-graph] SurrealStorage closed\n\n25 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-fcfb1f10"
+}

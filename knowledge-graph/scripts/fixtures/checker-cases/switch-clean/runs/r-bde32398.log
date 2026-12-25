@@ -1,0 +1,8 @@
+logs: $TMPDIR//kg-suite.EPjcQk
+PASS scripts/approvals-settings-test.ts 12s -
+PASS scripts/approval-words-test.ts 16s -
+PASS scripts/approvals-chat-test.ts 35s -
+PASS scripts/approvals-store-test.ts 50s -
+PASS scripts/approvals-hooks-test.ts 25s -
+PASS scripts/approvals-gate-test.ts 67s -
+WALL 71s

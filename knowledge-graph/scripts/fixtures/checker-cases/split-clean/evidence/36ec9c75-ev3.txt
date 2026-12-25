@@ -1,0 +1,136 @@
+Line comparison of src/pr/cli.ts at the merge base cbc7be7 with src/pr/cli.ts + src/pr/commands/*.ts of 13a9c91: moved-lines.sh (counted lines; imports, blank lines, leading spaces and a leading 'export ' left out)
+Kinds of the lines left over ("<" only old, ">" only new), all allowed by R-3:
+ - comments about the old place: the header comment of the old file and of the new cli.ts and shared.ts; the one comment line of each command file; the <pr-commands>/<bead-commands>/<settings-commands> markers and the "Each task of sub-project 2" comment (removed); the CHANGE_GROUPS comment
+ - lines that wrap a group: "const commands: ... = {", "const usage: ... = {" and their "};" per file
+ - lines that join the tables: CHANGE_GROUPS, Object.assign, "change:"/"settings:" entries, the approvalHandlers line (now an argument of Object.assign, so without "..."), the two re-export lines of cli.ts
+No "<" line is code of a handler or helper, and no handler or helper line appears as ">" (nothing is there twice).
+--- output of moved-lines.sh ---
+4a5,6
+> );
+> * 1 negative result, 2 usage / config / not adopted, 3 needs-review, 4 a template or a tool failed.
+8d9
+< * The ONLY file under src/pr that writes to stdout / stderr. Every other module
+9a11
+> * The helpers two or more command files of `kg change` / `kg settings` use (spec 4.1). With src/pr/cli.ts and the files of this
+11c13
+< * `kg pr ...` and `kg settings ...`: argument parsing and dispatch (spec 4.1).
+---
+> * `kg pr ...` and `kg settings ...`: the routing table (spec 4.1). Each command, with its help line, lives in a file of commands/;
+14c16
+< * not adopted, 3 needs-review, 4 a template or a tool failed.
+---
+> * folder, the only code under src/pr that writes to stdout / stderr; every other module returns data. Exit codes (spec 4.1): 0 ok,
+16d17
+< * returns data. Exit codes (spec 4.1): 0 ok, 1 negative result, 2 usage / config /
+17a19
+> * the helpers they share are in commands/shared.ts, which also names the exit codes.
+24c26,27
+< ...approvalHandlers({ out, err, UsageError, parseFlags, requireAdopted, open, cliSessionId, rootSessionOf }),
+---
+> */
+> ...CHANGE_GROUPS.map(g => g.commands),
+29a33
+> /**
+31a36
+> /** Ask for a review of a planning text: `kg change epic` and `output`. */
+33a39,40
+> /** Hand the work over and take the answer in: `kg change export`, `review`, `stamp`, `feedback`. */
+> /** Judge a packet: `kg change lint`, `gate`, `validate`. */
+34a42,43
+> /** One entry per command file. A new command of a group needs no edit here; the approval commands have their own file. */
+> /** Open, move or drop a packet: `kg change new`, `rebind`, `abandon`. */
+35a45,46
+> /** Prepare a project: `kg change setup` and `templates`. */
+> /** Record proof: `kg change evidence`. */
+36a48
+> /** The bead a packet follows: `kg change bead`. */
+43a56,59
+> /** The table that closes a large bead: `kg change coverage`. */
+> /** The task list: `kg change todo` and `tick`. */
+> /** Where packets stand: `kg change status` and `list`. */
+> /** Which module owns a file, and the fingerprint of a change: `kg change modules` and `diff-hash`. */
+48a65
+> /** `kg settings show`, `set` and `unset`. */
+53,58d69
+< // </bead-commands>
+< // </pr-commands>
+< // </settings-commands>
+< // <bead-commands>
+< // <pr-commands>
+< // <settings-commands>
+63d73
+< // Each task of sub-project 2 adds its handlers inside these blocks (take /tmp/kg-prcli.lock).
+85a96
+> approvalHandlers({ out, err, UsageError, parseFlags, requireAdopted, open, cliSessionId, rootSessionOf }),
+110c121
+< change: {
+---
+> change: Object.assign({}, ...CHANGE_GROUPS.map(g => g.usage)),
+111a123
+> const CHANGE_GROUPS = [setup, packet, status, bead, tasks, evidence, modules, checks, reviews, coverage, handover];
+114,115c126,127
+< const PR_COMMANDS: Record<string, Handler> = {
+< const SETTINGS_COMMANDS: Record<string, Handler> = {
+---
+> const PR_COMMANDS: Record<string, Handler> = Object.assign({},
+> const SETTINGS_COMMANDS: Record<string, Handler> = settings.commands;
+148a161,172
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+> const commands: Record<string, Handler> = {
+308a333,344
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+> const usage: Record<string, string> = {
+844c880
+< settings: {
+---
+> settings: settings.usage,
+901a938
+> type { FlagKind, ParsedFlags, ProjectContext } from './commands/shared.js';
+913a951
+> { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted } from './commands/shared.js';
+1051,1052c1089,1110
+< },
+< },
+---
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };
+> };

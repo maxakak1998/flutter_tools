@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-6"
+  ],
+  "command": "npx tsx scripts/workflow-hooks-test.ts",
+  "exit_code": 1,
+  "started_at": "2026-12-24T19:10:21.222Z",
+  "duration_ms": 234594,
+  "output_sha256": "cbdb3c854b233e83ab5a341104237769ce4726d067678a132c2cffcf6efb9e1b",
+  "output_bytes": 6541,
+  "tail": "  ok   setup: the set of 3865837 is installed\n  ok   --local then kg init: each merged pair is registered once, no start-mark registration\n  ok   --local then kg init: the unedited kg-shell-start.sh is deleted\n  ok   shared: each merged pair is registered once, no start-mark registration\n  ok   shared: the unedited kg-shell-start.sh is deleted\n\n[init] kg init on a kg_format 29 project installs and registers kg-pr-gate.sh\n  ok   kg init succeeds\n  ok   the change check is installed, the old start-mark script is not\n  ok   and registered once under PreToolUse Bash\n\n[doctor] lists the W1 registrations, flags an invisible nudge\n  ok   doctor: every gate hook registered, W1 ones included\n  ok   doctor: installed nudges reach the model\n  ok   doctor flags a nudge without additionalContext\n  ok   doctor names the missing Edit|Write registration\n==================================================\n\nResults: 81 passed, 1 failed\n",
+  "diff_hash": "sha256:6715e919e1600282fc040954068969ebe988c3900b46159f444e7df51c90bbfe",
+  "head_sha": "6064016a6fbe39405e0ae42165c0bb22f37659f8",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-31edf6ed"
+}

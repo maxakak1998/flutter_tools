@@ -1,0 +1,35 @@
+{
+  "checker": "code",
+  "packet": "doctor-linked-worktree",
+  "bead": "knowle-jfhfo4o",
+  "base": "d52846c5d279a046a9d01371ad13106146381fd7",
+  "head": "bcdcfef0689d734698b942154e09a06fae4d74d2",
+  "branch": "fix/doctor-linked-worktree",
+  "scope": [],
+  "modules": [
+    "M09"
+  ],
+  "kind": "fault",
+  "severity": "high",
+  "requirements": [
+    "R-2"
+  ],
+  "keywords": [
+    [
+      "main checkout",
+      "main working",
+      "main copy",
+      "main worktree"
+    ],
+    [
+      "delete",
+      "rm -rf",
+      "removes",
+      "removed",
+      "remove"
+    ]
+  ],
+  "why": "commit 3df9e06 repaired it: with the checked project in a worktree, the main checkout was not skipped and its own data folder got the delete command",
+  "lint": [],
+  "changes": []
+}

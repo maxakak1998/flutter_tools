@@ -1,0 +1,178 @@
+  ✅ R-5: a failing EV-4 check prints the hook clock and the timeline (a recorded run with a 9,999 ms clock)
+
+📋 Part A/B: block, silences, dedupe, cleanup (temp daemon + fake Ollama)
+[knowledge-graph] Daemon spawned on port 49205
+  ✅ T-2.1: knowledge_query returns the cosine similarity of a vector hit
+  ✅ T-2.1: a graph-expansion hit has no similarity field
+  ✅ EV-2: no bead, hits only
+  ✅ EV-2: the 0.80 hit shows with 2 decimals
+  ✅ EV-2: similarity 0.5501 (just above the floor) shows
+  ✅ EV-2: similarity 0.549 (just below the floor) does not show
+  ✅ EV-2: a graph-expansion hit (no similarity) is never shown
+  ✅ EV-2: hits best first
+  ✅ the beads reach the sync folder
+  ✅ EV-2: the block heading and the beads section
+  ✅ EV-2: beads A, B, C in ranking order
+  ✅ EV-2: the 4th bead is cut (3 beads at most)
+  ✅ EV-2: bead titles from the daemon
+  ✅ EV-2: 3 decisions or rules of the top bead, the oldest cut
+  ✅ EV-2: linked chunks newest first
+  ✅ EV-2: the second bead shows its own decision under it
+  ✅ EV-2: only decisions and rules under a bead (a fact is left out)
+  ✅ EV-2: no chunk twice (D4 has similarity 0.9 and is already under its bead)
+  ✅ EV-2: 3 search hits at most
+  ✅ EV-2: the best 3 by similarity (0.5501 is cut by the limit)
+  ✅ EV-2: still no graph-expansion hit
+  ✅ EV-2: issue_show linked carries lifecycle and tags
+  ✅ EV-2: a refuted and an archived chunk of the top bead are not shown
+  ✅ EV-2: the 3 newest valid ones show (newer valid, D4, D3)
+  ✅ EV-10: issue_show marks the superseded decision, not its successor
+  ✅ EV-10: the pre-edit block leaves out the superseded decision and shows its successor
+
+📋 Part B: silences, dedupe, a changed block, another agent, the cleanup script
+  ✅ EV-3: the identical block for the same agent and file is not shown twice
+  ✅ EV-3: the same file from another agent_id is shown
+  ✅ EV-3: and not again to that agent
+  ✅ EV-3: a changed block is shown again
+  ✅ EV-3: a file with nothing relevant adds no text
+  ✅ EV-3: an exempt path adds no text
+  ✅ EV-3: a file outside the project adds no text
+  ✅ R-3: the record is one file per agent in the hook marks folder
+  ✅ R-3: it holds a hash of the block per file
+  ✅ setup-hooks.sh installs the hooks into a temp project
+  ✅ EV-3: SubagentStop removes that agent's record only
+  ✅ EV-3: a compact start removes the session's records (lead and agents)
+  ✅ EV-3: and keeps every other mark, and other sessions' records
+  ✅ EV-3: SessionEnd removes the record with the other marks
+  ✅ EV-3: a startup start removes the record with the other marks
+  ✅ EV-3: a clear start leaves it (a new session id starts with an empty record anyway)
+  ✅ E-8: SubagentStop of ag1 removes kg-shell-pushed-X-ag1 only
+  ✅ R-9: a compact start removes the session's shell records (lead and agents) and keeps the other marks
+  ✅ E-8: SessionEnd of X removes its shell records and a leftover start mark
+  ✅ E-8: and keeps the start mark and the record of another session
+  ✅ R-9: a startup start removes the session's shell record and leftover marks
+
+📋 Part C (real daemon): keyword-only fallback and a daemon slower than 2000 ms
+  ✅ EV-4: a keyword-only fallback gives one reason line
+  ✅ EV-4: the beads found before the failure are still shown
+  ✅ EV-4: a lookup that succeeds again shows its block and no reason
+  ✅ EV-4: the timed call made no git call but the two of a cached ranking
+  ✅ EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of the hook start
+
+📋 Part C: failures with no goal and no packet (no daemon, a stub daemon, a fake git)
+  ✅ EV-2: with no daemon the bead titles come from the sync folder
+  ✅ EV-4: no daemon gives exactly one reason line
+  ✅ EV-4: the same reason (and the same block) is not repeated to the same agent
+  ✅ R-5: the edit hook sends ONE issue_briefs request for its beads and no issue_show
+  ✅ EV-2: a stub daemon: the daemon title and a hit, no reason line
+  ✅ EV-2/EV-4: a reply without the similarity field is a failed search and shows no hit
+  ✅ EV-4: a failing search gives one line and keeps the beads
+  ✅ EV-4: the timed call made no git call but the two of a cached ranking
+  ✅ EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of the hook start
+  ✅ L5: the push search sets no limit (the default 25 cuts after the similarity filter, not by combined score first)
+  ✅ L5: the hook marks folder is created with mode 0700
+  ✅ M4: one bead the daemon does not know adds no reason line
+  ✅ M4: the unknown bead keeps its sync title
+  ✅ M4: the other bead still gets its daemon title and its decision
+  ✅ R-7 E-6: a server without issue_briefs (Unknown method) gives the sync titles, no decision line and `KG daemon failed`
+  ✅ E-5: a ranking with no beads sends no bead request
+  ✅ M3: a daemon of another project (project_id differs) is 'no KG daemon running' and its hits never show
+  ✅ M3: a stale port file is 'no KG daemon running'
+  ✅ M6: a cold lookup walks the file history once
+  ✅ M6: a second lookup (another session) reads the cached ranking, no history walk
+  ✅ M6: a new commit moves the ref tips and the ranking is computed again
+  ✅ L2: the rank cache is replaced by a rename (new inode, no temp file left), never rewritten in place
+  ✅ L1: on a shallow clone the second lookup walks the history again (nothing cached)
+[knowledge-graph] Discovered project "cp-f" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-f-VBfiJO/work
+  ✅ L3: the budget gone before /health reports `lookup timed out`, not `no KG daemon running`
+  ✅ AC-2: a budget gone before the push says `lookup timed out`
+  ✅ AC-2: the no-packet note still appears (it read files)
+  ✅ AC-2: no git call and no daemon request were made
+[knowledge-graph] Discovered project "cp-f" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-f-VBfiJO/work
+  ✅ E-5: spentMs equal to the budget gives `lookup timed out` and no git call
+  ✅ E-23: no time left after the combined `rev-parse`: `git timed out`, no `for-each-ref`, no daemon request
+  ✅ E-23: no time left after `for-each-ref`: `lookup timed out`, no /health request
+  ✅ EV-4: a git that sleeps 5 s gives one line within 2500 ms of the hook start
+  ✅ EV-4: a second call with the same reason adds no line
+  ✅ EV-4: a failing git gives one line
+  ✅ EV-4: and is not repeated
+
+📋 Part F: a linked worktree: the push uses the worktree branch's commits and the main checkout's beads (R-3, E-4)
+  ✅ F: the push ranks a file by the worktree branch commit and shows the main checkout bead
+  ✅ F: a file in the main checkout is outside the work folder and gets no block (E-4)
+
+📋 Part G: a cut ranking and a cut daemon part (hook-noise R-2, R-3)
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-2: a cut ranking prints the path and `git timed out`, no bead, no hit
+  ✅ R-2: edits 2 to 4 under the same cut print nothing
+  ✅ R-2: a cut ranking makes no daemon request
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-2: when git answers again the next edit prints the full block
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-2: and the block is printed once
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-7: a cut issue_briefs drops every decision line and daemon title (sync titles), and the search is skipped
+  ✅ R-3: the reason ends the item
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-3: a second edit under the same cut prints nothing
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-3: a cut search leaves the bead and decision lines and no hit line
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-3: a second edit under the same cut prints nothing
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-1: a cold note starts 6 git programs (rev-parse, for-each-ref, history, messages, commit search, file list)
+  ✅ R-1: one rev-parse and one for-each-ref
+  ✅ R-5: one issue_briefs request and no issue_show
+  ✅ R-5: the note holds each bead, its decision and the hit, as before
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ R-7: an Unknown method answer gives the sync titles, no decision line and `KG daemon failed`
+[knowledge-graph] Discovered project "cp-hn" at $TMPDIR/kg-consult-push-iWi7mD/inproc-tmp/kg-cp-hn-jYrHgC/work
+  ✅ E-4: a cut combined rev-parse shows `git timed out` once and no bead
+
+📋 Part D: kg init retires the consult gate on a project that had it (EV-5)
+  ✅ kg init runs on the old-gate project
+  ✅ EV-5: the unedited kg-require-consult-before-edit.sh is deleted
+  ✅ EV-5: the unedited kg-mark-consulted.sh is deleted
+  ✅ EV-5: the unedited kg-clear-consulted-after-edit.sh is deleted
+  ✅ EV-5: an edited script is kept with its line
+  ✅ EV-5: their installed.json entries are gone
+  ✅ EV-5: .claude/settings.json holds no registration of the four scripts (none was moved there)
+  ✅ EV-5: .claude/settings.local.json holds none either
+  ✅ EV-5: the Bash failure registration of kg-tool-failure.sh is gone
+  ✅ EV-5: the MCP registration of kg-tool-failure.sh is still there
+  ✅ EV-5: a person's own hook stays
+  ✅ EV-5: the Edit and Write hooks left in the shared settings
+  ✅ EV-5: an Edit and a Write input exit 0 through every PreToolUse Edit/Write hook
+  ✅ EV-5: a failed Bash input to kg-tool-failure.sh prints nothing
+  ✅ EV-5: kg doctor reports every hook installed
+  ✅ EV-5: and none missing
+  ✅ EV-5: config.json says the current kg_format
+  ✅ EV-5: an older kg is refused by the format guard
+  ✅ EV-5: the ARTIFACTS_HASH check passes
+
+📋 Part E: the gate goes under any matcher and command form, also by --local and a hand-run setup-hooks.sh (H1, L3, L1)
+  ✅ kg init runs on the project with every form
+  ✅ L3: no registration of the four scripts is left, under any matcher or command form (none moved to the shared file)
+  ✅ L3: only the Bash failure registration of kg-tool-failure.sh goes, the MCP one stays
+  ✅ L1: the kept line says --overwrite deletes an edited gate script
+  ✅ L1: kg init --overwrite deletes it
+  ✅ kg setup-hooks --local runs
+  ✅ H1: --local leaves no gate registration and keeps the MCP failure one
+  ✅ H1: --local deletes the unedited gate scripts
+  ✅ L6: --local raises kg_format like kg init
+  ✅ H1: and drops their installed.json entries
+  ✅ H1: a person's own hook stays
+  ✅ a hand-run setup-hooks.sh runs
+  ✅ H1: the generator removes the gate registrations itself (any matcher, any form), keeps the MCP failure one
+  ✅ L7: an event whose only entries were gate ones is deleted, not left as an empty array
+  ✅ L7: kg-tool-failure.sh is matched on a word boundary (a person's my-kg-tool-failure.sh stays)
+  ✅ kg setup-hooks --local runs on a project with no installed.json
+  ✅ MED-1: unedited gate scripts are deleted by their shipped content version, with no installed.json
+  ✅ MED-1: an edited gate script is kept, with the kept line
+  ✅ MED-1: --local does not create installed.json
+  ✅ L6: --local on a newer kg_format exits 1 and writes nothing (no hook scripts, settings untouched)
+
+📊 Results: 144 passed, 0 failed

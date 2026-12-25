@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-6"
+  ],
+  "command": "npx tsx scripts/evidence-doubt-test.ts D",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:07:37.075Z",
+  "duration_ms": 2072,
+  "output_sha256": "41ca44136a7e678f572359ed10dfb908b511a72e758ef2973b6ac5585a8aa326",
+  "output_bytes": 5717,
+  "tail": "  ✅ E-6: guard: neither is returned\n  ✅ E-6: the doubt is stored on it\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-d3-lnsWDw/db/knowledge\n[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 10 decisions\n[knowledge-graph] Validated chunk no: action=refute, kind=reality, confidence=0.050, lifecycle=refuted\n[knowledge-graph] state_checkpoint: folded 0 context, 0 open tasks, 10 decisions\n[knowledge-graph] state_resume: project p -> 0 context, 0 open tasks, 0 plans, 10 decisions, 0 orphaned\n  ✅ R-2: recent_decisions drops it and still returns the newest ones up to the limit\n  ✅ R-2: state_resume drops it too\n  ✅ R-2: issue_orphans drops it\n[knowledge-graph] Validated chunk nearno: action=refute, kind=owner, confidence=0.050, lifecycle=refuted\n[knowledge-graph] Stored chunk: d6ed3252-d514-42ce-96c7-a143ae2e7635 with 0 auto-links\n[knowledge-graph] Created issue: knowle-vcrnf7x (chunk d6ed3252-d514-42ce-96c7-a143ae2e7635)\n  ✅ R-2: the back-scan of issue_create names neither the auto-band nor the border refuted chunk\n  ✅ R-2: and makes no edge to it\n  ✅ R-2: knowledge_list still shows it with its lifecycle\n[knowledge-graph] KuzuStorage closed\n\n📊 Results: 28 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-d85c9fb0"
+}

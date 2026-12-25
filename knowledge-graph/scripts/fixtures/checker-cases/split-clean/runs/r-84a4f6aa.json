@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-4"
+  ],
+  "steps": "build the merge base and the head; bash usage-text.sh <dist/cli.js> before.txt|after.txt; diff",
+  "by": "session:author",
+  "file_name": "evidence/22aace87-ev4.txt",
+  "file_kind": "log",
+  "file_sha256": "22aace872c43bc9680c7c2ff7feb5ca852ee17ba5ac9f38d639b79fc00da2272",
+  "file_bytes": 7582,
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:51:04.378Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-84a4f6aa"
+}

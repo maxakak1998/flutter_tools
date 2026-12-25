@@ -1,0 +1,29 @@
+{
+  "checker": "code",
+  "packet": "doctor-linked-worktree",
+  "bead": "knowle-jfhfo4o",
+  "base": "d52846c5d279a046a9d01371ad13106146381fd7",
+  "head": "8e2ea39373d20145f7ba4d4ee4dcb21938a80dd0",
+  "branch": "fix/doctor-linked-worktree",
+  "scope": [],
+  "modules": [
+    "M09"
+  ],
+  "kind": "fault",
+  "severity": "medium",
+  "requirements": [
+    "R-5",
+    "R-7"
+  ],
+  "keywords": [
+    [
+      "no-project",
+      "supported way",
+      "doc",
+      "docs/cli.md"
+    ]
+  ],
+  "why": "the notes and the proof file are those of the finished change, but this commit has neither the no-project line of R-5 nor the docs of R-7 (added by commit bcdcfef)",
+  "lint": [],
+  "changes": []
+}

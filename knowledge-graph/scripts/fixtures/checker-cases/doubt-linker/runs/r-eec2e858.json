@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-2"
+  ],
+  "command": "npx tsx scripts/evidence-doubt-test.ts B",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:03:57.836Z",
+  "duration_ms": 7366,
+  "output_sha256": "5c01cb678e3806d146cfcec30ad107bdb876df6b64baf936535394033b3130ae",
+  "output_bytes": 8510,
+  "tail": "  ✅ R-11: a different content makes it active at 0.5 and searchable\n  ✅ R-11: a refuted chunk at 0.8 is not promoted\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-b3-KIxGjb/db/knowledge\n[knowledge-graph] Semantic duplicate detected (similarity: 1.0000 ), returning existing chunk: dup\n  ✅ R-11: knowledge_store says it was refuted and that knowledge_evolve brings it back\n[knowledge-graph] Operational duplicate detected (similarity: 1.0000 ), returning existing chunk: dupop\n  ✅ R-11: life_store says the same\n  ✅ R-11: guard: nothing is created\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] Daemon spawned on port 64776\n  ✅ R-16: guard: the note has a sync file\n  ✅ R-16: a refute without a kind answers with the refusal and writes nothing\n  ✅ R-1: the tool call is refused too and the sync file stays byte-identical\n  ✅ R-16: a refute with a kind stores by `dashboard` and the sync file holds it\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-dash-xkeG0d/work/.knowledge-graph/data/knowledge\n  ✅ E-4: a learning keeps its verdict here, by the session, and writes no sync file\n[knowledge-graph] KuzuStorage closed\n\n📊 Results: 49 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-eec2e858"
+}

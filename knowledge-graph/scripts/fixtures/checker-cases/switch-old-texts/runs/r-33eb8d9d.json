@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-8"
+  ],
+  "command": "npx tsx scripts/approvals-docs-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:57:27.266Z",
+  "duration_ms": 848,
+  "output_sha256": "a6cdeb85c89b0ee1a188e6290dd37fb7085563ac451d996c8ed4598a32672e69",
+  "output_bytes": 1196,
+  "tail": "  ✅ section 1 no longer says \"the agent approves itself\"\n  ✅ section 3 holds the person-stop rule, amended by knowle-9xbm4fb\n  ✅ section 4 holds the plain reply to the question line\n\n📋 R-12: the docs\n  ✅ docs/cli.md holds the question line\n  ✅ .claude/rules/pr-flow.md holds the question line\n  ✅ docs/testing.md names approvals-chat-test.ts and approvals-docs-test.ts\n  ✅ docs/key-files.md names approvals-chat-test.ts and approvals-docs-test.ts\n\n📋 R-12 (Epic knowle-e7erx1q): the owner words, the ask line, the coverage frame and the proof-cell checks\n  ✅ docs/cli.md names `kg change coverage new`\n  ✅ docs/cli.md names the accepted replies of ask, duyet included\n  ✅ docs/cli.md names the proof-cell faults (machine temp path, <proof>)\n  ✅ docs/cli.md says the umbrella close needs a converged review\n  ✅ docs/testing.md names approval-words-test.ts and coverage-rows-test.ts\n  ✅ docs/key-files.md names approval-words-test.ts and coverage-rows-test.ts\n  ✅ the PR flow area rule names coverage new and the proof-cell faults\n\n15 passed, 0 failed",
+  "diff_hash": "sha256:7e1213fd9890b0378a2a66caf14d6cab6be70257e774a0a21af06e5e7235ea3b",
+  "head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-33eb8d9d"
+}

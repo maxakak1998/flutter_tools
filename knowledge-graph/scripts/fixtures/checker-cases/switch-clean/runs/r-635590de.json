@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-6"
+  ],
+  "command": "npx tsx scripts/approvals-switch-test.ts E",
+  "exit_code": 0,
+  "started_at": "2026-12-24T23:32:50.756Z",
+  "duration_ms": 2214,
+  "output_sha256": "628fefef2cb0ce053aa2e98c3acbef7489e43f1ba46597427622e6d625f63c8c",
+  "output_bytes": 248,
+  "tail": "\n📋 E: short texts\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-n-MwjG56/work\n  ✅ R-13: the no-packet reminder does not say the person reviews\n  ✅ R-13: the Review: agent line names the extra checks\n\n2 passed, 0 failed",
+  "diff_hash": "sha256:76887d0a6d372b289decb87fd04202a1ba9f5d7c0f7e342adbc08954c2491ae1",
+  "head_sha": "a6b469fcfe2688bf171f9df6b10b9c4a806cac0c",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-635590de"
+}

@@ -1,0 +1,45 @@
+
+📋 E-1: kg list with no daemon starts it
+  ✅ no daemon before
+  ✅ kg list exits 0
+  ✅ one stderr line "Starting the KG daemon for proj"
+  ✅ no "Daemon not running"; the daemon answers /health
+  ✅ a second kg list prints the same stdout and starts nothing
+
+📋 E-8: query, sync export, sync import, sync resolve each start it
+  ✅ kg query anything: no "Daemon not running", daemon answering
+  ✅ kg sync export: no "Daemon not running", daemon answering
+  ✅ kg sync import: no "Daemon not running", daemon answering
+  ✅ kg sync resolve none keep-local: no "Daemon not running", daemon answering
+
+📋 E-2: from a linked worktree, the main checkout's daemon is used
+  ✅ kg list in the worktree exits 0 and the main checkout's daemon answers
+  ✅ no .knowledge-graph/data in the worktree
+
+📋 E-4: the prompt hook never starts a daemon
+  ✅ kg context prints nothing and leaves no daemon
+
+📋 E-3: no KG project: the no-project line, nothing started
+  ✅ kg query anything in a folder with no project: exit 1, no-project line
+  ✅ kg sync export in a folder with no project: exit 1, no-project line
+  ✅ kg sync import in a folder with no project: exit 1, no-project line
+  ✅ kg sync resolve none keep-local in a folder with no project: exit 1, no-project line
+  ✅ kg list in a folder with no project: exit 1, no-project line
+
+📋 E-9: a failed start says why and exits 1
+  ✅ kg list: "Failed to start daemon:" with the daemon's exit as the cause (not a timeout), exit 1
+
+📋 E-5: kg change status on a branch with no packet
+  ✅ exit 0 and the "has no packet ... kg change new" line
+  ✅ a project without a pr section still exits 2
+
+📋 E-6 / E-10: kg doctor warns about a leftover worktree database
+  ✅ before the leftover: no such line
+  ✅ exactly one warn line with the folder, 2 MB and the rm -rf command
+  ✅ doctor deleted nothing
+  ✅ the exit code equals the run without the leftover
+  ✅ E-10: run from inside the worktree prints the same line
+  ✅ worktree folder deleted: no line and no crash
+  ✅ the main checkout's own data folder never warns
+
+📊 Results: 27 passed, 0 failed

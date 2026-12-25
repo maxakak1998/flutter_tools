@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-5"
+  ],
+  "command": "npx tsx scripts/evidence-doubt-sync-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:04:06.386Z",
+  "duration_ms": 209570,
+  "output_sha256": "0bc52c49455cf27b5e74493d2cb4adc28ce8e3facbab72c98cf5d7880bcd2505",
+  "output_bytes": 15666,
+  "tail": "[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred\n  ✅ R-12: guard: an import does not rewrite a sync file without the field\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] KuzuStorage closed\n\n📋 E-2 a hand-edited file\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-wWBCnm/A/.knowledge-graph/data/knowledge\n[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-sync-wWBCnm/B/.knowledge-graph/data/knowledge\n[knowledge-graph] importAll: no manifest found, treating as initial import\n[knowledge-graph] importAll: found 1 sync chunk files\n[knowledge-graph] importAll: created new chunk x (sync_id: x)\n[knowledge-graph] importAll: 1 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 1 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred\n[knowledge-graph] importAll: found 1 sync chunk files\n[knowledge-graph] importAll: 0 new, 1 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred\n  ✅ E-2: the malformed elements are dropped on import, no throw, no conflict\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] KuzuStorage closed\n\n📊 Results: 56 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-1bd950ea"
+}

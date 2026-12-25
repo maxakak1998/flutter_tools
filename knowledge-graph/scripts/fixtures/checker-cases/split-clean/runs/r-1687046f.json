@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-6"
+  ],
+  "command": "npx tsx scripts/pr-runner-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:51:53.179Z",
+  "duration_ms": 36417,
+  "output_sha256": "c4624d137322d064f1cd2b3b4011f934f21756b70a42c127328568bce4abcafd",
+  "output_bytes": 4812,
+  "tail": "  ✅ E-4: Epic reviewer model 5 refused with layer and fix\n  ✅ E-4: output reviewer model 5 refused\n  ✅ E-4: 5 from KG_SETTINGS names the variable\n  ✅ a hidden user-file reviewer model is not refused\n  ✅ E-5: validator model \"\" refused\n  ✅ E-5: validator model \"\" from KG_SETTINGS\n  ✅ E-5: validator model 5 refused\n  ✅ E-5: validator model 5 from KG_SETTINGS\n  ✅ E-5: validator model sonnet is allowed\n  ✅ SEALED_RUNNER_KEYS is budget_usd only\n  ✅ E-6: an old runners.claude.model is renamed, never refused\n  ✅ E-6: the validation starts with sonnet, both reviews with opus\n  ✅ E-6: runners.claude.args is still refused\n  ✅ budget_usd may stay\n  ✅ E-9: --runner codex for the validation names pr.code_validator.runner\n  ✅ E-9: --runner mine for the Epic review names pr.epic_reviewer.runner\n  ✅ a setting names the role key in its fix\n  ✅ launcherReport prints Runner epic_reviewer, output_reviewer and code_validator\n\n📊 Results: 75 passed, 0 failed",
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-1687046f"
+}

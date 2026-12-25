@@ -1,0 +1,58 @@
+🧪 Envelope test — classifyError + wrap helpers
+══════════════════════════════════════════════════════════
+
+📋 classifyError() over real handler messages
+  ✅ DaemonUnreachableError instance → daemon_unreachable/retryable
+  ✅ issue.ts:167 "Version conflict for …" → version_conflict/retryable
+  ✅ state-task.ts:50 "Version conflict on …" → version_conflict/retryable
+  ✅ embedder.ts:105 "Model … not found. Run: ollama pull" → ollama_failed/retryable
+  ✅ embedder.ts:109 "Ollama … failed: 503" → ollama_failed/retryable
+  ✅ embedder.ts timeout "Ollama embed timed out …" → ollama_failed/retryable
+  ✅ issue.ts:163 "Issue not found: …" → not_found/no-retry
+  ✅ state-plan.ts:103 "source file does not exist: …" → not_found/no-retry
+  ✅ state-task.ts:173 "requires a title" → validation/no-retry
+  ✅ life-store.ts:61 "require at least 1 tag" → validation/no-retry
+  ✅ promote.ts:16 "Cannot promote refuted chunk" → validation/no-retry
+  ✅ delete.ts:19 "Cannot delete … without a reason" → validation/no-retry
+  ✅ issue.ts "Cannot close <epic>: N step bead(s) still open" → validation/no-retry
+  ✅ link.ts:29 "Cannot link across layers" → validation/no-retry
+  ✅ life-feedback.ts:14 "Not an operational chunk" → validation/no-retry
+  ✅ attachment.ts:135 "file too large (max …)" → validation/no-retry
+  ✅ attachment.ts:126 "invalid source: … (not found)" → validation/no-retry (beats not_found)
+  ✅ attachment.ts:129 "invalid source: … (is a directory …)" → validation/no-retry
+  ✅ unrecognized "boom" → internal/no-retry
+  ✅ client: CLAUDE_CODE_SESSION_ID missing → validation/no-retry
+  ✅ daemon: RPC without client_session_id → validation/no-retry
+  ✅ non-Error thrown value → internal/no-retry
+  ✅ daemon-manager.ts "Daemon startup timed out after 15s…" (plain Error) → daemon_unreachable/retryable
+  ✅ daemon.ts DAEMON_SHUTTING_DOWN_MESSAGE → daemon_unreachable/retryable
+  ✅ kuzu.ts "Storage is closing" → daemon_unreachable/retryable
+  ✅ chunk-id.ts "Ambiguous chunk id prefix …" → validation/no-retry
+  ❌ guard refusal (topics) → validation/no-retry — got code=internal retryable=false
+  ✅ guard refusal (source) → validation/no-retry
+  ❌ guard refusal (relations) → validation/no-retry — got code=internal retryable=false
+  ❌ guard refusal (category) → validation/no-retry — got code=internal retryable=false
+  ❌ guard refusal (golden evidence) → validation/no-retry — got code=internal retryable=false
+  ✅ guard refusal (evidence) → validation/no-retry
+  ❌ guard refusal (a quoted source with "embedding") → validation/no-retry — got code=ollama_failed retryable=true
+  ❌ guard refusal (a quoted source with "not found") → validation/no-retry — got code=ollama_failed retryable=true
+
+📋 isDaemonGoneMessage()
+  ✅ startup timeout is a daemon-gone message
+  ✅ "Storage is closing" is a daemon-gone message
+  ✅ "Chunk not found" is NOT a daemon-gone message
+
+📋 wrapSuccess / wrapError shape
+  ✅ wrapSuccess(undefined) → {ok:true, data:null}
+  ✅ wrapSuccess([1,2]) → {ok:true, data:[1,2]}
+  ✅ wrapSuccess(object) preserves payload
+  ✅ wrapError() → {ok:false, error{code,message,retryable,hint}}
+
+📋 callWithRevive: a failed revive stays daemon_unreachable
+  ✅ revive failure is rethrown as DaemonUnreachableError
+  ✅ revive failure → daemon_unreachable/retryable
+  ✅ shutting-down error → revive + exactly one retry
+══════════════════════════════════════════════════════════
+
+📊 Results: 38 passed, 6 failed
+

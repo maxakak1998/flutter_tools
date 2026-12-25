@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-3"
+  ],
+  "command": "npx tsx scripts/approvals-switch-test.ts B C D",
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:49:16.372Z",
+  "duration_ms": 19527,
+  "output_sha256": "d2451e82b094103f50907263c396adffed16dfa51f8f4615f726d8d571102f38",
+  "output_bytes": 2388,
+  "tail": "  ✅ R-3: kg change gate gives A1 for handover\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-c-I4CiBq/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-c-I4CiBq/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-c-I4CiBq/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-c-I4CiBq/work\n  ✅ R-4: asked and approved once, two later code commits pass\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-c-I4CiBq/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-c-I4CiBq/work\n  ✅ R-8: a --review agent packet with epic owner is refused at the commit\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-c-I4CiBq/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-c-I4CiBq/work\n  ✅ R-7: an urgent packet is not refused for a missing epic or output approval\n\n📋 D: kg init and this repository\n  ✅ R-10: a new project gets owner, owner, owner, agent\n  ✅ R-10: a project that already has a pr section gets no approval lines\n  ✅ E-7: a shared file with no pr section gets the whole section\n  ✅ R-11: this repository's file holds agent, agent, agent, owner\n\n18 passed, 0 failed",
+  "diff_hash": "sha256:7e1213fd9890b0378a2a66caf14d6cab6be70257e774a0a21af06e5e7235ea3b",
+  "head_sha": "58255580f7ba8ea40588c18e027180511dc329d9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-1d6781d4"
+}

@@ -1,0 +1,110 @@
+[knowledge-graph] Daemon spawned on port 52913
+
+[rule BR-1: topics list first (R-1, E-2, E-3)]
+  ❌ the first call is a store: refused with the rule's text — {"ok":true,"data":{"id":"88c337ef-6ca4-40e6-ac86-e3bd2e107010","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ the first call is a store: validation, not retryable — undefined undefined
+  ❌ the first call is a store: nothing saved or changed
+  ❌ the caller sets topics_listed itself: refused with the rule's text — {"ok":true,"data":{"id":"75df40f4-2306-4085-9793-d27ab1278b08","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ the caller sets topics_listed itself: validation, not retryable — undefined undefined
+  ❌ the caller sets topics_listed itself: nothing saved or changed
+  ❌ after a failed knowledge_list: refused with the rule's text — {"ok":true,"data":{"id":"ce2da9a4-ec7e-4154-88cc-47a3b4b65d7e","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ after a failed knowledge_list: validation, not retryable — undefined undefined
+  ❌ after a failed knowledge_list: nothing saved or changed
+  BLOCK FAILED: rule BR-1: topics list first (R-1, E-2, E-3)
+
+[rule BR-2: kind and source (R-2)]
+  ❌ insight without a source: refused with the rule's text — {"ok":true,"data":{"id":"cfd63633-f1e2-4535-8cd4-60f25dced02e","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ insight without a source: validation, not retryable — undefined undefined
+  ❌ insight without a source: nothing saved or changed
+  ❌ insight with a bad source: refused with the rule's text — {"ok":true,"data":{"id":"fce0c8b3-89fb-42f9-b580-a7f679b82660","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ insight with a bad source: validation, not retryable — undefined undefined
+  ❌ insight with a bad source: nothing saved or changed
+  ❌ question without a source: refused with the rule's text — {"ok":true,"data":{"id":"87d7a2e6-5ec7-4084-b154-fe4d4861953b","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ question without a source: validation, not retryable — undefined undefined
+  ❌ question without a source: nothing saved or changed
+  ❌ question with a bad source: refused with the rule's text — {"ok":true,"data":{"id":"22681b6e-9d5d-4745-afe5-7f4c823e4ec8","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ question with a bad source: validation, not retryable — undefined undefined
+  ❌ question with a bad source: nothing saved or changed
+  ❌ fact with observed:a: refused with the rule's text — {"ok":true,"data":{"id":"9371296f-629b-4da6-a5e2-5b7389c07ff5","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ fact with observed:a: validation, not retryable — undefined undefined
+  ❌ fact with observed:a: nothing saved or changed
+  ❌ fact with code-review:a: refused with the rule's text — {"ok":true,"data":{"id":"a85f2a65-231e-4306-983b-1852bea020c2","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ fact with code-review:a: validation, not retryable — undefined undefined
+  ❌ fact with code-review:a: nothing saved or changed
+  ❌ rule with observed:a: refused with the rule's text — {"ok":true,"data":{"id":"9b284a7b-4cba-4dcf-9272-01b8450293e2","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ rule with observed:a: validation, not retryable — undefined undefined
+  ❌ rule with observed:a: nothing saved or changed
+  ❌ rule with code-review:a: refused with the rule's text — {"ok":true,"data":{"id":"61ff80ab-8b7d-4ce7-9da5-7cba1e155ae9","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ rule with code-review:a: validation, not retryable — undefined undefined
+  ❌ rule with code-review:a: nothing saved or changed
+  ❌ workflow with observed:a: refused with the rule's text — {"ok":true,"data":{"id":"25d63191-8b42-42e4-8f6e-6a06c7cdf603","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ workflow with observed:a: validation, not retryable — undefined undefined
+  ❌ workflow with observed:a: nothing saved or changed
+  ❌ workflow with code-review:a: refused with the rule's text — {"ok":true,"data":{"id":"47c391be-63ee-4fdf-ba68-904a152c9229","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ workflow with code-review:a: validation, not retryable — undefined undefined
+  ❌ workflow with code-review:a: nothing saved or changed
+  ❌ E-5: a source that holds "embedding": refused with the rule's text — {"ok":true,"data":{"id":"e8394c4a-227b-4f00-8da0-ebe77dd77563","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ E-5: a source that holds "embedding": validation, not retryable — undefined undefined
+  ❌ E-5: a source that holds "embedding": nothing saved or changed
+  BLOCK FAILED: rule BR-2: kind and source (R-2)
+
+[rule BR-3: relations (R-3)]
+  ❌ two entities, no relation: refused with the rule's text — {"ok":true,"data":{"id":"c8ea7eaa-4531-42dc-bc0d-f9f60502e6a4","auto_links":[],"warnings":["fact chunk has 2 entities but no relations. Add at least 1 relation to describe how these entities interact.","No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed lo
+  ❌ two entities, no relation: validation, not retryable — undefined undefined
+  ❌ two entities, no relation: nothing saved or changed
+  ❌ E-1: two rules at once: refused with the rule's text — {"ok":true,"data":{"id":"6a549d3c-8587-422c-8aa9-7a08c90798dc","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"entity_chunks_created":["ce726d60-c0b0-4c4c-ae48-ad3bc36aeec1","b6d45032-8e44-4ea7-8979-d49e06b56f51"],"
+  ❌ E-1: two rules at once: validation, not retryable — undefined undefined
+  ❌ E-1: two rules at once: nothing saved or changed
+  ❌ E-1: one refusal holds the three texts in order
+  BLOCK FAILED: rule BR-3: relations (R-3)
+
+[rule BR-4: a new version to insight or question (R-4, E-7)]
+  ❌ evolve to insight: refused with the rule's text — {"ok":true,"data":{"id":"16ac9683-3d39-4b64-aaf4-c731c3435179","version":2,"reason":"r","superseded_id":"archive-7768fa53","note":"Content evolved. If the meaning changed significantly, consider re-validating this chunk."}}
+  ❌ evolve to insight: validation, not retryable — undefined undefined
+  ❌ evolve to insight: nothing saved or changed
+  ❌ evolve to question: refused with the rule's text — {"ok":true,"data":{"id":"16ac9683-3d39-4b64-aaf4-c731c3435179","version":3,"reason":"r","superseded_id":"archive-4ef3717d","note":"Content evolved. If the meaning changed significantly, consider re-validating this chunk."}}
+  ❌ evolve to question: validation, not retryable — undefined undefined
+  ❌ evolve to question: nothing saved or changed
+  BLOCK FAILED: rule BR-4: a new version to insight or question (R-4, E-7)
+
+[rule BR-5: a promotion names four proofs (R-5)]
+  ❌ only a document: refused with the rule's text — {"ok":true,"data":{"id":"f17076cb-9114-42ab-9050-b03ae2a54c40","previous_category":"fact","new_category":"fact","previous_lifecycle":"active","new_lifecycle":"promoted","confidence":0.5,"reason":"[docs:a]"}}
+  ❌ only a document: validation, not retryable — undefined undefined
+  ❌ only a document: nothing saved or changed
+  ❌ no proof: refused with the rule's text — {"ok":false,"error":{"code":"validation","message":"Cannot promote to canonical — confidence 0.5 is below 0.9 threshold. Validate the chunk more first.","retryable":false,"hint":"Caller-fixable: fix the arguments/preconditions and call again."}}
+  ❌ all four: goes through — {"ok":false,"error":{"code":"validation","message":"Cannot promote to canonical — confidence 0.5 is below 0.9 threshold. Validate the chunk more first.","retryable":false,"hint":"Caller-fixable: fix the arguments/preconditions and call again."}}
+  BLOCK FAILED: rule BR-5: a promotion names four proofs (R-5)
+
+[rule BR-6: a validation has evidence (R-6, E-4)]
+  ❌ evidence missing: refused with the rule's text — {"ok":true,"data":{"id":"d0a4afcc-c9d7-48ef-be89-d3149213251f","action":"confirmed","confidence":0.75,"validation_count":1,"refutation_count":0,"lifecycle":"active","auto_promoted":false}}
+  ❌ evidence missing: validation, not retryable — undefined undefined
+  ❌ evidence missing: nothing saved or changed
+  ❌ evidence empty: refused with the rule's text — {"ok":true,"data":{"id":"d0a4afcc-c9d7-48ef-be89-d3149213251f","action":"confirmed","confidence":0.942,"validation_count":2,"refutation_count":0,"lifecycle":"active","auto_promoted":false}}
+  ❌ evidence empty: validation, not retryable — undefined undefined
+  ❌ evidence empty: nothing saved or changed
+  ❌ evidence only spaces: refused with the rule's text — {"ok":true,"data":{"id":"d0a4afcc-c9d7-48ef-be89-d3149213251f","action":"confirmed","confidence":1,"validation_count":3,"refutation_count":0,"lifecycle":"active","auto_promoted":false}}
+  ❌ evidence only spaces: validation, not retryable — undefined undefined
+  ❌ evidence only spaces: nothing saved or changed
+  BLOCK FAILED: rule BR-6: a validation has evidence (R-6, E-4)
+
+[helper agent (R-10)]
+  ok
+
+[restart of the session part (R-9)]
+  ❌ new session part: first store: refused with the rule's text — {"ok":true,"data":{"id":"4bd551b9-6799-44ca-8c8f-99aa3f547516","auto_links":[],"warnings":["No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop."],"anchored_issue":null}}
+  ❌ new session part: first store: validation, not retryable — undefined undefined
+  ❌ new session part: first store: nothing saved or changed
+  BLOCK FAILED: restart of the session part (R-9)
+
+[a direct RPC without topics_listed (R-11)]
+  ❌ a broken rule is refused, without the topics text
+  BLOCK FAILED: a direct RPC without topics_listed (R-11)
+
+[beads, decisions and lessons are not guarded (R-12, E-6)]
+  ok
+
+[web page and sync are not guarded (R-12)]
+[knowledge-graph] Daemon spawned on port 52974
+  ok
+
+39 passed, 73 failed

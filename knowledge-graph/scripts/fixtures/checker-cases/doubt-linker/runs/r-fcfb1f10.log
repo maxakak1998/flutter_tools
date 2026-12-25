@@ -1,0 +1,38 @@
+[knowledge-graph] SurrealStorage initialized at $TMPDIR/kg-surreal-storage-0Cf52Y/db
+Chunk CRUD
+  ✅ createChunk with source null, getChunk reads null (E-1)
+  ✅ createChunk with a string source reads it back (E-1)
+  ✅ updateChunk source null reads null (E-1)
+  ✅ updateChunk layer null reads back null (R-2)
+  ✅ updateChunk changes content and version
+  ✅ getChunk of an unknown id is null
+  ✅ createChunk of two more chunks
+  ✅ listChunks filters by domain (prefix included) and tags
+  ✅ findChunksByDomain and findChunksByKeyword
+  ✅ findChunkBySyncId and findChunkIdsByPrefix
+  ✅ incrementAccessCount adds one
+Search
+  ✅ vectorSearchUnfiltered: k=2, nearest first, identical vector at distance 0 (R-4)
+  ✅ vectorSearchUnfiltered: k larger than the store returns every chunk (E-2)
+  ✅ vectorSearch: k limit and filters
+Relations
+  ✅ createRelation writes edges, with and without properties
+  ✅ getAllEdges lists the four edges
+  ✅ getRelatedChunks: depth 1 is the direct links, depth 2 adds the two-hop chunk (E-6)
+  ✅ getGoverningNeighbors returns the CONSTRAINS neighbour
+  ✅ getSupersessionEdges returns newer, older and older tags
+  ✅ deleteAutoRelations removes only the auto edge
+Stats and delete
+  ✅ getStats counts chunks, edges and groups
+  ✅ deleteChunk removes the chunk and its links from every table (E-7)
+SessionState
+  ✅ session state create, get, update, list, delete
+Attachment
+  ✅ attachment create, get, list, count refs, delete
+Reopen
+[knowledge-graph] SurrealStorage closed
+[knowledge-graph] SurrealStorage initialized at $TMPDIR/kg-surreal-storage-0Cf52Y/db
+  ✅ close and open again: the open returns within 30 s and the chunk reads back (R-18)
+[knowledge-graph] SurrealStorage closed
+
+25 passed, 0 failed

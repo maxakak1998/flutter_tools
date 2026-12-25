@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-10"
+  ],
+  "steps": "git diff --name-only <merge base>..HEAD; git diff -- docs/architect scripts; grep -rn src/pr/cli.ts in docs, rules, skills, src",
+  "by": "session:author",
+  "file_name": "evidence/76d6a98e-ev10.txt",
+  "file_kind": "log",
+  "file_sha256": "76d6a98ef36aa0957c7b4e266a1bb9cd42043bf72dc2b035800a3de5427b38d1",
+  "file_bytes": 8473,
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:51:06.558Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-15144d40"
+}

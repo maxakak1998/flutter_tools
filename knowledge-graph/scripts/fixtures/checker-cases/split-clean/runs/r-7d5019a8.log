@@ -1,0 +1,68 @@
+  ✅ an unknown bead is refused with the B1 line
+  ✅ D2: kg change new --branch <target> is refused (exit 2, one fix line)
+  ✅ D2: kg pr new on the checked-out target branch is refused and writes nothing
+  ✅ D2: kg pr new --branch X --target X is refused (the given target)
+  ✅ D2: --target develop does not make main a fine branch (the pr.target_branch setting counts too)
+  ✅ kg pr new exits 0
+  ✅ packet.json: schema, id, mode, title from the bead
+  ✅ branch and target, origin copies
+  ✅ bead ref, version and content hash recorded
+  ✅ scope from --scope
+  ✅ template recorded with the mode files and roles hash
+  ✅ grounding
+  ✅ skeletons for every mode file except the bead
+  ✅ skeleton title from the packet title
+  ✅ EV-1: kg pr new writes ACCOUNT.md with the title filled, eight sections and their placeholders
+  ✅ the account file is not a packet slot
+  ✅ kg pr new --short exits 0
+  ✅ --short: the title replaces {name}
+  ✅ --short: T-1.1 and T-1.2 serve EV-1 too (C7)
+  ✅ --short: T-1.3 proves EV-1
+  ✅ --short: OUTPUT is the short text, no EPIC file
+  ✅ a short packet: P3 on the placeholders, no structure or id violation
+  ✅ W4 refuses T-1.1 (serves EV-1) with no passing proof
+  ✅ W4 refuses T-1.3 (serves EV-1) with no passing proof
+  ✅ templates show --short prints the short EPIC text without the title line
+  ✅ --short: a title with $& and $' is written verbatim
+  ✅ skeleton: the same title is written verbatim
+  ✅ a second packet for the same branch is refused (exit 2)
+  ✅ an existing packet id is refused
+  ✅ a slug that is not lower-case kebab is refused
+  ✅ R-4: a held branch: the old packet, its bead, its hand-over state and a free branch
+  ✅ R-4: a local git branch -2 makes the hint -3
+  ✅ R-3 / E-6: a taken id: the old packet and a free id with the given options in the fixed order
+  ✅ R-3: a handed-over packet says handed over <date>
+  ✅ setup: bulk-2 made
+  ✅ R-3: with bulk-2 taken the hint is bulk-3
+  ✅ E-7: the suffix is added to the name as typed (bulk-2-2)
+  ✅ E-5: an unreadable packet folder: bead unknown, still a free id
+  ✅ R-5: the status line names no mode
+  ✅ R-5: status --json keeps the mode
+  ✅ found by the current branch
+  ✅ found by id
+  ✅ a branch without a packet: lookup error kind none
+  ✅ two packets claim one branch: ambiguous
+  ✅ an unreadable packet.json stops lookup by branch
+  ✅ listPackets reports the parse error
+  ✅ kg pr new --hotfix: a usage error, no packet
+  ✅ a hotfix/* branch gets a full packet
+  ✅ with every file
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-RPp95B/work
+  ✅ an old hotfix packet opens as full, with the info line
+  ✅ rebind --full is gone: usage error
+  ✅ diff-hash prints the hash; base and head on stderr
+  ✅ the same hash from the lib/ subfolder
+  ✅ modules --diff maps the changed path to its module
+  ✅ modules --paths text output
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-rwhO2z/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-rwhO2z/work
+  ✅ status: every slot ok for the good packet
+  ✅ status --json: an emptied file is missing
+  ✅ status exits 1 when a slot has problems
+  ✅ items: kg change new exits 0
+  ✅ items: the fixture Epic has criteria
+  ✅ items: one entry per criterion, in Epic order
+  ✅ items: each value is the sha256 of the criterion text
+  ✅ LOW-5: --packet ../../x is refused as a bad id
+
+📊 Results: 63 passed, 0 failed

@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-8"
+  ],
+  "command": "npx tsx scripts/evidence-doubt-test.ts E",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:07:55.908Z",
+  "duration_ms": 998,
+  "output_sha256": "3d6166f55465f8fdb2f12ed6a4f9bfc115342b99bb862c981899d8660da98295",
+  "output_bytes": 576,
+  "tail": "\n📋 E: the words\n  ✅ R-14: the lifecycle skill is written around the three kinds\n  ✅ R-14: the exploring skill says evidence first\n  ✅ R-14: the refute example in skills/kg-exploring/SKILL.md carries evidence_kind\n  ✅ R-14: the refute example in skills/kg-lifecycle/SKILL.md carries evidence_kind\n  ✅ R-14: the refute example in skills/kg-lifecycle/SKILL.md carries evidence_kind\n  ✅ R-14: the rule row is at most 120 characters and the rule at most 3,000\n  ✅ R-14: the condensed text of kg setup says the kinds and the doubt\n\n📊 Results: 7 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-3c6ab6ca"
+}

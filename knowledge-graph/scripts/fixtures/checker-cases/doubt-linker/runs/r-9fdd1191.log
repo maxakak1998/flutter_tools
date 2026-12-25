@@ -1,0 +1,171 @@
+protocol test (W0)
+
+[Part R] the rule file and artifacts.json
+  ok   R: rules/knowledge-graph.md exists
+  ok   R: the rule has at most 3,000 characters
+  ok   R: the version line comes first
+  ok   R: no frontmatter, no paths: (it must load in every session)
+  ok   R: applicability line 1 (WT-8)
+  ok   R: applicability line 2 (WT-8)
+  ok   R: the registry parse sees W1's goal_set.issue_ref and goal_clear
+  ok   R: the registry parse resolves a spread schema (attachment_add.issue_ref)
+  ok   R: tool state_set_context is registered (WT-3)
+  ok   R: param state_set_context.focus is registered (WT-3)
+  ok   R: param state_set_context.current_issue is registered (WT-3)
+  ok   R: tool issue_create is registered (WT-3)
+  ok   R: tool goal_set is registered (WT-3)
+  ok   R: tool goal_set is registered (WT-3)
+  ok   R: param goal_set.goal is registered (WT-3)
+  ok   R: param goal_set.done_criteria is registered (WT-3)
+  ok   R: param goal_set.issue_ref is registered (WT-3)
+  ok   R: tool state_resume is registered (WT-3)
+  ok   R: tool knowledge_query is registered (WT-3)
+  ok   R: tool decision_record is registered (WT-3)
+  ok   R: tool knowledge_validate is registered (WT-3)
+  ok   R: tool life_store is registered (WT-3)
+  ok   R: tool knowledge_store is registered (WT-3)
+  ok   R: tool knowledge_link is registered (WT-3)
+  ok   R: tool knowledge_evolve is registered (WT-3)
+  ok   R: tool state_save_plan is registered (WT-3)
+  ok   R: param state_save_plan.source_path is registered (WT-3)
+  ok   R: tool attachment_add is registered (WT-3)
+  ok   R: param attachment_add.source is registered (WT-3)
+  ok   R: param attachment_add.issue_ref is registered (WT-3)
+  ok   R: tool issue_close is registered (WT-3)
+  ok   R: tool knowledge_validate is registered (WT-3)
+  ok   R: tool goal_clear is registered (WT-3)
+  ok   R: param goal_clear.reason is registered (WT-3)
+  ok   R: tool state_set_context is registered (WT-3)
+  ok   R: param state_set_context.focus is registered (WT-3)
+  ok   R: param state_set_context.next_step is registered (WT-3)
+  ok   R: tool knowledge_store is registered (WT-3)
+  ok   R: tool decision_record is registered (WT-3)
+  ok   R: tool life_store is registered (WT-3)
+  ok   R: tool life_feedback is registered (WT-3)
+  ok   R: tool knowledge_validate is registered (WT-3)
+  ok   R: tool knowledge_promote is registered (WT-3)
+  ok   R: skill kg-work named by the rule exists with frontmatter name kg-work
+  ok   R: skill kg-storing named by the rule exists with frontmatter name kg-storing
+  ok   R: skill kg-exploring named by the rule exists with frontmatter name kg-exploring
+  ok   R: skill kg-life-knowledge named by the rule exists with frontmatter name kg-life-knowledge
+  ok   R: skill kg-lifecycle named by the rule exists with frontmatter name kg-lifecycle
+  ok   R: skill kg-session-state named by the rule exists with frontmatter name kg-session-state
+  ok   R: skill kg-beads named by the rule exists with frontmatter name kg-beads
+  ok   R: skill kg-troubleshooting named by the rule exists with frontmatter name kg-troubleshooting
+  ok   R: skill knowledge-graph-guide named by the rule exists with frontmatter name knowledge-graph-guide
+  ok   R: the rule names knowledge-graph-guide
+  ok   R: the rule names kg-storing
+  ok   R: the rule names kg-exploring
+  ok   R: the rule names kg-lifecycle
+  ok   R: the rule names kg-life-knowledge
+  ok   R: the rule names kg-session-state
+  ok   R: the rule names kg-beads
+  ok   R: the rule names kg-troubleshooting
+  ok   R: the rule names kg-work
+  ok   R: artifacts.json has the one rule entry
+  ok   R: artifacts.json has the 9 skills, flat (wt 3A.3)
+  ok   R: artifacts.json has the hooks entry
+  ok   R: the retired kg-pr-flow is not an artifacts.json entry (replaced by kg-work in U6)
+  ok   R: every source exists
+  ok   X: the CLI command list is read from src/cli.ts
+  ok   X: the lint flags `kg foo` and `knowledge_frob`, not a real command or tool
+  ok   X: rules/knowledge-graph.md names only real kg commands and registered tools
+  ok   X: skills/knowledge-graph-guide/SKILL.md names only real kg commands and registered tools
+  ok   X: skills/kg-storing/SKILL.md names only real kg commands and registered tools
+  ok   X: skills/kg-exploring/SKILL.md names only real kg commands and registered tools
+  ok   X: skills/kg-lifecycle/SKILL.md names only real kg commands and registered tools
+  ok   X: skills/kg-life-knowledge/SKILL.md names only real kg commands and registered tools
+  ok   X: skills/kg-session-state/SKILL.md names only real kg commands and registered tools
+  ok   X: skills/kg-beads/SKILL.md names only real kg commands and registered tools
+  ok   X: skills/kg-troubleshooting/SKILL.md names only real kg commands and registered tools
+  ok   X: skills/kg-work/SKILL.md names only real kg commands and registered tools
+
+[Part S] the 9 KG skills
+  ok   S: knowledge-graph-guide: frontmatter name equals the folder
+  ok   S: knowledge-graph-guide: the description starts with "Use when" (wt 3A.3)
+  ok   S: knowledge-graph-guide: the description has at most 300 characters
+  ok   S: knowledge-graph-guide: no nested skill path in the body
+  ok   S: kg-storing: frontmatter name equals the folder
+  ok   S: kg-storing: the description starts with "Use when" (wt 3A.3)
+  ok   S: kg-storing: the description has at most 300 characters
+  ok   S: kg-storing: knowledge_store, named by the description, appears in the body (WT-9)
+  ok   S: kg-storing: decision_record, named by the description, appears in the body (WT-9)
+  ok   S: kg-storing: no nested skill path in the body
+  ok   S: kg-exploring: frontmatter name equals the folder
+  ok   S: kg-exploring: the description starts with "Use when" (wt 3A.3)
+  ok   S: kg-exploring: the description has at most 300 characters
+  ok   S: kg-exploring: no nested skill path in the body
+  ok   S: kg-lifecycle: frontmatter name equals the folder
+  ok   S: kg-lifecycle: the description starts with "Use when" (wt 3A.3)
+  ok   S: kg-lifecycle: the description has at most 300 characters
+  ok   S: kg-lifecycle: knowledge_validate, named by the description, appears in the body (WT-9)
+  ok   S: kg-lifecycle: knowledge_promote, named by the description, appears in the body (WT-9)
+  ok   S: kg-lifecycle: no nested skill path in the body
+  ok   S: kg-life-knowledge: frontmatter name equals the folder
+  ok   S: kg-life-knowledge: the description starts with "Use when" (wt 3A.3)
+  ok   S: kg-life-knowledge: the description has at most 300 characters
+  ok   S: kg-life-knowledge: life_store, named by the description, appears in the body (WT-9)
+  ok   S: kg-life-knowledge: life_feedback, named by the description, appears in the body (WT-9)
+  ok   S: kg-life-knowledge: no nested skill path in the body
+  ok   S: kg-session-state: frontmatter name equals the folder
+  ok   S: kg-session-state: the description starts with "Use when" (wt 3A.3)
+  ok   S: kg-session-state: the description has at most 300 characters
+  ok   S: kg-session-state: no nested skill path in the body
+  ok   S: kg-beads: frontmatter name equals the folder
+  ok   S: kg-beads: the description starts with "Use when" (wt 3A.3)
+  ok   S: kg-beads: the description has at most 300 characters
+  ok   S: kg-beads: issue_create, named by the description, appears in the body (WT-9)
+  ok   S: kg-beads: issue_close, named by the description, appears in the body (WT-9)
+  ok   S: kg-beads: issue_link, named by the description, appears in the body (WT-9)
+  ok   S: kg-beads: no nested skill path in the body
+  ok   S: kg-troubleshooting: frontmatter name equals the folder
+  ok   S: kg-troubleshooting: the description starts with "Use when" (wt 3A.3)
+  ok   S: kg-troubleshooting: the description has at most 300 characters
+  ok   S: kg-troubleshooting: no nested skill path in the body
+  ok   S: kg-work: frontmatter name equals the folder
+  ok   S: kg-work: the description starts with "Use when" (wt 3A.3)
+  ok   S: kg-work: the description has at most 300 characters
+  ok   S: kg-work: no nested skill path in the body
+  ok   S: kg-session-state has the anchor and goal steps (WT-9)
+  ok   S: kg-session-state no longer says state_checkpoint persists (F12)
+  ok   S: the guide has goal_set, goal_clear and the tool count (WT-9)
+  ok   S: kg-troubleshooting explains daemon_unreachable (WT-9)
+  ok   S: kg-troubleshooting explains version_conflict (WT-9)
+  ok   S: kg-troubleshooting explains ollama_failed (WT-9)
+  ok   S: kg-troubleshooting explains not_found (WT-9)
+  ok   S: kg-troubleshooting explains validation (WT-9)
+  ok   S: kg-troubleshooting explains internal (WT-9)
+  ok   S: kg-exploring has the "results disagree" step (WT-9)
+
+[Part P] kg prime with and without the rule (dist)
+  ok   P: without the rule: one start block, no static text
+  ok   P: prime names no nested skill path
+  ok   P: with the rule: one start block, no header line
+  ok   P: with the rule: no static header lines, no short rules block (wt 3A.1)
+  ok   P: compact with the rule: the same block, no checklist
+  ok   P: resume with the rule: the same block, no re-anchor advice
+
+[Part L] the reader accepts artifacts.json; previous holds only earlier versions
+  ok   L: readArtifactList accepts the shipped artifacts.json
+  ok   L: skills/knowledge-graph-guide/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/knowledge-graph-guide/SKILL.md: previous does not hold the current version
+  ok   L: skills/kg-storing/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/kg-storing/SKILL.md: previous does not hold the current version
+  ok   L: skills/kg-exploring/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/kg-exploring/SKILL.md: previous does not hold the current version
+  ok   L: skills/kg-lifecycle/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/kg-lifecycle/SKILL.md: previous does not hold the current version
+  ok   L: skills/kg-life-knowledge/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/kg-life-knowledge/SKILL.md: previous does not hold the current version
+  ok   L: skills/kg-session-state/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/kg-session-state/SKILL.md: previous does not hold the current version
+  ok   L: skills/kg-beads/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/kg-beads/SKILL.md: previous does not hold the current version
+  ok   L: skills/kg-troubleshooting/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/kg-troubleshooting/SKILL.md: previous does not hold the current version
+  ok   L: skills/kg-work/SKILL.md lists its earlier versions (decision 7)
+  ok   L: skills/kg-work/SKILL.md: previous does not hold the current version
+  ok   L: artifactsHash computes over the shipped set
+
+Results: 159 passed, 0 failed
+

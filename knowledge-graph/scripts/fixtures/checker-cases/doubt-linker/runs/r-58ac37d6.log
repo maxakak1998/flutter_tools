@@ -1,0 +1,26 @@
+Hook injection sizes (bytes/budget)
+  ✅ Start (cut) 2133/3200  bytes ok, shape ok, content ok
+  ✅ Start after compaction (cut) 2135/3200  bytes ok, shape ok, content ok
+  ✅ Start after /clear (cut) 1087/1200  bytes ok, shape ok, content ok
+  ✅ Prompt "ok", goal not due 0/0  bytes ok, shape ok, content ok
+  ✅ Prompt "ok", goal due 650/1000  bytes ok, shape ok, content ok
+  ✅ Prompt task notification, goal not due (cut) 0/0  bytes ok, shape ok, content ok
+  ✅ Prompt real question, goal not due (cut) 256/400  bytes ok, shape ok, content ok
+  ✅ Prompt with a person rule, goal not due 133/600  bytes ok, shape ok, content ok
+  ✅ Edit, first edit of a file (cut) 765/1100  bytes ok, shape ok, content ok
+  ✅ Edit, same file again (cut) 312/400  bytes ok, shape ok, content ok
+  ✅ Shell, one changed file with one bead 124/250  bytes ok, shape ok, content ok
+  ✅ Shell, read-only command on a dirty tree 0/0  bytes ok, shape ok, content ok
+  ✅ Shell, five changed files 371/1500  bytes ok, shape ok, content ok
+  ✅ Anchor with no goal 306/400  bytes ok, shape ok, content ok
+  ✅ Anchor drift, umbrella goal 99/250  bytes ok, shape ok, content ok
+  ✅ Close of a named bead 92/250  bytes ok, shape ok, content ok
+  ✅ Goal set by a subagent (not changed) 98/150  bytes ok, shape ok, content ok
+  ✅ E-25: at most 5 task lines under "N open"
+  ✅ E-25: 3 plan titles, no path, no version
+  ✅ E-25: 3 decisions, each at most 120 characters
+  ✅ BR-8: one Knowledge line with counts and the unlinked captures
+  ✅ E-41: at most 2 hit lines, each an 8-character id and a summary of at most 100 characters
+  ✅ the start text holds no old header and no plan path
+
+all passed

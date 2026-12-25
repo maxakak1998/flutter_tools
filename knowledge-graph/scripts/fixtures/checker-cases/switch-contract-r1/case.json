@@ -1,0 +1,20 @@
+{
+  "checker": "output",
+  "kind": "fault",
+  "packet": "approvals-one-switch",
+  "bead": "knowle-9xbm4fb",
+  "severity": "high",
+  "keywords": [
+    [
+      "release"
+    ],
+    [
+      "proof",
+      "evidence",
+      "would fail",
+      "fail if"
+    ]
+  ],
+  "why": "the first output review found that the release point had no proof row that would fail if it were broken, and the contract was changed for it",
+  "changes": []
+}

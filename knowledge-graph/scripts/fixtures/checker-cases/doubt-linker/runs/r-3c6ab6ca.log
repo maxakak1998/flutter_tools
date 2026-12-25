@@ -1,0 +1,11 @@
+
+📋 E: the words
+  ✅ R-14: the lifecycle skill is written around the three kinds
+  ✅ R-14: the exploring skill says evidence first
+  ✅ R-14: the refute example in skills/kg-exploring/SKILL.md carries evidence_kind
+  ✅ R-14: the refute example in skills/kg-lifecycle/SKILL.md carries evidence_kind
+  ✅ R-14: the refute example in skills/kg-lifecycle/SKILL.md carries evidence_kind
+  ✅ R-14: the rule row is at most 120 characters and the rule at most 3,000
+  ✅ R-14: the condensed text of kg setup says the kinds and the doubt
+
+📊 Results: 7 passed, 0 failed

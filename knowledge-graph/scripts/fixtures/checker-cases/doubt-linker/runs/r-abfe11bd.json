@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-17"
+  ],
+  "command": "npx tsx scripts/team-onboarding-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:15:07.491Z",
+  "duration_ms": 529158,
+  "output_sha256": "e48cf92dd4c27d249b63233dff6e98857c2f080fb97212daee9d2ee77cfca7ef",
+  "output_bytes": 17903,
+  "tail": "  ok   B: no \"command not found\": SubagentStop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-nudge-subagent-learning.sh\n  ok   B: exit 0: SubagentStop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-session-end-cleanup.sh\n  ok   B: no \"command not found\": SubagentStop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-session-end-cleanup.sh\n  ok   B: exit 0: UserPromptSubmit||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-sync-conflict-check.sh\n  ok   B: no \"command not found\": UserPromptSubmit||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-sync-conflict-check.sh\n  ok   B: exit 0: UserPromptSubmit||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh context\n  ok   B: no \"command not found\": UserPromptSubmit||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh context\n  ok   B: kg-collect-plan-findings.sh without kg exits 0 and says so\n  ok   B: kg-collect-plan-findings.sh with kg on PATH still blocks (exit 2)\n  ok   B: kg-run.sh prime prints the install line\n\n[Part E2] ARTIFACTS_HASH (R9: one format, one artifact set)\n  ok   E2: the shipped artifacts hash equals ARTIFACTS_HASH (after changing an artifact: raise KG_FORMAT, set ARTIFACTS_HASH)\n  ok   E2: ARTIFACTS_HASH changed since the branch point, so KG_FORMAT must be raised\n  ok   E2: a repo with one commit and no origin/main is skipped with a note\n  ok   E2: a committed hash change without a KG_FORMAT raise fails\n  ok   E2: a hash change with a KG_FORMAT raise passes\n\nResults: 181 passed, 0 failed\n",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-abfe11bd"
+}

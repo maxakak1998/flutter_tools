@@ -1,0 +1,123 @@
+
+📋 A: kg change ask
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-hAIF5z/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-hAIF5z/work
+  ❌ R-1: ask epic with agent prints the agent line, exit 0, writes nothing — 0 asked 6ae2e5a5: epic for knowle-fix0001 | next: start kg change wait 6ae2e5a5 as a background command, end your message with the line "Approve epic 6ae2e5a5?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve 6ae2e5a5" / "duyệt 6ae2e5a5" / "duyet 6ae2e5a5" at any time; "reject 6ae2e5a5" rejects
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+
+  ❌ R-1: ask output with agent prints the agent line, exit 0, writes nothing — 0 asked 24f11e32: output for bulk-export | next: start kg change wait 24f11e32 as a background command, end your message with the line "Approve output 24f11e32?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve 24f11e32" / "duyệt 24f11e32" / "duyet 24f11e32" at any time; "reject 24f11e32" rejects
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+
+  ❌ R-1: ask handover with agent prints the agent line, exit 0, writes nothing — 0 asked 4a07884c: handover for bulk-export | next: start kg change wait 4a07884c as a background command, end your message with the line "Approve handover 4a07884c?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve 4a07884c" / "duyệt 4a07884c" / "duyet 4a07884c" at any time; "reject 4a07884c" rejects
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+
+  ✅ R-2: ask epic with owner writes one pending record
+  ✅ R-2: ask output with owner writes one pending record
+  ✅ R-2: ask handover with owner writes one pending record
+  ❌ R-9: ask release with agent prints the agent line and writes no record — asked 7eb6db09: release for dev:cccccccccccccccccccccccccccccccccccccccc | next: start kg change wait 7eb6db09 as a background command, end your message with the line "Approve release 7eb6db09?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve 7eb6db09" / "duyệt 7eb6db09" / "duyet 7eb6db09" at any time; "reject 7eb6db09" rejects
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+
+  ❌ R-9: ask release with unset prints the agent line and writes no record — asked 053c8efb: release for dev:cccccccccccccccccccccccccccccccccccccccc | next: start kg change wait 053c8efb as a background command, end your message with the line "Approve release 053c8efb?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve 053c8efb" / "duyệt 053c8efb" / "duyet 053c8efb" at any time; "reject 053c8efb" rejects
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+
+  ✅ R-9: ask release with owner writes one pending record
+
+📋 E-2, E-3, E-4, E-5
+  ✅ E-2: ask handover with no packet on the branch refuses as before, no record
+  ✅ E-3: an unknown point is the usage error, exit 2
+  ❌ E-4: an old pending record stays byte for byte when the point is agent — asked 80064c43: epic for knowle-fix0001 | next: start kg change wait 80064c43 as a background command, end your message with the line "Approve epic 80064c43?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve 80064c43" / "duyệt 80064c43" / "duyet 80064c43" at any time; "reject 80064c43" rejects
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+
+  ✅ E-5: the local file raises a shared agent to owner: ask writes the record
+
+📋 R-14: a rejected hand-over of a packet that is not urgent, then handover agent
+  ✅ R-14: setup: with owner the rejected record gives A3
+  ✅ R-14: with handover agent the gate gives no A1, A2 or A3 line
+
+📋 R-6: urgent packet with handover agent
+  ✅ R-6: nothing asked: U1
+  ✅ R-6: ask handover writes a pending record although handover is agent
+  ✅ R-6: the record pending: U1
+  ✅ R-6: the record rejected: U1
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-7ntrG7/work
+  ✅ R-6: rejected record and a saved review of the same change: no U1
+  ✅ R-6: the change edited after the saved review: U2
+  ✅ R-6: the record approved: no U1
+  ✅ R-6: the change edited after the approval: U1
+
+📋 B: settings layers
+  ❌ R-5: nothing set: epic, output and handover are owner, release is agent — agent,agent,agent,agent
+  ✅ R-5: agent in the shared file is the effective value
+  ✅ R-5: owner in the user file is not lowered by the shared agent
+  ❌ R-5: agent in the user layer with the shared file silent leaves owner and names it once (F2) — agent,agent,agent,agent 
+  ❌ R-5: agent in the local layer with the shared file silent leaves owner and names it once (F2) — agent,agent,agent,agent 
+  ❌ R-5: agent in the env layer with the shared file silent leaves owner and names it once (F2) — agent,agent,agent,agent 
+  ❌ E-1: one point set keeps its value, the others are the built-in ones — agent,agent,agent,agent
+  ✅ E-6: the same set with --local is refused
+  ❌ E-6: after the shared set, ask epic prints the agent line — set pr.approvals.epic = "agent" in .knowledge-graph/settings.json (shared): $TMPDIR/kg-switch-e6-FRrkFO/work/.knowledge-graph/settings.json
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-e6-FRrkFO/work
+B1 bead knowle-fix0001: not found | fix: create it with issue_create
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-e6-FRrkFO/work
+
+
+📋 C: the gates
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-84aGM3/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-84aGM3/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+  ❌ R-3: with the points unset the commit is refused for epic and output
+  ❌ R-3: kg change gate gives A1 for handover — [knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+info: bead read from the sync folder; an edit not yet exported is not seen
+info: boundaries check off: no modules.import_graph setting
+
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+  ✅ R-4: asked and approved once, two later code commits pass
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+  ✅ R-8: a --review agent packet with epic owner is refused at the commit
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-4eVJzV/work
+  ✅ R-7: an urgent packet is not refused for a missing epic or output approval
+
+📋 D: kg init and this repository
+  ❌ R-10: a new project gets owner, owner, owner, agent — {"epic":"agent","output":"agent","handover":"agent","release":"agent"}
+  ✅ R-10: a project that already has a pr section gets no approval lines
+  ❌ E-7: a shared file with no pr section gets the whole section — {"modules":{"coverage":"on"},"pr":{"version":1,"target_branch":"main","epic_reviewer":{"runner":"claude","model":"opus","timeout_seconds":600,"max_rounds":4},"output_reviewer":{"runner":"claude","model":"opus","timeout_seconds":600,"max_rounds":3},"code_validator":{"runner":"claude","model":"opus","timeout_seconds":1500,"max_diff_bytes":400000,"required":false},"gate":{"accepted_status":["pass"],"require_bead_ref":true},"remote":"origin","body_footer":"","evidence":{"tail_lines":20},"hosts":{"github":[],"gitlab":[]},"grounding":{"min_confidence":0.5,"architect_docs":[]},"runners":{},"approvals":{"epic":"agent","output":"agent","handover":"agent","release":"agent"}}}
+  ❌ R-11: this repository's file holds agent, agent, agent, owner — {"release":"owner"}
+
+📋 E: short texts
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-n-g97nER/work
+  ❌ R-13: the no-packet reminder does not say the person reviews — No packet on main: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.
+  ❌ R-13: the Review: agent line names the extra checks — Review: agent (the agent review stands in for the person's; validation is required, rules V4 and V5)
+
+📋 F: skill, spec and docs
+  ❌ R-12: skill says what owner and agent mean
+  ❌ R-12: skill does not say to ask whatever pr.approvals says
+  ❌ R-12: spec section 1 says what owner and agent mean
+  ✅ R-12: spec section 1 does not say to ask whatever pr.approvals says
+  ❌ R-12: spec section 3 says what owner and agent mean
+  ❌ R-12: spec section 3 does not say to ask whatever pr.approvals says
+  ❌ R-12: docs/cli.md change ask row says what owner and agent mean
+  ❌ R-12: docs/cli.md change ask row does not say to ask whatever pr.approvals says
+  ❌ R-12: .claude/rules/pr-flow.md says what owner and agent mean
+  ✅ R-12: .claude/rules/pr-flow.md does not say to ask whatever pr.approvals says
+  ❌ R-12: the skill no longer says "No exception."
+  ❌ R-12: the skill says "`--review agent` decides no stop"
+  ❌ R-12: the skill says "only on the person's words"
+  ❌ R-12: the skill says "no waiver for one piece of work"
+
+26 passed, 31 failed

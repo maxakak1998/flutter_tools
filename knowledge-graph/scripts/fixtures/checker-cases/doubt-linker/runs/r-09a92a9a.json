@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-7"
+  ],
+  "command": "npx tsx scripts/evidence-doubt-test.ts F",
+  "exit_code": 0,
+  "started_at": "2026-12-24T15:07:40.469Z",
+  "duration_ms": 13859,
+  "output_sha256": "8b123a8247d0bbccbb6fc8e867b23a8a51b4fcb9a4c8c9317fc90c8d49dbd57b",
+  "output_bytes": 1582,
+  "tail": "  ✅ R-5: guard: kg issue show without a doubt is byte-identical to the old code's\n  ✅ R-5: guard: kg query without a doubt is byte-identical to the old code's\n  ✅ R-5: guard: prompt hook without a doubt is byte-identical to the old code's\n  ✅ R-5: guard: session start without a doubt is byte-identical to the old code's\n  ✅ R-5: guard: the close confirm list has no doubt line\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-f-0oNTFZ/work/.knowledge-graph/data/knowledge\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] Daemon spawned on port 65247\n  ✅ R-5: edit hook shows the doubt line once per doubted note (3)\n  ✅ R-5: kg issue show shows the doubt line once per doubted note (2)\n  ✅ R-5: kg query shows the doubt line once per doubted note (3)\n  ✅ R-5: prompt hook shows the doubt line once per doubted note (1)\n  ✅ R-5: session start shows the doubt line once per doubted note (1)\n  ✅ R-5: the confirm list of a bead close shows it once\n[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-doubt-f2-IkvVoG/work/.knowledge-graph/data/knowledge\n[knowledge-graph] KuzuStorage closed\n[knowledge-graph] Daemon spawned on port 65271\n  ✅ R-2: the close confirm list leaves the refuted rule out\n\n📊 Results: 13 passed, 0 failed",
+  "diff_hash": "sha256:871f3a7ea9582073377085098f1cfa9a410d814698e7d72caa8a8aef9f587212",
+  "head_sha": "837d076754b628e8317ec70639901fd4edc36e89",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-09a92a9a"
+}

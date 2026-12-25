@@ -1,0 +1,34 @@
+Trial edits of R-8 made 2026-12-24T20:47:51Z on commit 13a9c91; both are undone
+
+## Trial A: a new option --trial of kg change evidence sync (handler spec and help line)
+files changed:
+knowledge-graph/src/pr/commands/evidence.ts
+diff --git a/knowledge-graph/src/pr/commands/evidence.ts b/knowledge-graph/src/pr/commands/evidence.ts
+index 517bcb0..9817889 100644
+--- a/knowledge-graph/src/pr/commands/evidence.ts
++++ b/knowledge-graph/src/pr/commands/evidence.ts
+@@ -56 +56 @@ export const commands: Record<string, Handler> = {
+-      const { flags } = parseFlags(rest, { packet: 'string' });
++      const { flags } = parseFlags(rest, { packet: 'string', trial: 'bool' });
+@@ -127 +127 @@ export const usage: Record<string, string> = {
+-  evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID] | show [--row IDS] [--packet ID]',
++  evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID] [--trial] | show [--row IDS] [--packet ID]',
+tsc 0
+
+## Trial B: a new option --trial of kg change lint (handler spec and help line)
+files changed:
+knowledge-graph/src/pr/commands/checks.ts
+diff --git a/knowledge-graph/src/pr/commands/checks.ts b/knowledge-graph/src/pr/commands/checks.ts
+index 3b5b00d..08936db 100644
+--- a/knowledge-graph/src/pr/commands/checks.ts
++++ b/knowledge-graph/src/pr/commands/checks.ts
+@@ -38 +38 @@ export const commands: Record<string, Handler> = {
+-    const { flags } = parseFlags(args, { packet: 'string', complete: 'bool', planning: 'bool', json: 'bool' });
++    const { flags } = parseFlags(args, { packet: 'string', complete: 'bool', planning: 'bool', json: 'bool', trial: 'bool' });
+@@ -65 +65 @@ export const usage: Record<string, string> = {
+-  lint: 'usage: kg change lint [--packet ID] [--complete | --planning] [--json]',
++  lint: 'usage: kg change lint [--packet ID] [--complete | --planning] [--json] [--trial]',
+tsc 0
+
+Files in common: none; src/pr/cli.ts in neither. After undo: git status --short
+(end)

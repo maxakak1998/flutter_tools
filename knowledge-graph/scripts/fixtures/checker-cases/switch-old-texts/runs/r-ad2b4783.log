@@ -1,0 +1,5 @@
+logs: $TMPDIR//kg-suite.t09IAc
+PASS scripts/worktree-hook-test.ts 79s 29/0
+PASS scripts/goal-test.ts 196s -
+PASS scripts/pr-agent-review-test.ts 213s 121/0
+WALL 221s

@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-5"
+  ],
+  "command": "npx tsx scripts/pr-cli-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:51:09.601Z",
+  "duration_ms": 40422,
+  "output_sha256": "d8d0fb79c9c2197a0bd586461810c6478428d5d556d3328e512fa210489b3125",
+  "output_bytes": 5641,
+  "tail": "  ✅ kg change epic review --help changes no file (no packet, no daemon files)\n  ✅ kg change evidence run --help prints its usage on stdout and exits 0\n  ✅ kg change evidence run --help changes no file (no packet, no daemon files)\n  ✅ kg change evidence attach --help prints its usage on stdout and exits 0\n  ✅ kg change evidence attach --help changes no file (no packet, no daemon files)\n  ✅ kg change bead write --help prints its usage on stdout and exits 0\n  ✅ kg change bead write --help changes no file (no packet, no daemon files)\n  ✅ kg change bead refresh --help prints its usage on stdout and exits 0\n  ✅ kg change bead refresh --help changes no file (no packet, no daemon files)\n  ✅ kg change todo sync --help prints its usage on stdout and exits 0\n  ✅ kg change todo sync --help changes no file (no packet, no daemon files)\n  ✅ kg change templates show --help prints its usage on stdout and exits 0\n  ✅ kg change templates show --help changes no file (no packet, no daemon files)\n  ✅ kg change templates init --help prints its usage on stdout and exits 0\n  ✅ kg change templates init --help changes no file (no packet, no daemon files)\n  ✅ kg change new <slug> --bead B --help still prints the usage of new\n  ✅ a --help after -- belongs to the command, not to kg\n  ✅ serve:PORT parsing is unchanged for other commands\n\n📊 Results: 79 passed, 0 failed",
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-ab93bf4e"
+}

@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-7"
+  ],
+  "command": "npx tsx scripts/coverage-close-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T20:52:30.705Z",
+  "duration_ms": 42172,
+  "output_sha256": "42cecef2709d2862c1070b00714d37bd861a2b8f7984f5182a63a86e4ea93132",
+  "output_bytes": 4609,
+  "tail": "  ✅ the record file is coverage-<hash16>.json\n  ✅ the next: line names the umbrella and the first 12 hex characters of the record hash\n  ✅ a fail: exit 1, no next: line\n  ✅ a re-review: the earlier findings and the changes are in the folder, the answer is shown\n  ✅ R-2, R-3: --answer P1 after the umbrella text changed: exit 2, no start, no earlier finding to answer\n  ✅ R-2: the run without answers is a re-review with EPIC_CHANGES.md\n  ✅ an error run: exit 4, the record keeps the error, no next: line\n  ✅ pr.output_reviewer.model sonnet refuses the coverage review before any start\n\n📋 Part C: no close call, and the three texts (T-4.1, R-11, R-12)\n  ✅ R-11: src/pr/coverage.ts and the coverage command call no issue_close or issue_update and import neither close-gate nor tools/issue\n  ✅ R-11: the next: message string is no call (the pattern looks for a daemon request, not the bare word)\n  ✅ R-11: the pattern does match a request naming the method and an import of tools/issue\n  ✅ R-12: skills/kg-work/SKILL.md: the umbrella row names kg change coverage review before the consent line\n  ✅ R-12: .claude/skills/kg-work/SKILL.md: the umbrella row names kg change coverage review before the consent line\n  ✅ R-12: the issue_close description sends an umbrella to kg change coverage review before the consent\n  ✅ R-5: the issue_close description: merged_change needs no consent, no_packet_reason needs the person's consent\n  ✅ R-4: the docs/cli.md coverage row names the capture command with workflowName\n\n59 passed, 0 failed",
+  "diff_hash": "sha256:2391e1acf2829e2f6ea7cf6536691620f46393f46b61e35c142cdc24f1b55130",
+  "head_sha": "13a9c911fcd01ddd00389e33a41f064e0d13257a",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-47dd08c1"
+}

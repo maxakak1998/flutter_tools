@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-8"
+  ],
+  "steps": "git diff origin/main -- .claude/hooks/kg-tool-guard.sh scripts/setup-hooks.sh, after the rebase onto origin/main 019a221",
+  "by": "session:author",
+  "file_name": "evidence/2937134f-ev8.txt",
+  "file_kind": "log",
+  "file_sha256": "2937134fa1b3ce029eaea7457282d30fdb4a47453d792659d47a2475490fb1dd",
+  "file_bytes": 962,
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:25:58.170Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:cf3916857f0ccfed32db4abb897eef4f9def338ab3e7dced9cd06cf002488abc",
+  "head_sha": "dacec07d9701e6646094a552d92252467b5517b5",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-098c020a"
+}

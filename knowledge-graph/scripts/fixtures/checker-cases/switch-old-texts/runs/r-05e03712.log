@@ -1,0 +1,18 @@
+
+📋 F: skill, spec and docs
+  ✅ R-12: skill says what owner and agent mean
+  ✅ R-12: skill does not say to ask whatever pr.approvals says
+  ✅ R-12: spec section 1 says what owner and agent mean
+  ✅ R-12: spec section 1 does not say to ask whatever pr.approvals says
+  ✅ R-12: spec section 3 says what owner and agent mean
+  ✅ R-12: spec section 3 does not say to ask whatever pr.approvals says
+  ✅ R-12: docs/cli.md change ask row says what owner and agent mean
+  ✅ R-12: docs/cli.md change ask row does not say to ask whatever pr.approvals says
+  ✅ R-12: .claude/rules/pr-flow.md says what owner and agent mean
+  ✅ R-12: .claude/rules/pr-flow.md does not say to ask whatever pr.approvals says
+  ✅ R-12: the skill no longer says "No exception."
+  ✅ R-12: the skill says "`--review agent` decides no stop"
+  ✅ R-12: the skill says "only on the person's words"
+  ✅ R-12: the skill says "no waiver for one piece of work"
+
+14 passed, 0 failed

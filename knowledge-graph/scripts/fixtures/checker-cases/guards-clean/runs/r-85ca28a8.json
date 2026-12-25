@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-7"
+  ],
+  "command": "npx tsx scripts/tool-guard-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-24T22:22:03.361Z",
+  "duration_ms": 192187,
+  "output_sha256": "766b3ecb180ae765b5d700332e61fe2d35d96f5881511f95dd291621be4e7d7d",
+  "output_bytes": 185,
+  "tail": "[topics mark: E-8]\n[source and category]\n[entities]\n[promote and validate]\n[three faults in one store: E-9]\n[without jq: E-11]\n[agent id: E-10]\n[one registration]\n\n110 passed, 0 failed",
+  "diff_hash": "sha256:cf3916857f0ccfed32db4abb897eef4f9def338ab3e7dced9cd06cf002488abc",
+  "head_sha": "dacec07d9701e6646094a552d92252467b5517b5",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-85ca28a8"
+}
