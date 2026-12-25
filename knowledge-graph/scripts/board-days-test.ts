@@ -351,7 +351,7 @@ function pageChecks(): void {
   assert(empty.includes('class="well"') && !empty.includes('class="day"'), 'board-days E-14: an empty column keeps its empty box and has no heading');
   const odd = page([card('w-1', 'weird', m('started', '2026-12-24T03:00:00.000Z'))]);
   eq(flow(odd, 'unknown'), ['#2026-12-24 1', 'w-1'], 'board-days E-15: a card of the Unknown stage column stands under its day');
-  assert(/Open<\/span><span class="count">7</.test(order.replace(/To do/, 'Open')), 'board-days R-6: the column head counts all its cards');
+  assert(/<span>To do<\/span><span class="count">7</.test(order), 'board-days R-6: the column head counts all its cards');
 
   console.error('board-days R-7: Done');
   // today is 2026-12-25 in Vietnam: the window starts at 2026-12-19 00:00 local = 2026-12-18T17:00Z

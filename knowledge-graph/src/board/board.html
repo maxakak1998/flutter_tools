@@ -87,6 +87,11 @@ button.partof:hover .ptitle { text-decoration: underline; }
 .card .l1 .ref { flex: 1; min-width: 0; }
 .card .ctitle { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0; font-weight: 500; }
 .card .l3 { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 12px; }
+.card .when { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* padding, not margin: a card's 8px bottom margin adds to it (margins would collapse), 28px from the day above */
+.day { display: flex; align-items: center; gap: 8px; margin: 0; padding: 20px 0 6px; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.day .count { font-family: var(--mono); }
+.colhead + .day { padding-top: 0; }
 .older { margin: 0 0 8px; }
 .older button { display: flex; align-items: center; gap: 8px; height: 24px; font-size: 12px; color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: block; }
@@ -145,7 +150,8 @@ a { color: var(--accent); }
 var STAGES = [['open', 'To do'], ['planned', 'Planned'], ['building', 'Building'], ['change_open', 'Change open'], ['merged', 'Merged'], ['closed', 'Done']];
 var STAGE_WORD = {};
 STAGES.forEach(function (s) { STAGE_WORD[s[0]] = s[1]; });
-var DONE_WINDOW_MS = 7 * 24 * 3600 * 1000;
+/** Done shows today and this many days before it; the rest is folded. */
+var DONE_DAYS_BACK = 6;
 var VERDICT_WORD = { pass: 'passed', needs_review: 'needs review', fail: 'failed', none: 'not reviewed yet' };
 var APPROVAL_WORD = { approved: 'approved', waiting: 'waits for your approval', rejected: 'rejected', changed: 'changed after the question to you, not approved yet', unknown: 'approval not known on this machine', urgent: 'part of your one review of this urgent change', not_asked: 'not approved yet (you have not been asked)' };
 
@@ -199,6 +205,44 @@ function projectFromHash(h) {
 }
 function prioRank(p) { var i = ['p0', 'p1', 'p2', 'p3'].indexOf(p); return i === -1 ? 4 : i; }
 function cardSort(a, b) { return prioRank(a.priority) - prioRank(b.priority) || String(a.ref).localeCompare(String(b.ref), 'en', { numeric: true }); }
+// The time a card moved into its column (`moved` of the reader), in the browser's time zone: kind -> [word, where the time comes from].
+var MOVED = {
+  created: ['created', 'When the bead was created.'],
+  planned: ['planned', 'When its packet was opened, or its first task entry was made.'],
+  started: ['started', 'The first sign of work that is on record.'],
+  started_saved: ['started', 'The last save of its first finished task entry. A later edit of that entry can make it too late.'],
+  ready: ['ready', 'When the change was handed over or its address was recorded, whichever came last.'],
+  merged: ['merged', 'The merge that brought the change into the main code, as git shows it.'],
+  last_commit: ['last commit', 'The change was added without a merge of its own: the time of its last commit.'],
+  closed: ['closed', 'When the bead was closed.'],
+  closed_saved: ['closed', 'The last save on the day the bead was closed. The exact time was not recorded, and an edit later that day can make it too late.'],
+  closed_day: ['closed', 'The day of the closing line, in universal time.'],
+  changed: ['last changed', 'The last save of the bead. The time of closing was not recorded.']
+};
+function two(n) { return (n < 10 ? '0' : '') + n; }
+function dayText(t) { return t.getFullYear() + '-' + two(t.getMonth() + 1) + '-' + two(t.getDate()); }
+/** What can be said of a `moved`: {day, ms, text, title}; day and ms are null when unknown (ms also for a day-only card). */
+function movedInfo(moved) {
+  var kind = moved && Object.prototype.hasOwnProperty.call(MOVED, moved.kind) ? moved.kind : null;
+  var t = kind && moved.at ? new Date(moved.at) : null;
+  if (t && !isNaN(t.getTime())) return { day: dayText(t), ms: t.getTime(), text: MOVED[kind][0] + ' ' + dayText(t) + ' ' + two(t.getHours()) + ':' + two(t.getMinutes()), title: MOVED[kind][1] };
+  if (kind === 'closed_day' && /^\d{4}-\d{2}-\d{2}$/.test(moved.day)) return { day: moved.day, ms: null, text: 'closed ' + moved.day + ', time not recorded', title: MOVED[kind][1] };
+  return { day: null, ms: null, text: 'time not known', title: 'No readable time is on record.' };
+}
+function dayOf(moved) { return movedInfo(moved).day; }
+function movedLine(moved) { var i = movedInfo(moved); return { text: i.text, title: i.title }; }
+/** The cards of a column by day, newest day first, "No date" (day null) last; in a day the newest first, then the cards with no time. */
+function dayGroups(beads) {
+  var by = {};
+  beads.forEach(function (b) { var d = dayOf(b.moved) || ''; (by[d] || (by[d] = [])).push(b); });
+  var newest = function (a, b) {
+    var x = movedInfo(a.moved).ms, y = movedInfo(b.moved).ms;
+    if (x !== y) return x === null ? 1 : y === null ? -1 : y - x;
+    return cardSort(a, b);
+  };
+  // '' (no day) sorts below every date
+  return Object.keys(by).sort().reverse().map(function (d) { return { day: d || null, beads: by[d].sort(newest) }; });
+}
 /** One entry per project, in row order: active or waiting projects first (newest work first, no work last), then the rest. */
 function projectCards(data) {
   var counts = {}, waits = {};
@@ -296,7 +340,7 @@ function cardHtml(b, ui, nowIso, fam, by) {
     '<button class="cmain" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
     '<span class="l1"><span class="ref">' + esc(b.ref) + '</span>' + prioIcon(b.priority) +
     (b.blocked ? '<span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>' : '') + '</span>' +
-    '<span class="ctitle">' + esc(b.title) + '</span>' + (l3.length ? '<span class="l3">' + l3.join('') + '</span>' : '') + (inFam ? '<span class="sr">in the open family</span>' : '') + '</button>' +
+    '<span class="ctitle">' + esc(b.title) + '</span>' + (l3.length ? '<span class="l3">' + l3.join('') + '</span>' : '') + (inFam ? '<span class="sr">in the open family</span>' : '') + '<span class="when" title="' + esc(movedLine(b.moved).title) + '">' + esc(movedLine(b.moved).text) + '</span></button>' +
     partRow(b, by || {}) + '</article>';
 }
 function waitingRow(r) {
@@ -497,7 +541,6 @@ function staleCodeLine() { return '<p class="note" role="status">This board runs
 /** Nothing answers at this address: say so, with the time of the cards on screen (the last good answer's generated_at). */
 function stoppedLine(d) {
   var t = d && d.generated_at ? new Date(d.generated_at) : null;
-  var two = function (n) { return (n < 10 ? '0' : '') + n; };
   var at = t && !isNaN(t.getTime()) ? ': what you see is from ' + two(t.getHours()) + ':' + two(t.getMinutes()) : '';
   return '<p class="note stopped" role="status">kg board has stopped' + at + '. Start kg board again; this tab picks it up when it runs at this address.</p>';
 }
@@ -544,18 +587,24 @@ function renderBoard(data, ui) {
       var all = st[0] === '' ? unknown : mine.filter(function (b) { return b.stage === st[0]; });
       var shown = all, hidden = [];
       if (st[0] === 'closed') {
-        var gen = Date.parse(nowIso);
-        var when = function (b) { var t = Date.parse(b.closed_at); return isNaN(t) ? null : t; };
-        shown = all.filter(function (b) { var t = when(b); return t !== null && gen - t <= DONE_WINDOW_MS; }).sort(function (a, b) { return when(b) - when(a); });
-        hidden = all.filter(function (b) { return shown.indexOf(b) === -1; }).sort(function (a, b) { return (when(b) || 0) - (when(a) || 0); });
-      } else shown = all.slice().sort(cardSort);
+        var gen = new Date(nowIso);
+        var from = dayText(new Date(gen.getFullYear(), gen.getMonth(), gen.getDate() - DONE_DAYS_BACK));
+        shown = all.filter(function (b) { var d = dayOf(b.moved); return d !== null && d >= from; });
+        hidden = all.filter(function (b) { return shown.indexOf(b) === -1; });
+      }
+      var groups = function (list) {
+        return dayGroups(list).map(function (g) {
+          return '<h3 class="day"><span>' + esc(g.day || 'No date') + '</span><span class="count">' + g.beads.length + '</span></h3>' +
+            g.beads.map(function (b) { return cardHtml(b, ui, nowIso, fam, by); }).join('');
+        }).join('');
+      };
       h += '<section class="col" data-stage="' + (st[0] === '' ? 'unknown' : st[0]) + '"><h2 class="colhead" data-stage="' + (st[0] === '' ? 'unknown' : st[0]) + '">' + (st[0] === '' ? '' : stageIcon(st[0], 0, 0)) + '<span>' + st[1] + '</span><span class="count">' + all.length + '</span></h2>';
       if (all.length === 0) h += '<div class="well"></div>';
-      h += shown.map(function (b) { return cardHtml(b, ui, nowIso, fam, by); }).join('');
+      h += groups(shown);
       if (hidden.length) {
         var open = !!(ui && ui.doneOlderOpen);
         h += '<div class="older"><button data-toggle-done-older aria-expanded="' + open + '"><i class="caret" aria-hidden="true"></i><span>' + hidden.length + ' older</span></button></div>';
-        if (open) h += hidden.map(function (b) { return cardHtml(b, ui, nowIso, fam, by); }).join('');
+        if (open) h += groups(hidden);
       }
       h += '</section>';
     });
