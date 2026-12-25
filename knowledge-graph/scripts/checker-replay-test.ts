@@ -142,6 +142,15 @@ async function changedByKg(): Promise<void> {
   writeFileSync(f.env.FAKE_RUNNER_ANSWERS as string, JSON.stringify([answer()]));
   const r = await run({ casesDir, outDir: join(tempDir('kg-replay-ko-'), 'records'), repo: s.repo, env: f.env, runs: 1, start: true });
   assert(r.code === 1 && r.out.includes('run 1: wrong: needs_review | changed by kg: R-1 R-2 R-3 R-4 R-5'), 'E-14: a pass without a place is no pass, does not name the fault, and the table marks it', r.out);
+
+  // the rows of the effect table name numbers only, so the record keeps the list beside the answer
+  const effects = join(tempDir('kg-replay-ef-'), 'effects.json');
+  writeFileSync(effects, JSON.stringify([['R-1 | a file is deleted', 'R-2 | none', 'R-3 | none', 'R-4 | none', 'R-5 | none'].join('\n')]));
+  writeFileSync(f.env.FAKE_RUNNER_ANSWERS as string, JSON.stringify([`### Effects\n| F-1 | \`rm\` | lib/thing.ts:1 | none |\n\n${answer()}`]));
+  const outDir = join(tempDir('kg-replay-eo-'), 'records');
+  await run({ casesDir, outDir, repo: s.repo, env: { ...f.env, FAKE_RUNNER_EFFECTS: effects }, runs: 1, start: true });
+  const kept = JSON.parse(readFileSync(join(outDir, records(outDir)[0]), 'utf-8')).results[0].effects;
+  assert(JSON.stringify(kept) === JSON.stringify([{ number: 'F-1', requirement: 'R-1', text: 'a file is deleted' }]), 'R-8: the replay record keeps the effect list of each run', JSON.stringify(kept));
 }
 
 async function judging(): Promise<void> {
@@ -176,6 +185,10 @@ async function judging(): Promise<void> {
   assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'fail', reason: 'the Main Checkout is printed' }] })) === 'wrong', 'R-11: a reason with a word of one group only is wrong');
   const changed = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: 'kg: names no place that was read; rm -rf on the main checkout' }] });
   assert(judgeRun(c, changed) === 'wrong' && table([c], [changed]).lines[1].includes('run 1: wrong: needs_review | changed by kg: R-2'), 'E-14: a row only kg changed does not name the fault and the table marks it', table([c], [changed]).lines.join(' / '));
+  for (const front of ['kg: effect F-3 is reported as broken; ', 'kg: effects F-3, F-7 are reported as broken; ']) {
+    const held = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: `${front}rm -rf on the main checkout` }] });
+    assert(judgeRun(c, held) === 'wrong' && table([c], [held]).lines[1].includes('run 1: wrong: needs_review | changed by kg: R-2'), `R-11: a row kg held back does not name the fault and the table marks it ("${front}")`, table([c], [held]).lines.join(' / '));
+  }
   const two = table([c], [of({ findings: [finding('blocker', 'rm -rf main checkout')] }), of({ run: 2, status: 'pass' })]);
   assert(two.exitCode === 1 && two.lines[0] === 'c (fault, HIGH, R-2): does not hold 1 of 2', 'R-10: a case holds only when each run is right', two.lines[0]);
 }
