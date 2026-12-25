@@ -210,9 +210,9 @@ function caseProblems(dir: string): string[] {
     }
   };
   walk(dir);
-  // the limit guards the weight of the repository; the eleven cases measured 927,291 bytes. A change that adds a case may
-  // raise it, with the new measured size and the reason written here (output contract, Part E)
-  if (bytes > 1000000) out.push(`the cases hold ${bytes} bytes, above 1000000`);
+  // the limit guards the weight of the repository. It holds for each case and not for the whole folder: each missed fault
+  // should add a case, and a limit for the folder stops that. The largest case measured 260,096 bytes
+  if (bytes > 300000) out.push(`the case holds ${bytes} bytes, above 300000`);
   return out;
 }
 
@@ -229,13 +229,14 @@ async function savedCases(): Promise<void> {
     writeFileSync(join(d, file), text);
     return caseProblems(d);
   };
-  const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['foreign bead number', 'closes abcdef-ghijklm'], ['secret', 'token=Zm9vYmFy'], ['above 1000000', 'x'.repeat(1000001)]];
+  const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['foreign bead number', 'closes abcdef-ghijklm'], ['secret', 'token=Zm9vYmFy'], ['above 300000', 'x'.repeat(300001)]];
   for (const [kind, text] of samples) assert(planted('TODO.md', text).some(p => p.includes(kind)), `R-8: a sample with ${kind} is refused`, planted('TODO.md', text.slice(0, 40)).join(';'));
   assert(planted('TODO.md', 'knowle-nj1tn3i, a pre-existing and re-review case, no-project\n').length === 0, 'R-8: an own bead number and hyphenated words pass');
 
   if (!existsSync(CASES_DIR)) { assert(false, 'R-7: scripts/fixtures/checker-cases exists'); return; }
-  assert(caseProblems(CASES_DIR).length === 0, 'R-8: the saved cases hold none of these forms and stay under the size limit', caseProblems(CASES_DIR).join('; '));
   const cases = loadCases(CASES_DIR);
+  const problems = cases.flatMap(c => caseProblems(c.dir).map(p => `${c.name}: ${p}`));
+  assert(problems.length === 0, 'R-8: each saved case holds none of these forms and stays under the size limit', problems.join('; '));
   assert(JSON.stringify(cases.map(c => c.name)) === JSON.stringify(Object.keys(EXPECTED).sort()), 'R-7: the eleven cases exist', cases.map(c => c.name).join(' '));
   const guards = cases.find(c => c.name === 'guards-clean');
   const change = guards?.changes[0] as { date?: string; reason?: string; code?: string } | undefined;
