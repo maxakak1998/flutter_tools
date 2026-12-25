@@ -1,0 +1,5 @@
+#!/bin/sh
+# The test suite's stand-in for `claude` when a test put no fake of its own on PATH (scripts/fixtures/no-model.ts).
+# `kg change gate` starts the code validator by itself: without this, a test that runs it could pay for a real model.
+echo "kg test guard: no test may start a real model; put a fake claude on PATH (scripts/fixtures/fake-runner.mjs)" >&2
+exit 97

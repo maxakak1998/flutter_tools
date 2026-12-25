@@ -3,7 +3,7 @@
  * The local gate (spec 9.4, tests 14.5 "the check"): S0, lint --complete with slot numbers, S1,
  * B5 at the gate; V1-V3 (task B5); rebind (task B6). Scratch repos from the fixture; no daemon.
  */
-import { readFileSync, writeFileSync, unlinkSync } from 'fs';
+import { readFileSync, writeFileSync, unlinkSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'fs';
@@ -30,6 +30,11 @@ const kgIn = (g: GoodPacket, cwd: string, args: string[]) => {
 };
 const gate = (g: GoodPacket, extra: string[] = []) => kgIn(g, g.root, ['pr', 'gate', ...extra]);
 const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
+/** `kg change gate` starts the validator on a V1 or V2 alone (knowle-u1n678b): with no claude on PATH it refuses and judges again. */
+function noClaude(g: GoodPacket): void {
+  symlinkSync(process.execPath, join(g.repo.tmp, 'node'));
+  g.env.PATH = `${g.repo.tmp}:/usr/bin:/bin`;
+}
 
 console.error('\n📋 the check (task B4)');
 {
@@ -80,6 +85,7 @@ console.error('\n📋 V1-V3 (task B5)');
 {
   const g = await makeGoodPacketCopy({ shared: { code_validator: { required: true }, gate: { accepted_status: ['pass'], require_bead_ref: true } } });
   try {
+    noClaude(g);
     const vName = `${g.set().set.validation_file}.md`;
     const current = async () => {
       const o = await openPacket({ root: g.root, sessionId: '', userFile: userFileOf(g), env: {} });
@@ -91,7 +97,7 @@ console.error('\n📋 V1-V3 (task B5)');
       writeFileSync(join(g.dir, 'verdict.json'), JSON.stringify({ schema: 'kg-pr-verdict/1', mode: 'full', status: 'pass', model_status: 'pass', ...v }, null, 2));
     };
     let r = gate(g);
-    assert(r.status === 1 && /^V1 packet: no local validation \| fix: kg change validate$/m.test(r.out), 'no verdict: V1', r.out);
+    assert(r.status === 1 && /^V1 packet: no local validation \| fix: kg change gate \(it starts the code validator once nothing else is missing\)$/m.test(r.out) && r.out.includes('launcher "claude" for claude is not on PATH'), 'no verdict: V1; without claude the start is refused', r.out);
     const now = await current();
     writeVerdict({ diff_hash: now.diff, packet_hash: now.packet });
     r = gate(g);
@@ -113,7 +119,7 @@ console.error('\n📋 V1-V3 (task B5)');
     const later = await current();
     r = gate(g);
     const short = (h: string) => h.replace(/^sha256:/, '').slice(0, 12);
-    assert(r.status === 1 && r.out.includes(`V2 verdict.json: made for diff ${short(now.diff)} / packet ${short(now.packet)}, the change is now ${short(later.diff)} / ${short(later.packet)} | fix: kg change validate`), 'a commit after the verdict: V2 with both hash pairs', r.out);
+    assert(r.status === 1 && r.out.includes(`V2 verdict.json: made for diff ${short(now.diff)} / packet ${short(now.packet)}, the change is now ${short(later.diff)} / ${short(later.packet)} | fix: kg change gate (it starts the code validator once nothing else is missing)`), 'a commit after the verdict: V2 with both hash pairs', r.out);
   } finally { g.cleanup(); }
 }
 {
@@ -218,6 +224,7 @@ console.error('\n📋 the review stamp holds modules.md (R-8)');
 {
   const g = await makeGoodPacketCopy();
   try {
+    noClaude(g);
     const hashNow = async (): Promise<string> => {
       const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: userFileOf(g), env: {} });
       return packetHash(o, (await readBead(o.project, g.beadRef, '')).bead?.contentSha256 ?? null);

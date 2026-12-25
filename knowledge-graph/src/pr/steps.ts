@@ -6,7 +6,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { healthyDaemonUrl } from './bead.js';
+import { healthyDaemonUrl, readBead } from './bead.js';
+import { validatorNextLine } from './validation-rules.js';
 import { fileDeclaring, lightRolesFor } from './templates.js';
 import { readPacket, writePacket, listPackets, type Opened } from './packet-store.js';
 import { checkTick, formatViolation } from './lint.js';
@@ -157,11 +158,14 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     else ticks[a.tid] = { at: new Date().toISOString(), diff_hash: diff?.hash ?? '', served: Object.fromEntries(task.refs.map(id => [id, sha256Hex(o.model?.byId.get(id)?.text ?? '')])), steps_open: true };
     o.packet.ticks = ticks;
     writePacket(o.dir, o.packet);
-    const s = await syncSteps(await open(), a.sessionId);
+    const now = await open();
+    // knowle-u1n678b BR-7: nothing else names the moment the validation is due
+    const next = a.undo ? null : validatorNextLine(now, diff, (await readBead(now.project, now.packet.bead.ref, a.sessionId)).bead?.contentSha256 ?? null);
+    const s = await syncSteps(now, a.sessionId);
     info.push(...s.lines, ...s.info);
     // BR-3: the tick never starts a daemon; without one the step bead is left as it was, and the person is told how to catch up
     if (!s.synced) info.push(`warning: ${a.tid} is ${a.undo ? 'unticked' : 'ticked'} and its step bead stays ${a.undo ? 'closed' : 'open'} | fix: kg change todo sync inside a Claude Code session of this project`);
-    return { exitCode: 0, info, lines: [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`] };
+    return { exitCode: 0, info, lines: [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`, ...(next ? [next] : [])] };
   } finally {
     // only our own lock: a stale one broken meanwhile belongs to somebody else now
     try { if (readFileSync(join(first.dir, LOCK, 'owner'), 'utf-8') === token) rmSync(join(first.dir, LOCK), { recursive: true, force: true }); } catch { /* already gone */ }

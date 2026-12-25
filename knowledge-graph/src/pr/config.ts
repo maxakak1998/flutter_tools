@@ -14,7 +14,7 @@ export const PR_DEFAULTS = {
   /** The three checkers, each named by its job, with the runner, model and limits it starts with (Epic knowle-8n6fcpe). */
   epic_reviewer: { runner: 'claude', model: 'opus', timeout_seconds: 600, max_rounds: 4 },
   output_reviewer: { runner: 'claude', model: 'opus', timeout_seconds: 600, max_rounds: 3 },
-  code_validator: { runner: 'claude', model: 'opus', timeout_seconds: 1500, max_diff_bytes: 400000, required: false },
+  code_validator: { runner: 'claude', model: 'opus', timeout_seconds: 1500, required: false },
   gate: { accepted_status: ['pass'], require_bead_ref: true },
   remote: 'origin',
   /** A closing line written at the end of the exported change body, inside the measured size; '' = none. */
@@ -50,7 +50,7 @@ const ROLE_KEYS: Record<(typeof CHECKER_ROLES)[number], Record<string, string>> 
   output_reviewer: { runner: 'pr.output_reviewer.runner', model: 'pr.output_reviewer.model', timeout_seconds: 'pr.output_reviewer.timeout_seconds', max_rounds: 'pr.output_reviewer.max_rounds' },
   code_validator: {
     runner: 'pr.code_validator.runner', model: 'pr.code_validator.model', timeout_seconds: 'pr.code_validator.timeout_seconds',
-    max_diff_bytes: 'pr.code_validator.max_diff_bytes', required: 'pr.code_validator.required',
+    required: 'pr.code_validator.required',
   },
 };
 export const roleKey = (role: (typeof CHECKER_ROLES)[number], field: string): string => ROLE_KEYS[role][field];
@@ -58,7 +58,8 @@ export const LISTED_KEYS = CHECKER_ROLES.flatMap(r => [roleKey(r, 'runner'), rol
 
 /**
  * The one table of old names (Epic knowle-8n6fcpe, BR-8): each old dotted key and the new keys it stands for. Every reader,
- * writer, migration and docs test uses it; old names stay readable with no end date.
+ * writer, migration and docs test uses it; old names stay readable with no end date. An empty list is a retired key:
+ * readers drop it without a line and `kg init` removes it (knowle-u1n678b).
  */
 export const OLD_NAMES: Record<string, string[]> = {
   'pr.steps.review.runner': ['pr.epic_reviewer.runner', 'pr.output_reviewer.runner'],
@@ -66,7 +67,8 @@ export const OLD_NAMES: Record<string, string[]> = {
   'pr.steps.validate.runner': ['pr.code_validator.runner'],
   'pr.runners.claude.model': ['pr.code_validator.model'],
   'pr.validator.timeout_seconds': ['pr.code_validator.timeout_seconds'],
-  'pr.validator.max_diff_bytes': ['pr.code_validator.max_diff_bytes'],
+  'pr.validator.max_diff_bytes': [],
+  'pr.code_validator.max_diff_bytes': [],
   'pr.gate.require_validation': ['pr.code_validator.required'],
 };
 

@@ -9,6 +9,7 @@ import { resumeList, resumeLine, resumeHeader } from '../resume.js';
 import { openPacket } from '../packet-store.js';
 import { readBead } from '../bead.js';
 import { verdictLine } from '../validate.js';
+import { validatorNextLine } from '../validation-rules.js';
 import { listRows, formatRow } from '../pr-list.js';
 import { EXIT, out, err, startDir, parseFlags, requireAdopted, openParsed, type Handler } from './shared.js';
 
@@ -36,7 +37,7 @@ export const commands: Record<string, Handler> = {
     // a branch with no packet yet is the normal first state, not a failure (Epic knowle-8fcunma): same line, exit 0
     if (r.exitCode === 2 && r.lookup === 'none' && !packetId) { for (const l of r.lines) out(l); return EXIT.OK; }
     if (r.exitCode === 2 || r.exitCode === 4) { for (const l of r.lines) out(l); return r.exitCode; }
-    const o = await openPacket({ root: startDir(), packetId, check: fullTemplateCheck });
+    const o = await openPacket({ root: startDir(), packetId, check: fullTemplateCheck, parse: true });
     const { slots, other } = slotStates(o, r.violations);
     if (flags.json) {
       out(JSON.stringify({ packet: o.packet.id, mode: o.packet.mode, branch: o.packet.branch, target: o.packet.target, bead: o.packet.bead, slots, other, info: r.info }, null, 2));
@@ -52,8 +53,11 @@ export const commands: Record<string, Handler> = {
     if (other) out(`  other: ${other} problems`);
     let sd: ReturnType<typeof packetDiffHash> | null = null;
     try { sd = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet); } catch { /* lint reported X0 */ }
-    const vl = verdictLine(o, sd, (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null);
+    const beadSha = (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null;
+    const vl = verdictLine(o, sd, beadSha);
     if (vl) out(vl);
+    const next = validatorNextLine(o, sd, beadSha);
+    if (next) out(next);
     out('Next: kg change lint --complete (lists each problem with its fix).');
     for (const l of r.info) err(l);
     return r.exitCode;

@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { sha256Hex, type DiffHash } from './diff-hash.js';
-import type { Violation } from './lint.js';
+import { formatViolation, type Violation } from './lint.js';
 import type { Opened } from './packet-store.js';
 import { getSetting } from './settings.js';
 import { BYPASS_PREFIX } from './evidence.js';
@@ -45,21 +45,44 @@ export function modelFamily(name: string | undefined): string {
   return /(opus|sonnet|haiku|fable)/.exec(n)?.[1] ?? n;
 }
 
+const GATE_FIX = 'kg change gate (it starts the code validator once nothing else is missing)';
+/** The next step once every task is ticked and there is no valid result, printed by the tick and by `kg change status` (knowle-u1n678b). */
+export const NEXT_LINE = 'every task is ticked | next: kg change lint --complete, then kg change gate in the background: it runs the code validator; a draft does not wait';
+
+/** The error of a validator run made on this very diff and packet, else null: that state is not run again by itself. */
+export function errorResult(o: Opened, diff: DiffHash | null, beadSha: string | null): { code: string; message: string } | null {
+  let v: { status?: string; diff_hash?: string; packet_hash?: string; error?: { code?: string; message?: string } | null };
+  try { v = JSON.parse(readFileSync(join(o.dir, 'verdict.json'), 'utf-8')); } catch { return null; }
+  if (v.status !== 'error' || v.diff_hash !== (diff?.hash ?? '') || v.packet_hash !== packetHash(o, beadSha)) return null;
+  return { code: v.error?.code ?? 'error', message: (v.error?.message ?? '').split('\n')[0].slice(0, 80) };
+}
+
+/** The line that follows the last tick: null while a task is open or once a result is there; the V1 error line after a failed run. */
+export function validatorNextLine(o: Opened, diff: DiffHash | null, beadSha: string | null): string | null {
+  const tasks = o.model?.byRole.tasks ?? [];
+  if (!tasks.length || tasks.some(t => !t.checked)) return null;
+  const v = rulesV(o, diff, beadSha)[0];
+  if (!v || (v.rule !== 'V1' && v.rule !== 'V2')) return null;
+  return errorResult(o, diff, beadSha) ? formatViolation(v) : NEXT_LINE;
+}
+
 /** V1-V3 (spec 9.4), when code_validator.required is on (a local file may turn it on, never off) or the packet is in autonomy mode, which adds V4. */
 export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
   const agent = o.packet.review_mode === 'agent';
   if (getSetting(o.settings, 'pr.code_validator.required') !== true && !agent) return [];
+  const failedRun = errorResult(o, diff, beadSha);
+  if (failedRun) return [{ rule: 'V1', file: 'packet', reason: `the last validation ended with ${failedRun.code}: ${failedRun.message}`, fix: 'remove the cause, then kg change validate' }];
   const vName = `${o.set.set.validation_file}.md`;
   const verdictPath = join(o.dir, 'verdict.json');
-  if (!existsSync(join(o.dir, vName)) || !existsSync(verdictPath)) return [{ rule: 'V1', file: 'packet', reason: 'no local validation', fix: 'kg change validate' }];
+  if (!existsSync(join(o.dir, vName)) || !existsSync(verdictPath)) return [{ rule: 'V1', file: 'packet', reason: 'no local validation', fix: GATE_FIX }];
   let verdict: { diff_hash?: string; packet_hash?: string; mode?: string; status?: string; model?: string };
   try { verdict = JSON.parse(readFileSync(verdictPath, 'utf-8')); }
-  catch (e) { return [{ rule: 'V1', file: 'verdict.json', reason: `does not parse: ${(e as Error).message}`, fix: 'kg change validate' }]; }
+  catch (e) { return [{ rule: 'V1', file: 'verdict.json', reason: `does not parse: ${(e as Error).message}`, fix: GATE_FIX }]; }
   const ph = packetHash(o, beadSha);
   const dh = diff?.hash ?? '';
   if (verdict.diff_hash !== dh || verdict.packet_hash !== ph || verdict.mode !== o.packet.mode) {
     const mode = verdict.mode !== o.packet.mode ? ` in mode ${verdict.mode}` : '';
-    return [{ rule: 'V2', file: 'verdict.json', reason: `made for diff ${short(verdict.diff_hash)} / packet ${short(verdict.packet_hash)}${mode}, the change is now ${short(dh)} / ${short(ph)}`, fix: 'kg change validate' }];
+    return [{ rule: 'V2', file: 'verdict.json', reason: `made for diff ${short(verdict.diff_hash)} / packet ${short(verdict.packet_hash)}${mode}, the change is now ${short(dh)} / ${short(ph)}`, fix: GATE_FIX }];
   }
   const out: Violation[] = [];
   const accepted = (getSetting(o.settings, 'pr.gate.accepted_status') as string[] | undefined) ?? ['pass'];

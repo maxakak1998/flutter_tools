@@ -2,12 +2,36 @@
 import { resolve } from 'path';
 import { runLint } from '../lint.js';
 import { runValidate } from '../validate.js';
-import { runGate, hookDecision } from '../gate.js';
+import { runGate, hookDecision, type GateRun } from '../gate.js';
+import { readBead } from '../bead.js';
+import { diffHash } from '../diff-hash.js';
+import { currentBranch } from '../packet-store.js';
+import { getSetting } from '../settings.js';
+import { errorResult } from '../validation-rules.js';
 import { EXIT, out, err, startDir, UsageError, parseFlags, stepsAfter, type Handler } from './shared.js';
 
 /** The hook entry's fallback when its input holds no `cwd`: the session's project dir, else the cwd. */
 function hookStartDir(): string {
   return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+}
+
+/** The findings that do not hold the code validator back: the missing or outdated result, and the answers a person still has to give. */
+const NOT_BLOCKING = ['V1', 'V2', 'A1', 'A2', 'U1', 'U2'];
+
+/**
+ * Whether the `gate` command starts the code validator for what it just judged (knowle-u1n678b): only the result is
+ * missing, the last run on this state did not fail, and this folder holds the judged change. `why` says why a folder
+ * that does not gets no run. `runGate` itself starts nothing, so the hook and the export never do.
+ */
+export async function validatorStart(r: GateRun, sessionId?: string): Promise<{ start: boolean; why?: string }> {
+  const o = r.opened;
+  if (!o || !r.violations.some(v => v.rule === 'V1' || v.rule === 'V2') || r.violations.some(v => !NOT_BLOCKING.includes(v.rule))) return { start: false };
+  if (errorResult(o, r.diff, (await readBead(o.project, o.packet.bead.ref, sessionId)).bead?.contentSha256 ?? null)) return { start: false };
+  const here = currentBranch(o.project.workDir);
+  if (here !== o.packet.branch) return { start: false, why: `this folder has ${here ?? 'no branch'} checked out, the packet is on ${o.packet.branch} | fix: run it in a checkout of ${o.packet.branch}` };
+  const head = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target).hash; // plain-diff-hash: the folder's HEAD is what the validator would read
+  if (head !== r.diff?.hash) return { start: false, why: `the HEAD of this folder is not the change the gate judged | fix: check out the head of ${o.packet.branch}` };
+  return { start: true };
 }
 
 export const commands: Record<string, Handler> = {
@@ -29,7 +53,20 @@ export const commands: Record<string, Handler> = {
         return EXIT.OK;
       }
     }
-    const r = await runGate({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, branch: typeof flags.branch === 'string' ? flags.branch : undefined });
+    const judge = (): Promise<GateRun> => runGate({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, branch: typeof flags.branch === 'string' ? flags.branch : undefined });
+    let r = await judge();
+    const next = await validatorStart(r);
+    if (next.why) err(`kg change gate: no code check started: ${next.why}`);
+    if (next.start && r.opened) {
+      const { settings, packet } = r.opened;
+      const of = (field: string): string => String(getSetting(settings, `pr.code_validator.${field}`));
+      err(`kg change gate: starting the code validator (${of('runner')}, ${of('model')}); it can take up to ${of('timeout_seconds')} s, twice that when its first answer cannot be read; run this command in the background`);
+      const run = await runValidate({ root: startDir(), packetId: packet.id });
+      for (const l of run.lines) (flags.json ? err : out)(l); // --json keeps stdout to the one object of the second judgement
+      for (const l of run.info) err(l);
+      if (run.exitCode === 130) return run.exitCode;
+      r = await judge();
+    }
     if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
     else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
     return r.exitCode;

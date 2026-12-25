@@ -235,7 +235,7 @@ try {
   r = kg(['change', 'setup']);
   let sh1 = jr(sj).pr;
   assert(r.status === 0 && r.out.includes('wrote the pr section') && noRename(r.out), 'R-1: a new project: wrote the pr section, no rename or fill line', r.out + r.err);
-  assert(sh1.epic_reviewer?.model === 'opus' && sh1.output_reviewer?.timeout_seconds === 600 && sh1.code_validator?.max_diff_bytes === 400000 && sh1.code_validator?.required === false && sh1.steps === undefined && sh1.reviewer === undefined && sh1.validator === undefined && sh1.gate?.require_validation === undefined, 'R-1: the new section holds the three blocks and no old name', JSON.stringify(sh1));
+  assert(sh1.epic_reviewer?.model === 'opus' && sh1.output_reviewer?.timeout_seconds === 600 && sh1.code_validator?.max_diff_bytes === undefined && sh1.code_validator?.required === false && sh1.steps === undefined && sh1.reviewer === undefined && sh1.validator === undefined && sh1.gate?.require_validation === undefined, 'R-1: the new section holds the three blocks and no old name', JSON.stringify(sh1));
   // E-15: a new project whose user file sets code_validator.model: the note, and still no rename or fill line
   reset(null, null, { pr: { code_validator: { model: 'sonnet' } } });
   r = kg(['change', 'setup']);
@@ -250,7 +250,7 @@ try {
   const sh2 = jr(sj).pr; const lo2 = jr(lp).pr;
   assert(r.status === 0 && r.out.includes(RENAMED) && r.out.includes(RENAMED_LOCAL), 'E-10: kg init prints the shared and the local rename line', r.out + r.err);
   assert(sh2.steps === undefined && sh2.reviewer === undefined && sh2.validator === undefined && sh2.gate?.require_validation === undefined && JSON.stringify(sh2.runners) === '{}', 'E-10: no old name left in the shared file; runners stays, emptied', JSON.stringify(sh2));
-  assert(sh2.epic_reviewer?.runner === 'claude' && sh2.output_reviewer?.runner === 'claude' && sh2.epic_reviewer.timeout_seconds === 900 && sh2.output_reviewer.timeout_seconds === 900 && sh2.code_validator?.runner === 'claude' && sh2.code_validator.model === 'sonnet' && sh2.code_validator.timeout_seconds === 1500 && sh2.code_validator.max_diff_bytes === 400000 && sh2.code_validator.required === true, 'E-10: every old value moved to its new key', JSON.stringify(sh2));
+  assert(sh2.epic_reviewer?.runner === 'claude' && sh2.output_reviewer?.runner === 'claude' && sh2.epic_reviewer.timeout_seconds === 900 && sh2.output_reviewer.timeout_seconds === 900 && sh2.code_validator?.runner === 'claude' && sh2.code_validator.model === 'sonnet' && sh2.code_validator.timeout_seconds === 1500 && sh2.code_validator.max_diff_bytes === undefined && r.out.includes('removed pr.validator.max_diff_bytes (no longer used) from .knowledge-graph/settings.json; commit it') && sh2.code_validator.required === true, 'E-10: every old value moved to its new key', JSON.stringify(sh2));
   assert(sh2.epic_reviewer.model === 'opus' && sh2.output_reviewer.model === 'opus', 'E-10: the missing reviewer models are filled with their built-in value');
   assert(sh2.version === 1 && sh2.target_branch === 'main' && sh2.remote === 'origin' && sh2.evidence.tail_lines === 20 && JSON.stringify(sh2.gate) === '{"accepted_status":["pass"],"require_bead_ref":true}', 'E-10: every other key keeps its value');
   assert(JSON.stringify(lo2) === '{"code_validator":{"runner":"claude","required":false}}', 'E-10: the local file ends with code_validator.runner and code_validator.required only', JSON.stringify(lo2));
@@ -276,7 +276,7 @@ try {
 
   // E-15: fill only, then nothing
   const full = { runner: 'claude', model: 'opus', timeout_seconds: 600 };
-  reset({ pr: { version: 1, epic_reviewer: full, code_validator: { runner: 'claude', model: 'opus', timeout_seconds: 1500, max_diff_bytes: 400000, required: false } } }, null);
+  reset({ pr: { version: 1, epic_reviewer: full, code_validator: { runner: 'claude', model: 'opus', timeout_seconds: 1500, required: false } } }, null);
   r = kg(['change', 'setup']);
   assert(r.out.includes(FILLED) && !r.out.includes('renamed the old') && jr(sj).pr.output_reviewer?.model === 'opus', 'E-15: a shared file with new names lacking output_reviewer: the fill line and the block', r.out);
   const bytes3 = readFileSync(sj, 'utf-8');
