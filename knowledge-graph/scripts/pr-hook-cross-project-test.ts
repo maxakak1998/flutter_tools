@@ -154,6 +154,15 @@ async function workingCopies(): Promise<void> {
     assert(r.code === 2 && r.lines.some(l => l.includes(APPROVAL_LINE)), 'R-3 / AC-3: no kg folder in the worktree: the main copy\'s owner stop holds', show(r));
   }
 
+  console.error('\n📋 R-15, E-26: a worktree with no branch checked out keeps the session\'s project');
+  for (const [main, copy] of [['agent', 'owner'], ['owner', 'agent']] as const) {
+    const c = await copies('kg-wc16-');
+    gitc(c.wt, 'checkout', '-q', '--detach');
+    points(c.g.root, main); points(c.wt, copy);
+    const r = await c.at(`git -C ${c.wt} commit -m x`);
+    assert(r.code === 0 && r.lines.length === 1 && r.lines[0].includes('no branch is checked out in'), `R-15 / E-26: main ${main}, detached worktree ${copy}: passes with the note, as before`, show(r));
+  }
+
   console.error('\n📋 E-3, E-4: the worktree\'s settings without a pr section, and ones that do not parse');
   for (const [edit, label] of [[(s: any) => { delete s.pr; }, 'E-3: no pr section'], [null, 'E-4: not JSON']] as const) {
     const c = await copies('kg-wc4-');
