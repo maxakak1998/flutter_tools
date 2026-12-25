@@ -28,7 +28,7 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Fn = (...a: any[]) => any;
-interface Page { renderBoard: Fn; renderPanel: Fn; esc: Fn; poller: Fn; projectHash: Fn; projectFromHash: Fn; tokenFromHash: Fn; sendAnswer: Fn; redrawKeeping: Fn; noteBoardRun: Fn }
+interface Page { renderBoard: Fn; renderPanel: Fn; esc: Fn; poller: Fn; projectHash: Fn; projectFromHash: Fn; tokenFromHash: Fn; sendAnswer: Fn; redrawKeeping: Fn; noteBoardRun: Fn; mediaBlock: Fn }
 function load(): Page {
   const ctx = vm.createContext({ console });
   vm.runInContext(scripts[0][1], ctx);
@@ -534,7 +534,7 @@ async function main(): Promise<void> {
     const dA = board([mk('alpha', '/w/alpha', 'a-1', 'open'), mk('alpha', '/w/alpha', 'a-2', 'open'), mk('beta', '/w/beta', 'b-1', 'open')], [], {
       generated_at: GEN_ISO, projects: [proj('alpha', '/w/alpha', { last_work: iso(DAY), active: true }), proj('beta', '/w/beta', { last_work: iso(2 * DAY), active: true })],
     });
-    const mountPage = async (hash: string, opts: { store?: Record<string, string> | 'throws'; fetch?: 'ok' | 'reject' | '500'; first?: any } = {}): Promise<any> => {
+    const mountPage = async (hash: string, opts: { store?: Record<string, string> | 'throws'; fetch?: 'ok' | 'reject' | '500'; first?: any; media?: (url: string) => Promise<any> } = {}): Promise<any> => {
       let current: any = opts.first ?? dA;
       let fetchMode: 'ok' | 'reject' | '500' = opts.fetch ?? 'ok';
       const replaced: any[] = [];
@@ -546,10 +546,12 @@ async function main(): Promise<void> {
       const app: any = {
         l: {} as Record<string, Fn[]>, _html: '', row: null as any, scrollCalls: [] as any[],
         get innerHTML(): string { return this._html; },
-        set innerHTML(v: string) { this._html = v; this.row = v.includes('class="projects"') ? { scrollLeft: 0 } : null; },
+        set innerHTML(v: string) { this._html = v; this.panelEl = v.includes('class="panel') ? { scrollTop: 0 } : null; this.textEl = v.includes('class="atext"') ? { scrollTop: 0 } : null; this.row = v.includes('class="projects"') ? { scrollLeft: 0 } : null; },
         addEventListener(t: string, f: Fn): void { (this.l[t] ??= []).push(f); },
         querySelector(q: string): any {
           if (q === '.projects') return this.row;
+          if (q === '.panel') return this.panelEl;
+          if (q === '.panel .atext') return this.textEl;
           if (q === '.projects [aria-current="true"]' && this.row) return { scrollIntoView: (o: any) => this.scrollCalls.push(o) };
           return null;
         },
@@ -559,7 +561,7 @@ async function main(): Promise<void> {
         location: { hash, pathname: '/', search: '' }, history: { replaceState(...a: any[]): void { replaced.push(a); } }, sessionStorage: store,
         scrollY: 0, scrollTo(): void {}, l: {} as Record<string, Fn[]>,
         addEventListener(t: string, f: Fn): void { (this.l[t] ??= []).push(f); },
-        fetch: () => fetchMode === 'reject' ? Promise.reject(new Error('connection refused')) : fetchMode === '500' ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: 'boom' }) }) : Promise.resolve({ ok: true, json: () => Promise.resolve(current) }),
+        fetch: (u: string) => String(u).startsWith('/api/media') ? (opts.media ? opts.media(String(u)) : Promise.resolve({ ok: false, status: 404 })) : fetchMode === 'reject' ? Promise.reject(new Error('connection refused')) : fetchMode === '500' ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: 'boom' }) }) : Promise.resolve({ ok: true, json: () => Promise.resolve(current) }),
         setTimeout: (fn: Fn) => { timers.push(fn); return timers.length; },
       };
       const doc: any = { l: {} as Record<string, Fn[]>, activeElement: null, getElementById: () => app, addEventListener(t: string, f: Fn): void { (this.l[t] ??= []).push(f); } };
@@ -575,6 +577,7 @@ async function main(): Promise<void> {
         html: (): string => app._html,
         open: (folder: string, ref: string): void => app.l.click.forEach((f: Fn) => f({ target: target({ '[data-select]': attrs({ 'data-folder': folder, 'data-ref': ref }) }) })),
         clickEmpty: (): void => app.l.click.forEach((f: Fn) => f({ target: target({}) })),
+        showAll: (): void => app.l.click.forEach((f: Fn) => f({ target: target({ '[data-media-all]': attrs({}) }) })),
         clickClose: (): void => app.l.click.forEach((f: Fn) => f({ target: target({ '[data-close]': {} }) })),
         escape: (): void => doc.l.keydown.forEach((f: Fn) => f({ key: 'Escape' })),
         setHash: (h: string): void => { win.location.hash = h; (win.l.hashchange ?? []).forEach((f: Fn) => f({})); },
@@ -642,6 +645,87 @@ async function main(): Promise<void> {
     eq(m.app.row.scrollLeft, 120, 'R-9: the project row keeps its scrollLeft across a redraw');
     const m2 = await mountPage('#project=%2Fw%2Fnowhere');
     assert(/title="\/w\/alpha"[^>]*aria-current="true"/.test(m2.html()), 'E-9: an address naming an unknown folder: the first card is picked');
+
+    console.error('board-media: the media section of a panel');
+    {
+      const it = (o: Record<string, unknown> = {}): any => ({ packet: '', file: 'aa.png', kind: 'image', name: 'shot.png', notes: ['a caption'], present: true, ...o });
+      const five = [1, 2, 3, 4, 5].map(i => it({ name: `shot ${i}.png`, file: `${i}.png` }));
+      const block = (items: any, ui: any = {}): string => (typeof (P as any).mediaBlock === 'function' ? P.mediaBlock('/w/a & "b"', items, ui) : 'no mediaBlock');
+      eq([block(null), block([])], ['', ''], 'board-media R-9: a bead with no media draws nothing, not even the heading');
+      const h = block([it(), it({ packet: 'pk-1', file: 'v #1.mp4', kind: 'video', name: 'checkout.mp4', notes: ['EV-5: play it', 'EV-6: again'] }), it({ kind: 'file', file: 'r.pdf', name: 'report.pdf', notes: [] }), it({ present: false, file: '', name: 'checkout.png', notes: [] })]);
+      const href = `/media?folder=${encodeURIComponent('/w/a & "b"')}&amp;packet=&amp;file=aa.png`;
+      assert(h.startsWith('<h3>Media</h3>'), 'board-media R-9: the section has the heading Media', h.slice(0, 80));
+      assert(h.includes(`href="${href}" target="_blank" rel="noopener noreferrer"`) && h.includes(`<img loading="lazy" alt="" src="${href}">`), 'board-media R-9: a picture is a link in a new tab with a lazy picture inside', h);
+      assert(h.includes('packet=pk-1&amp;file=v%20%231.mp4') && h.includes('>Recording<') && count(h, '<img') === 1 && h.includes('>PDF<'), 'board-media R-9: a recording and a PDF show a tile, every address part is encoded', h);
+      assert(h.includes('>shot.png<') && h.includes('title="EV-5: play it\nEV-6: again"') && h.includes('EV-5: play it'), 'board-media R-9: the name, then the notes, whole in the title', h);
+      assert(h.includes('<p class="meta">checkout.png: not on this machine</p>') && count(h, '<a ') === 3, 'board-media E-9: a missing file is one line and no link', h);
+      assert(/\.mnote\s*\{[^}]*-webkit-line-clamp: 3/.test(html) && /\.thumb\s*\{[^}]*width: 96px; height: 96px/.test(html) && /\.thumb img\s*\{[^}]*object-fit: contain/.test(html), 'board-media R-9: a 96 by 96 box, the picture not cropped, the notes cut to three lines');
+      const x = block([it({ name: '<b>n</b>', notes: ['<img src=x> "q"'] }), it({ present: false, name: '<i>gone</i>' })]);
+      assert(!x.includes('<b>n') && !x.includes('<img src=x') && !x.includes('<i>gone') && x.includes('&lt;b&gt;n&lt;/b&gt;') && x.includes('&lt;img src=x&gt; &quot;q&quot;'), 'board-media E-5: a name or a caption with markup shows as text', x);
+      const four = block(five.slice(0, 4));
+      assert(count(four, '<a ') === 4 && !four.includes('Show all'), 'board-media E-18: four items: no button', four);
+      const shut = block(five);
+      assert(count(shut, '<a ') === 4 && !shut.includes('shot 5') && /<button[^>]*data-media-all[^>]*aria-expanded="false"[^>]*><i class="caret"[^>]*><\/i><span>Show all 5<\/span>/.test(shut), 'board-media R-10: five items: the first four and Show all 5', shut);
+      const open = block(five, { mediaAll: true });
+      assert(count(open, '<a ') === 5 && open.includes('aria-expanded="true"'), 'board-media R-10: opened, all five show', open);
+
+      console.error('board-media: asking through mount()');
+      const answers: Record<string, any[]> = { 'a-1': five, 'a-2': [it({ name: 'of-a-2.png' })] };
+      const asked: string[] = [];
+      let hold: (() => void) | null = null;
+      let mode: 'ok' | 'fail' | 'held' = 'ok';
+      const fetchMedia = (url: string): Promise<any> => {
+        asked.push(url);
+        const ref = new URLSearchParams(url.split('?')[1]).get('ref')!;
+        const res = { ok: true, json: () => Promise.resolve({ items: answers[ref] ?? [] }) };
+        if (mode === 'fail') return Promise.reject(new Error('down'));
+        if (mode === 'held') { mode = 'ok'; return new Promise(r => { hold = () => r(res); }); }
+        return Promise.resolve(res);
+      };
+      const q = (id: string, o: Record<string, unknown>): any => ({ kind: 'approval', label: 'Approve handover', project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'T', time: iso(DAY), age: '1d', id, approval: { point: 'handover', packet: 'pk-1', text: 'the account', url: '', files: [{ name: 'EPIC', label: 'Epic', present: true }], notes: [] }, ...o });
+      const qs = [q('aaaaaaaa', {}), q('bbbbbbbb', { ref: null, label: 'Approve release', approval: { point: 'release', packet: '', text: 't', url: '', files: [], notes: [] } })];
+      const data = board([mk('alpha', '/w/alpha', 'a-1', 'open', { files: [{ name: 'EPIC', label: 'Epic', present: true }] }), mk('alpha', '/w/alpha', 'a-2', 'open')], qs, { generated_at: GEN_ISO, projects: dA.projects });
+      const md = await mountPage('', { first: data, media: fetchMedia });
+      eq(asked.length, 0, 'board-media R-9: no panel, no request');
+      md.open('/w/alpha', 'a-1'); await md.flush();
+      eq(asked, ['/api/media?folder=%2Fw%2Falpha&ref=a-1&packet='], 'board-media R-9: a bead panel asks with an empty packet');
+      assert(md.html().includes('<h3>Media</h3>') && md.html().indexOf('<h3>Files</h3>') < md.html().indexOf('<h3>Media</h3>') && md.html().includes('Show all 5'), 'board-media R-9: the section follows Files');
+      md.showAll();
+      assert(md.html().includes('shot 5'), 'board-media R-10: Show all opens the rest');
+      await md.refresh(data); await md.flush();
+      eq([asked.length, md.html().includes('shot 5')], [2, true], 'board-media R-9: asked again after each answer of the board, and it stays open');
+      mode = 'fail';
+      await md.refresh(data); await md.flush();
+      assert(md.html().includes('shot 5') && !md.html().includes('cannot be reached'), 'board-media R-9: a failed request keeps what is shown and shows no error');
+      mode = 'ok';
+      md.open('/w/alpha', 'a-2'); await md.flush();
+      assert(md.html().includes('of-a-2.png') && !md.html().includes('shot 1'), 'board-media R-9: another panel shows its own media');
+      md.open('/w/alpha', 'a-1'); await md.flush();
+      assert(md.html().includes('Show all 5') && !md.html().includes('shot 5'), 'board-media R-10: another panel was opened: folded again');
+      md.clickClose();
+      mode = 'held';
+      md.open('/w/alpha', 'a-1');
+      md.open('/w/alpha', 'a-2'); await md.flush();
+      assert(!!hold, 'board-media E-17: the answer for the first bead is still out');
+      (hold as unknown as () => void)?.(); await md.flush();
+      assert(md.html().includes('of-a-2.png') && !md.html().includes('shot 1'), 'board-media E-17: it arrives late and is dropped');
+      asked.length = 0;
+      md.openApproval('/w/alpha', 'aaaaaaaa'); await md.flush();
+      eq(asked, ['/api/media?folder=%2Fw%2Falpha&ref=a-1&packet=pk-1'], 'board-media R-6: an approval panel names the packet of its question');
+      const h2 = md.html();
+      assert(h2.indexOf('<h3>Files</h3>') < h2.indexOf('<h3>Media</h3>') && h2.indexOf('<h3>Media</h3>') < h2.indexOf('<h3>Text</h3>'), 'board-media R-9: in the approval panel it stands after Files, above the text');
+      asked.length = 0;
+      md.openApproval('/w/alpha', 'bbbbbbbb'); await md.flush();
+      assert(asked.length === 0 && !md.html().includes('<h3>Media</h3>'), 'board-media R-6: a release question asks for no media');
+
+      console.error('board-media: the scroll position (R-11)');
+      md.openApproval('/w/alpha', 'aaaaaaaa'); await md.flush();
+      md.app.panelEl.scrollTop = 300; md.app.textEl.scrollTop = 40;
+      await md.refresh(data); await md.flush();
+      eq([md.app.panelEl.scrollTop, md.app.textEl.scrollTop], [300, 40], 'board-media R-11: a refresh keeps the scroll of the panel and of its text box');
+      md.open('/w/alpha', 'a-1'); await md.flush();
+      eq(md.app.panelEl.scrollTop, 0, 'board-media R-11: a newly opened panel starts at the top');
+    }
 
     console.error('R-6 R-7 R-8 R-9 stopped line, token per run, stale-code line (knowle-i6upzvn item 3)');
     {
