@@ -442,8 +442,8 @@ function leftoverWorktreeDatabases(project: ProjectInfo): string[] {
   const mine = dirname(project.dbPath);
   const myData = existsSync(mine) ? realpathSync(mine) : null;
   const lines: string[] = [];
-  for (const l of listed.stdout.split('\n')) {
-    if (!l.startsWith('worktree ')) continue;
+  // git lists the main working copy first; it is not a worktree, even when the checked project lives in one.
+  for (const l of listed.stdout.split('\n').filter((x) => x.startsWith('worktree ')).slice(1)) {
     const wt = l.slice('worktree '.length);
     if (!existsSync(wt) || realpathSync(wt) === top) continue;
     const data = join(wt, rel, '.knowledge-graph', 'data');
