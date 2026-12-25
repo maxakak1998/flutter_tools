@@ -308,6 +308,21 @@ async function partA(): Promise<void> {
     } finally { s.g.cleanup(); }
   }
 
+  // flow-faults E-22: only the part acting on a linked worktree is refused, and the build in that worktree is newer
+  {
+    const s = await scenario('push');
+    try {
+      gitc(s.g.root, 'checkout', '-q', 'main');
+      const wt = join(s.g.repo.tmp, 'branch-wt');
+      gitc(s.g.root, 'worktree', 'add', '-q', wt, s.branch);
+      mkdirSync(join(wt, '.knowledge-graph'), { recursive: true });
+      for (const f of ['config.json', 'settings.json']) writeFileSync(join(wt, '.knowledge-graph', f), readFileSync(join(s.g.kgDir, f)));
+      const head = writeCandidate(wt, { mark: s.mark });
+      const r = await decide(s, { ownPackageDir: writeOwn(s.g.repo.tmp, { remote: s.installed }) }, `git -C ${wt} push`);
+      assert(r.code === 0 && marked(s) && r.lines.includes(handOffLine(head, s.installed, 'S3')), 'E-22 / R-6: the newer build in the worktree judges the whole line and lifts the block', `${r.code} ${r.lines.join(' | ')}`);
+    } finally { s.g.cleanup(); }
+  }
+
   // E-14: an env-forged install record cannot pick the judge
   {
     const s = await scenario('create');
