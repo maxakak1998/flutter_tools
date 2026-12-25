@@ -6,7 +6,7 @@
  * G `kg projects close-asks` (its own HOME and project list, real linked git worktrees). Name the parts as arguments (none = all). Each check line starts with its R or E id.
  * Scratch projects only; no daemon.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { spawn, spawnSync } from 'child_process';
@@ -398,7 +398,7 @@ const bytes = (p: { kgDir: string }, id: string): string => readFileSync(recordF
 async function partG(): Promise<void> {
   console.error('\n📋 G: kg projects close-asks');
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'kg-switch-g-')));
-  const locked: string[] = [];
+  const locked: [string, number][] = []; // folders made read-only, with the mode to give back
   try {
     const h = closeAsksHome(tmp, 'home');
     const add = (name: string, approvals: Record<string, string> | null, git = true) => { const p = scratchProject(tmp, name, approvals, git); h.register(p.root); return p; };
@@ -455,8 +455,9 @@ async function partG(): Promise<void> {
     const pOut = pend(badPacket, 'output', 'p404');
     const ro = add('read-only', null);
     const roOut = pend(ro, 'output');
-    chmodSync(join(ro.kgDir, 'state', 'approvals'), 0o500);
-    locked.push(join(ro.kgDir, 'state', 'approvals'));
+    const roDir = join(ro.kgDir, 'state', 'approvals');
+    locked.push([roDir, statSync(roDir).mode]);
+    chmodSync(roDir, 0o500);
     const noGit = add('no-git', null, false);
     const gOut = pend(noGit, 'output');
 
@@ -519,7 +520,7 @@ async function partG(): Promise<void> {
     const count = out.filter(l => l.startsWith('closed ')).length;
     assert(count > 0 && has(`${count} closed`), 'R-6: the last line counts the closed questions', run.all);
 
-    chmodSync(locked[0], 0o700);
+    for (const [d, mode] of locked) chmodSync(d, mode);
     writeFileSync(join(badSet.kgDir, 'settings.json'), goodSettings);
     writeFileSync(recordFile(badRec, rOut), goodRecord);
     packetOf(badPacket, 'p404', 'main');
@@ -598,7 +599,7 @@ async function partG(): Promise<void> {
       assert(id !== '' && r.out.includes(`closed output ${id} `) && d.code === 2 && d.lines.join('\n').includes("commit: output needs the owner's approval; none is asked"), 'R-11: after the close and output owner again the commit is refused with none is asked', `${r.all}\n${d.lines.join('\n')}`);
     } finally { g.cleanup(); }
   } finally {
-    for (const d of locked) { try { chmodSync(d, 0o700); } catch { /* already removed */ } }
+    for (const [d, mode] of locked) { try { chmodSync(d, mode); } catch { /* already removed */ } }
     rmSync(tmp, { recursive: true, force: true });
   }
 }
