@@ -298,5 +298,5 @@ export function verdictLine(o: Opened, diff: DiffHash | null, beadSha: string | 
   let v: { status?: string; model_status?: string; diff_hash?: string; packet_hash?: string; mode?: string };
   try { v = JSON.parse(readFileSync(path, 'utf-8')); } catch { return 'validation: verdict.json does not parse (kg change validate)'; }
   const stale = v.diff_hash !== (diff?.hash ?? '') || v.packet_hash !== packetHash(o, beadSha) || v.mode !== o.packet.mode;
-  return `validation: ${v.status} (model said ${v.model_status || 'nothing'})${stale ? ', stale (kg change validate)' : ''}`;
+  return `validation: ${v.status} (model said ${v.model_status || 'nothing'})${stale ? ', stale (kg change gate)' : ''}`;
 }

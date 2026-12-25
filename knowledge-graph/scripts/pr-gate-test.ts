@@ -91,7 +91,7 @@ console.error('\n📋 V1-V3 (task B5)');
       writeFileSync(join(g.dir, 'verdict.json'), JSON.stringify({ schema: 'kg-pr-verdict/1', mode: 'full', status: 'pass', model_status: 'pass', ...v }, null, 2));
     };
     let r = gate(g);
-    assert(r.status === 1 && /^V1 packet: no local validation \| fix: kg change validate$/m.test(r.out), 'no verdict: V1', r.out);
+    assert(r.status === 1 && /^V1 packet: no local validation \| fix: kg change gate \(it starts the code validator once nothing else is missing\)$/m.test(r.out), 'no verdict: V1', r.out);
     const now = await current();
     writeVerdict({ diff_hash: now.diff, packet_hash: now.packet });
     r = gate(g);
@@ -113,7 +113,7 @@ console.error('\n📋 V1-V3 (task B5)');
     const later = await current();
     r = gate(g);
     const short = (h: string) => h.replace(/^sha256:/, '').slice(0, 12);
-    assert(r.status === 1 && r.out.includes(`V2 verdict.json: made for diff ${short(now.diff)} / packet ${short(now.packet)}, the change is now ${short(later.diff)} / ${short(later.packet)} | fix: kg change validate`), 'a commit after the verdict: V2 with both hash pairs', r.out);
+    assert(r.status === 1 && r.out.includes(`V2 verdict.json: made for diff ${short(now.diff)} / packet ${short(now.packet)}, the change is now ${short(later.diff)} / ${short(later.packet)} | fix: kg change gate (it starts the code validator once nothing else is missing)`), 'a commit after the verdict: V2 with both hash pairs', r.out);
   } finally { g.cleanup(); }
 }
 {

@@ -226,7 +226,7 @@ async function partC(): Promise<void> {
     fakeReview(o.kgDir, 'output', out);
     const x = await gate(o);
     const t = ruleLines(x);
-    assert(hasRule(t, 'V2') && t.includes('kg change validate'), 'E-7: a verdict made over the note-bearing text gives V2 naming `kg change validate`', t);
+    assert(hasRule(t, 'V2') && t.includes('kg change gate'), 'E-7: a verdict made over the note-bearing text gives V2 naming `kg change gate`', t);
     assert(hasRule(t, 'V5') && t.includes('kg change epic review'), 'E-7: an Epic review made over the note-bearing text gives V5 naming `kg change epic review`', t);
   } finally { o.cleanup(); }
 
