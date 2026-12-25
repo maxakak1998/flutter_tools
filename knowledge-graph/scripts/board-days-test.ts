@@ -15,6 +15,7 @@ import { execFileSync } from 'child_process';
 import vm from 'vm';
 import { readBoard, type BoardData } from '../src/board/reader.js';
 import { writeExe } from './fixtures/exe.js';
+import { diffHash } from '../src/pr/diff-hash.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 process.env.KG_PUSH_NO_DEADLINE = '1';
@@ -33,7 +34,7 @@ const moved = (kind: string, time: string | null = null, day: string | null = nu
 const REAL_GIT = execFileSync('which', ['git'], { encoding: 'utf-8' }).trim();
 
 interface BeadO { status?: string; created?: string; updated?: string; tags?: string[]; closing?: string; blocked_by?: string[]; prio?: string }
-interface PacketO { bead: string; created?: string; ticks?: Record<string, string>; runs?: Record<string, string>; ready_at?: string; opened_at?: string; url?: string; branch?: string; head?: string }
+interface PacketO { bead: string; created?: string; ticks?: Record<string, string>; runs?: Record<string, string>; ready_at?: string; ready_diff?: string; opened_at?: string; url?: string; branch?: string; head?: string }
 
 class World {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'kg-board-days-')));
@@ -71,7 +72,7 @@ class World {
     writeFileSync(join(dir, 'packet.json'), JSON.stringify({
       schema: 'kg-pr-packet/1', id, title: `Packet ${id}`, mode: 'full', branch: o.branch ?? `feat/${id}`, target: 'main',
       bead: { ref: o.bead, version: 1, content_sha256: 'x' }, change: { url: o.url ?? '', opened_at: o.opened_at ?? '' },
-      handed_over: { at: '', diff_hash: '', packet_hash: '', draft: false, ...(o.head ? { head: o.head } : {}), ready: { at: o.ready_at ?? '', diff_hash: o.ready_at ? 'sha256:x' : '', packet_hash: '' } },
+      handed_over: { at: '', diff_hash: '', packet_hash: '', draft: false, ...(o.head ? { head: o.head } : {}), ready: { at: o.ready_at ?? '', diff_hash: o.ready_at ? o.ready_diff ?? 'sha256:x' : '', packet_hash: '' } },
       ...(o.created === undefined ? {} : { created_at: o.created }), updated_at: '2026-12-20T01:00:00.000Z',
       ticks: Object.fromEntries(Object.entries(o.ticks ?? {}).map(([t, v]) => [t, { at: v }])),
     }));
@@ -200,6 +201,22 @@ class Repo {
 const URL1 = 'https://github.com/acme/kg/pull/1';
 /** A merged-candidate bead whose change holds the commit `head`. */
 const change = (w: World, p: string, ref: string, head: string): void => { w.bead(p, ref); w.packet(p, { bead: ref, url: URL1, head }); };
+
+/** E-2 with a real branch: a hand-over the branch no longer matches, then a second hand-over. */
+async function readerHandOvers(): Promise<void> {
+  console.error('board-days E-2: stale and repeated hand-overs');
+  const w = world();
+  const p = w.project('alpha'); const r = new Repo(p);
+  r.branch('s'); const handed = r.commit(T(1), 's1'); r.commit(T(2), 's2'); r.on('main');
+  const o = { bead: 's-1', url: URL1, branch: 's', head: handed, ticks: { 'T-1': '2026-12-09T09:00:00.000Z' }, ready_at: '2026-12-16T03:00:00.000Z' };
+  w.bead(p, 's-1'); w.packet(p, o);
+  const stale = await read(w);
+  eq([bead(stale, 's-1')?.stage, mv(stale, 's-1')], ['building', moved('started', '2026-12-09T09:00:00.000Z')], 'board-days E-2: the branch moved on after the hand-over: Building with the first start');
+  // ready again: the export records the branch tip and a later time
+  w.packet(p, { ...o, head: r.head('s'), ready_at: '2026-12-18T05:00:00.000Z', ready_diff: diffHash(p, 'origin', 'main', { head: 's' }).hash });
+  const again = await read(w);
+  eq([bead(again, 's-1')?.stage, mv(again, 's-1')], ['change_open', moved('ready', '2026-12-18T05:00:00.000Z')], 'board-days E-2: handed over again: the new hand-over\'s time');
+}
 
 async function readerMerges(): Promise<void> {
   console.error('board-days R-2: merge times from git');
@@ -374,6 +391,7 @@ async function main(): Promise<void> {
   await readerTimes();
   await readerParents();
   await readerClosed();
+  await readerHandOvers();
   await readerMerges();
   pageChecks();
 }
