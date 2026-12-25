@@ -70,6 +70,7 @@ function newFatal(o: WriteOptions, next: Obj): string[] {
 export function setSetting(o: WriteOptions, value: unknown): { file: string } {
   const parts = checkKey(o.key);
   const renamed = OLD_NAMES[o.key];
+  if (renamed?.length === 0) throw new SettingsWriteError(`${o.key} is no longer a setting: kg decides how the validator receives the diff | fix: nothing to set; kg settings unset ${o.key} removes an old line`);
   if (renamed) throw new SettingsWriteError(`${o.key} is an old name | fix: ${renamed.map(k => `kg settings set ${k} <value>`).join(' and ')}`);
   const file = layerFile(o);
   const policy = policyOf(o.key);

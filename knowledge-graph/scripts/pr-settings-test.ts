@@ -53,9 +53,9 @@ try {
   assert(s.adopted === false, 'no pr section in the shared file: not adopted');
 
   // objects merge, arrays replace
-  files({ user: { pr: { code_validator: { timeout_seconds: 9 } } }, shared: { pr: { code_validator: { max_diff_bytes: 7 }, runners: { x: { args: ['a', 'b'] } } } }, local: { pr: { runners: { x: { args: ['c'] } } } } });
+  files({ user: { pr: { code_validator: { timeout_seconds: 9 } } }, shared: { pr: { code_validator: { model: 'sonnet' }, runners: { x: { args: ['a', 'b'] } } } }, local: { pr: { runners: { x: { args: ['c'] } } } } });
   s = load();
-  assert(getSetting(s, 'pr.code_validator.timeout_seconds') === 9 && getSetting(s, 'pr.code_validator.max_diff_bytes') === 7, 'objects merge key by key across layers');
+  assert(getSetting(s, 'pr.code_validator.timeout_seconds') === 9 && getSetting(s, 'pr.code_validator.model') === 'sonnet', 'objects merge key by key across layers');
   assert(JSON.stringify(getSetting(s, 'pr.runners.x.args')) === '["c"]', 'an array is replaced whole, not appended');
   assert(s.adopted === true, 'a pr section in the shared file: adopted');
   files({ shared: { pr: { enabled: false } } });
@@ -111,19 +111,19 @@ try {
   assert(d('pr.epic_reviewer.runner') === 'claude' && d('pr.epic_reviewer.model') === 'opus' && d('pr.epic_reviewer.timeout_seconds') === 600, 'R-1: epic_reviewer built-in');
   assert(d('pr.output_reviewer.runner') === 'claude' && d('pr.output_reviewer.model') === 'opus' && d('pr.output_reviewer.timeout_seconds') === 600, 'R-1: output_reviewer built-in');
   assert(d('pr.epic_reviewer.max_rounds') === 4 && d('pr.output_reviewer.max_rounds') === 3, 'R-7: the round caps are built in: Epic 4, output 3');
-  assert(d('pr.code_validator.runner') === 'claude' && d('pr.code_validator.model') === 'opus' && d('pr.code_validator.timeout_seconds') === 1500 && d('pr.code_validator.max_diff_bytes') === 400000 && d('pr.code_validator.required') === false, 'R-1: code_validator built-in');
+  assert(d('pr.code_validator.runner') === 'claude' && d('pr.code_validator.model') === 'opus' && d('pr.code_validator.timeout_seconds') === 1500 && d('pr.code_validator.max_diff_bytes') === undefined && d('pr.code_validator.required') === false, 'R-1: code_validator built-in');
   assert(d('pr.steps') === undefined && d('pr.reviewer') === undefined && d('pr.validator') === undefined && d('pr.gate.require_validation') === undefined, 'R-1: no old name in the built-in values');
-  assert(Object.keys(OLD_NAMES).length === 7 && OLD_NAMES['pr.gate.require_validation'][0] === 'pr.code_validator.required', 'OLD_NAMES holds the seven old names');
+  assert(Object.keys(OLD_NAMES).length === 8 && OLD_NAMES['pr.gate.require_validation'][0] === 'pr.code_validator.required' && OLD_NAMES['pr.validator.max_diff_bytes'].length === 0 && OLD_NAMES['pr.code_validator.max_diff_bytes'].length === 0, 'OLD_NAMES holds the eight old names, two of them retired');
 
   // R-5: old names read as new names, one F5 line per layer
   const f5 = (x: ReturnType<typeof load>) => x.findings.filter(f => f.rule === 'F5');
   files({ shared: { pr: { validator: { timeout_seconds: 900, max_diff_bytes: 5 }, steps: { validate: { runner: 'claude' }, review: { runner: 'claude' } }, gate: { require_validation: true }, runners: { claude: { model: 'sonnet' } } } } });
   s = load();
-  assert(d('pr.code_validator.timeout_seconds') === 900 && d('pr.code_validator.max_diff_bytes') === 5 && d('pr.code_validator.required') === true && d('pr.code_validator.model') === 'sonnet', 'R-5: old shared names act as the new names');
+  assert(d('pr.code_validator.timeout_seconds') === 900 && d('pr.code_validator.max_diff_bytes') === undefined && d('pr.code_validator.required') === true && d('pr.code_validator.model') === 'sonnet', 'R-5: old shared names act as the new names');
   assert(s.layerOf['pr.code_validator.timeout_seconds'] === 'shared' && s.layerOf['pr.epic_reviewer.runner'] === 'shared' && s.layerOf['pr.output_reviewer.runner'] === 'shared', 'R-5: the layer is the layer of the old key');
   assert(d('pr.validator') === undefined && d('pr.steps') === undefined && s.layerOf['pr.validator.timeout_seconds'] === undefined && s.layerOf['pr.runners.claude.model'] === undefined, 'R-5: no old key reaches values or layerOf');
   assert(f5(s).length === 1 && !f5(s)[0].fatal && f5(s)[0].source === '.knowledge-graph/settings.json', 'R-5: one F5 line for the layer');
-  assert(f5(s)[0].message === 'F5 .knowledge-graph/settings.json: old names read as new: steps.review.runner -> epic_reviewer.runner, steps.review.runner -> output_reviewer.runner, steps.validate.runner -> code_validator.runner, runners.claude.model -> code_validator.model, validator.timeout_seconds -> code_validator.timeout_seconds, validator.max_diff_bytes -> code_validator.max_diff_bytes, gate.require_validation -> code_validator.required | fix: kg init (renames them in the project files)', f5(s)[0]?.message);
+  assert(f5(s)[0].message === 'F5 .knowledge-graph/settings.json: old names read as new: steps.review.runner -> epic_reviewer.runner, steps.review.runner -> output_reviewer.runner, steps.validate.runner -> code_validator.runner, runners.claude.model -> code_validator.model, validator.timeout_seconds -> code_validator.timeout_seconds, gate.require_validation -> code_validator.required | fix: kg init (renames them in the project files)', f5(s)[0]?.message);
   // E-1: both names in one layer, the new name wins
   files({ shared: { pr: { validator: { timeout_seconds: 900 }, code_validator: { timeout_seconds: 1500 } } } });
   s = load();

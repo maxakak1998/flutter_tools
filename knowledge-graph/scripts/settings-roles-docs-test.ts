@@ -55,7 +55,7 @@ const files = [...docs, '.claude/rules/pr-flow.md', ...walk('skills', /\.md$/), 
 const bad = offenders(files);
 assert(bad.length === 0, 'no old checker key outside the OLD_NAMES table and the rule file\'s old-name table', bad.slice(0, 6).join(' | '));
 const rule = read('.claude/rules/pr-flow.md');
-assert(rule.includes(OLD_TABLE_HEADING) && Object.keys(OLD_NAMES).every(k => rule.includes(k.replace(/^pr\./, ''))), 'the rule file holds one old-name table naming all seven old keys');
+assert(rule.includes(OLD_TABLE_HEADING) && Object.keys(OLD_NAMES).every(k => rule.includes(k.replace(/^pr\./, ''))), 'the rule file holds one old-name table naming all eight old keys');
 assert(CHECKER_ROLES.every(r => rule.includes(`pr.${r}`) && read('docs/cli.md').includes(r)), 'the rule file and docs/cli.md name the three role keys');
 for (const skill of ['skills/kg-work/SKILL.md', '.claude/skills/kg-work/SKILL.md']) {
   const t = read(skill);

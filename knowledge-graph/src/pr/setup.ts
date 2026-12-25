@@ -54,18 +54,21 @@ function removeAt(root: Obj, path: string[]): void {
 }
 const sub = (key: string): string[] => key.split('.').slice(1); // a `pr.` key, below the pr section
 
-/** The old names of a `pr` object read as the new ones, in place (the same rule as the reader: the new key wins). True when it changed. */
-function renameOldChecker(pr: Obj): boolean {
-  let changed = false;
+/** The old names of a `pr` object read as the new ones, in place (the same rule as the reader: the new key wins); a retired key is removed. */
+function renameOldChecker(pr: Obj): { renamed: boolean; retired: string[] } {
+  let renamed = false;
+  const retired: string[] = [];
   for (const [old, news] of Object.entries(OLD_NAMES)) {
     const at = getAt(pr, sub(old));
     if (!at.has) continue;
     for (const nk of news) if (!getAt(pr, sub(nk)).has) setAt(pr, sub(nk), at.value);
     removeAt(pr, sub(old));
-    changed = true;
+    if (news.length) renamed = true; else retired.push(old);
   }
-  return changed;
+  return { renamed, retired };
 }
+
+const removedLine = (key: string, file: string): string => `removed ${key} (no longer used) from .knowledge-graph/${file}`;
 
 /** Every `pr.<role>.<field>` of the three blocks with its built-in value. */
 function checkerFields(): Array<{ key: string; path: string[]; value: unknown }> {
@@ -93,6 +96,7 @@ export function setupSettings(projectRoot: string, o: { userFile?: string } = {}
   let wroteSection = false;
   let removedDisabled = false;
   let renamed = false;
+  let retired: string[] = [];
   const filled: string[] = [];
   let changed = false;
   if (!isObj(obj.pr)) {
@@ -108,7 +112,9 @@ export function setupSettings(projectRoot: string, o: { userFile?: string } = {}
       removedDisabled = true;
       changed = true;
     }
-    if (renameOldChecker(pr)) { renamed = true; changed = true; }
+    const old = renameOldChecker(pr);
+    ({ renamed, retired } = old);
+    if (renamed || retired.length) changed = true;
     for (const f of checkerFields()) {
       if (getAt(pr, f.path).has) continue;
       setAt(pr, f.path, f.value);
@@ -117,15 +123,19 @@ export function setupSettings(projectRoot: string, o: { userFile?: string } = {}
     }
   }
   if (changed) writeFileSync(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
-  const messages: string[] = [];
+  const messages: string[] = retired.map(k => `${removedLine(k, 'settings.json')}; commit it`);
   if (!wroteSection && renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.json; commit it');
   else if (!wroteSection && filled.length) messages.push('filled the missing checker settings in .knowledge-graph/settings.json; commit it');
-  // the local file: only the old names are renamed; a file that does not parse is left as it is
+  // the local file: only the old names are renamed or removed; a file that does not parse is left as it is
   try {
     const local = readObj(localPath);
-    if (local && isObj(local.pr) && renameOldChecker(local.pr)) {
-      writeFileSync(localPath, `${JSON.stringify(local, null, 2)}\n`);
-      messages.push('renamed the old checker settings in .knowledge-graph/settings.local.json');
+    if (local && isObj(local.pr)) {
+      const old = renameOldChecker(local.pr);
+      if (old.renamed || old.retired.length) {
+        writeFileSync(localPath, `${JSON.stringify(local, null, 2)}\n`);
+        messages.push(...old.retired.map(k => removedLine(k, 'settings.local.json')));
+        if (old.renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.local.json');
+      }
     }
   } catch { /* left untouched */ }
   if (filled.length) {
