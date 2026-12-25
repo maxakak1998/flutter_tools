@@ -916,6 +916,24 @@ async function main(): Promise<void> {
     eq([state('bs-1', 'epic', badSettings), state('bs-1', 'output', badSettings), d.faults.length], [dflt('epic'), dflt('output'), 0], 'board-approval E-4: settings that do not parse count as the built-in defaults, and the board answers');
   }
 
+  console.error('board-approval: a damaged approval record');
+  {
+    const w = world();
+    const p = w.project('damaged');
+    writeFileSync(join(w.kg(p), 'settings.json'), JSON.stringify({ pr: { approvals: { epic: 'owner', output: 'owner', handover: 'owner', release: 'agent' } } }));
+    const other = w.project('fine');
+    w.bead(p, 'dm-1'); w.bead(other, 'ok-1');
+    // parses, has the schema and its id, but lacks the fields the judgement reads
+    w.approval(p, 'deadbee1', { raw: JSON.stringify({ schema: 'kg-approval/1', id: 'deadbee1', kind: 'epic', work: 'dm-1', status: 'pending' }) });
+    w.approval(p, 'deadbee2', { raw: JSON.stringify({ schema: 'kg-approval/1', id: 'deadbee2', kind: 'epic', work: 'dm-1', status: 'approved', asked_at: ago(HOUR) }) });
+    renameSync(join(w.kg(p), 'state', 'approvals', 'deadbee1'), join(w.kg(p), 'state', 'approvals', 'deadbee1.json'));
+    renameSync(join(w.kg(p), 'state', 'approvals', 'deadbee2'), join(w.kg(p), 'state', 'approvals', 'deadbee2.json'));
+    let d: BoardData | null = null;
+    let thrown = '';
+    try { d = await read(w); } catch (e) { thrown = (e as Error).message; }
+    assert(!!d && d.beads.some(b => b.ref === 'ok-1') && d.beads.some(b => b.ref === 'dm-1'), 'board-approval R-1: a damaged record does not stop the board', thrown);
+  }
+
   console.error('R-11 source scan');
   {
         const files = readdirSync(join(REPO, 'src', 'board')).filter(f => f.endsWith('.ts')).map(f => join('board', f));

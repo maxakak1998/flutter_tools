@@ -185,8 +185,8 @@ async function main(): Promise<void> {
   const q = media(p, '', `${a}.png`);
   const full = await ask(q);
   assert(full.status === 200 && full.body.equals(A), 'board-media R-7: an attachment is sent byte for byte', `${full.status} ${full.body.length}`);
-  eq(['content-type', 'x-content-type-options', 'cross-origin-resource-policy', 'referrer-policy', 'cache-control', 'accept-ranges', 'content-length', 'content-disposition'].map(h => full.headers[h] ?? null),
-    ['image/png', 'nosniff', 'same-origin', 'no-referrer', 'private, max-age=3600', 'bytes', '100', null], 'board-media R-7: the headers of a picture');
+  eq(['content-type', 'x-content-type-options', 'cross-origin-resource-policy', 'referrer-policy', 'cache-control', 'accept-ranges', 'content-length', 'content-disposition', 'x-frame-options'].map(h => full.headers[h] ?? null),
+    ['image/png', 'nosniff', 'same-origin', 'no-referrer', 'private, max-age=3600', 'bytes', '100', null, 'SAMEORIGIN'], 'board-media R-7: the headers of a picture');
   const cap = await ask(media(p, 'pk-1', videoFile));
   assert(cap.status === 200 && cap.body.equals(VIDEO) && cap.headers['content-type'] === 'video/mp4', 'board-media R-7: a capture is sent with its type', `${cap.status} ${cap.headers['content-type']}`);
   for (const [name, type, download] of [['x.svg', 'application/octet-stream', true], ['x.heic', 'application/octet-stream', true], ['x.mkv', 'application/octet-stream', true], ['SHOT.PNG', 'image/png', false], ['x.pdf', 'application/pdf', false], ['x.jpeg', 'image/jpeg', false], ['x.mov', 'video/quicktime', false], ['x.webm', 'video/webm', false]] as const) {
