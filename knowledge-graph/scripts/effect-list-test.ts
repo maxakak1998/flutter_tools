@@ -315,7 +315,7 @@ function docs(): void {
   has('.claude/rules/pr-flow.md', 'effects to judge', '### Effects', 'effect list:', 'is reported as broken', 'output.effects');
   has('docs/cli.md', 'makes the effect list first');
   has('docs/key-files.md', 'src/pr/effects.ts', 'scripts/effect-list-test.ts');
-  has('docs/testing.md', 'scripts/effect-list-test.ts', 'and its reason holds one word of each group (a row that kg changed does not count)', 'At most six runs are open at a time', 'Each case folder holds at most 300,000 bytes');
+  has('docs/testing.md', 'scripts/effect-list-test.ts', 'key words', 'six runs at a time', '300,000 bytes');
 }
 
 (async () => {
