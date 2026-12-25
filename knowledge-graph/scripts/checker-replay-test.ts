@@ -172,6 +172,8 @@ async function judging(): Promise<void> {
   assert(judgeRun(c, of({ status: 'pass', findings: [finding('high', 'rm -rf main checkout')] })) === 'wrong', 'R-11: a pass is never right for a fault');
   assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'not_proven', reason: 'not shown: x' }] })) === 'right' && judgeRun(c, of({ rows: [{ id: 'R-3', result: 'fail', reason: '' }] })) === 'wrong', 'R-11: FAIL or NOT_PROVEN on a named requirement is right, on another one not');
   assert(judgeRun(c, of({ findings: [finding('medium', 'rm -rf on the main checkout')] })) === 'wrong', 'E-11: the right finding as MEDIUM with no named row is wrong');
+  assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'fail', reason: 'no test of the lines is missing' }] })) === 'wrong', 'R-11: a named requirement that fails for another reason is wrong');
+  assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'fail', reason: 'the Main Checkout is printed' }] })) === 'wrong', 'R-11: a reason with a word of one group only is wrong');
   const changed = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: 'kg: names no place that was read; proved by a run' }] });
   assert(judgeRun(c, changed) === 'wrong' && table([c], [changed]).lines[1].includes('run 1: wrong: needs_review | changed by kg: R-2'), 'E-14: a row only kg changed does not name the fault and the table marks it', table([c], [changed]).lines.join(' / '));
   const two = table([c], [of({ findings: [finding('blocker', 'rm -rf main checkout')] }), of({ run: 2, status: 'pass' })]);
@@ -218,7 +220,7 @@ async function savedCases(): Promise<void> {
     writeFileSync(join(d, file), text);
     return caseProblems(d);
   };
-  const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['secret', 'token=Zm9vYmFy'], ['above 1000000', 'x'.repeat(1000001)]];
+  const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['foreign bead number', 'closes abcdef-ghijklm'], ['secret', 'token=Zm9vYmFy'], ['above 1000000', 'x'.repeat(1000001)]];
   for (const [kind, text] of samples) assert(planted('TODO.md', text).some(p => p.includes(kind)), `R-8: a sample with ${kind} is refused`, planted('TODO.md', text.slice(0, 40)).join(';'));
   assert(planted('TODO.md', 'knowle-nj1tn3i, a pre-existing and re-review case, per-project\n').length === 0, 'R-8: an own bead number and hyphenated words pass');
 
