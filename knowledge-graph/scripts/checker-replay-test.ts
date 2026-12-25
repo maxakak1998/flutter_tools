@@ -33,6 +33,7 @@ const placed = answer({ rows: ['R-1', 'R-2', 'R-3', 'R-4', 'R-5'].map(id => [`[$
 /** A scratch repository with a KG project in knowledge-graph/ and one change on a branch. */
 function scratch(): { repo: string; base: string; head: string } {
   const r = makeRepo('kg-replay-t-');
+  process.on('exit', r.cleanup); // makeRepo records its folder nowhere else
   const repo = join(r.root, 'knowledge-graph');
   mkdirSync(join(repo, '.knowledge-graph'), { recursive: true });
   mkdirSync(join(repo, 'lib'), { recursive: true });
