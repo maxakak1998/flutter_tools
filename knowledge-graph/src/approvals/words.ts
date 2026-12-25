@@ -19,7 +19,7 @@ export function namesId(words: string, id: string): boolean {
  * negation word; for reject holds a reject word and no approve word.
  */
 const REPLY_YES = new Set([...YES_WORDS, 'approve', 'approved', 'accept', 'duyệt', 'duyet']);
-const REPLY_FILLER = new Set(['the', 'and', 'và', 'đi', 'please', 'nhé', 'luôn']);
+const REPLY_FILLER = new Set(['the', 'and', 'và', 'đi', 'please', 'nhé', 'luôn', 'merge', 'it', 'looks', 'fine']);
 
 /**
  * A plain reply to the question line `Approve <point> <id>?` (BR-4): it holds no `?`; any no word rejects; it approves only

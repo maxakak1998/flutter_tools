@@ -179,7 +179,7 @@ async function rulings(g: GoodPacket, h: Harness): Promise<void> {
   const f = rc?.findings.find(x => x.id === 'P1');
   assert(f?.ruled === D1.sync_id && f?.answer === 'because' && f?.title === 'Med one' && rc?.rulings?.P1 === D1.sync_id, 'E-5: the carried P1 holds ruled, its earlier answer and its text; the record holds rulings', JSON.stringify({ f, rulings: rc?.rulings }));
   assert(r.lines.some(l => l.includes(`P1 [medium, ruled by decision ${RULE_ID}]`)), 'E-5: the printed mark', r.lines.join(' / '));
-  assert(/round 5 of 4/.test(r.lines[0] ?? ''), 'E-5: round 5 of 4', r.lines[0]);
+  assert(/round 5, past the cap of 4:/.test(r.lines[0] ?? ''), 'E-5: round 5, past the cap of 4', r.lines[0]);
   assert(/Converged: yes/.test(r.lines[1] ?? '') && /1 ruled/.test(r.lines[1] ?? '') && rc?.converged === true, 'E-5: Converged: yes naming 1 ruled, and the record converged is true', `${r.lines[1]} ${rc?.converged}`);
 
   // E-6: every refusal exits 2, starts no runner and writes no record
@@ -283,6 +283,29 @@ async function headLines(g: GoodPacket, h: Harness): Promise<void> {
   assert(/round 4 of 4/.test(hi.lines[0] ?? '') && !/--rule/.test(nextOf(hi)) && /next: fix or answer P1/.test(nextOf(hi)), 'E-12: at round 4 of 4 with only a HIGH open next: does not name --rule', hi.lines.join(' / '));
 }
 
+async function pastCap(g: GoodPacket, h: Harness): Promise<void> {
+  console.error('\n📋 R-1, R-2, E-7: the words past the cap, and a review above the cap still runs');
+  const settings = join(g.kgDir, 'settings.local.json');
+  /** The first line of each of `n` rounds of one source. */
+  const heads = async (kind: ReviewKind, tag: string, n: number): Promise<ReviewRun[]> => {
+    const o: RunO = kind === 'epic' ? { text: epicOf(tag), source: `${tag}.md` } : { text: `# ${tag} rules\n${A}\n${B}`, epic: epicOf(tag), source: `${tag}.md` };
+    const out: ReviewRun[] = [];
+    for (let i = 1; i <= n; i++) out.push(await h.run(kind, [i === 1 ? reviewAnswer({ issues: finding('MEDIUM', 'Med one', B) }) : reviewAnswer({ earlier: OPEN1 })], o));
+    return out;
+  };
+  rmSync(settings, { force: true });
+  const e = (await heads('epic', 'R1a', 5)).map(r => r.lines[0] ?? '');
+  assert([1, 2, 3, 4].every(n => e[n - 1].includes(`, round ${n} of 4:`)), 'R-1: rounds 1 to 4 of an Epic review print "round <n> of 4"', e.join(' || '));
+  assert(e[4].includes(', round 5, past the cap of 4:'), 'R-1: round 5 prints "round 5, past the cap of 4"', e[4]);
+  const o = (await heads('output', 'R1b', 4)).map(r => r.lines[0] ?? '');
+  assert(o[3].includes(', round 4, past the cap of 3:'), 'R-1: round 4 of an output review prints "round 4, past the cap of 3"', o[3]);
+  writeFileSync(settings, JSON.stringify({ pr: { epic_reviewer: { max_rounds: 1 } } }));
+  const one = await heads('epic', 'R1c', 2);
+  assert((one[0].lines[0] ?? '').includes(', round 1 of 1:') && (one[1].lines[0] ?? '').includes(', round 2, past the cap of 1:'), 'E-7: with the cap 1, "round 1 of 1" then "round 2, past the cap of 1"', one.map(r => r.lines[0]).join(' || '));
+  assert(one[1].exitCode !== 2 && rec(g, 'epic', epicOf('R1c'))?.round === 2, 'R-2: a review above the cap runs and writes its record', `${one[1].exitCode} ${rec(g, 'epic', epicOf('R1c'))?.round}`);
+  rmSync(settings, { force: true });
+}
+
 function buildCommit(g: GoodPacket, h: Harness): Promise<void> {
   console.error('\n📋 E-13: kg_commit');
   const tmp = mkdtempSync(join(tmpdir(), 'kg-rul-pkg-'));
@@ -369,6 +392,7 @@ async function main(): Promise<void> {
     await guard('E-1 to E-4', () => stable(g, h));
     await guard('E-5 to E-10', () => rulings(g, h));
     await guard('E-11, E-12', () => headLines(g, h));
+    await guard('R-1, R-2, E-7', () => pastCap(g, h));
     await guard('E-13', () => buildCommit(g, h));
     await guard('E-14', () => cli(g));
     await guard('E-15, E-17', texts);

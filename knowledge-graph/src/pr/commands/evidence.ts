@@ -23,7 +23,7 @@ export const commands: Record<string, Handler> = {
     const [sub, ...rest] = args;
     if (sub === 'run') {
       const { flags, rest: argv } = parseFlags(rest, { row: 'string', 'allow-dirty': 'bool', 'old-code': 'bool', packet: 'string' });
-      if (argv.length === 0) throw new UsageError('usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] -- CMD...');
+      if (argv.length === 0) throw new UsageError('usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] -- CMD... (one command per run: a proof with two commands takes two runs, or one committed script)');
       const o = await openChecked(flags); if (typeof o === 'number') return o;
       try {
         const r = await captureRun({
@@ -124,5 +124,5 @@ export const commands: Record<string, Handler> = {
 };
 
 export const usage: Record<string, string> = {
-  evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID] | show [--row IDS] [--packet ID]',
+  evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... (one command per run: a proof with two commands takes two runs, or one committed script) | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID] | show [--row IDS] [--packet ID]',
 };

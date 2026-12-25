@@ -184,7 +184,7 @@ npx tsx scripts/pr-honest-test.ts
 npx tsx scripts/pr-resume-test.ts
 # Evidence rerun (Epic knowle-sihi315): pr-evidence-rerun-test = out-of-date commands re-run once, dirty tree, attached files listed, red-first left alone (needs `npm run build`).
 npx tsx scripts/pr-evidence-rerun-test.ts
-# Evidence friction (Epic knowle-li625md): pr-evidence-friction-test = `--row` refusal, CI proof commit check and replacement, rerun push line, re-attach file name, old-code line, docs phrases; needs the build
+# Evidence friction (Epic knowle-li625md): pr-evidence-friction-test = `--row` refusal, CI proof commit check and replacement, rerun push line, re-attach file name, old-code line, docs phrases, the answer for a task or edge-case id, two commands under one id and the usage words; needs the build
 npx tsx scripts/pr-evidence-friction-test.ts
 # Handover commands (Epic knowle-hsvkyrt): pr-evidence-show-test = `kg change evidence show`, the `EVIDENCE.md.prev` copy of a sync and a rerun; the cut GitHub body, the footer line, the one account line and the runner fix line are in pr-export-test and pr-lint-proof-test; needs the build
 npx tsx scripts/pr-evidence-show-test.ts
@@ -359,7 +359,7 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
 # CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt; the job also prints the last 80 lines of the FAILED FIRST ATTEMPT of every FLAKY file and uploads the runner's logs folder as the artifact kg-suite-logs): npx tsx scripts/ci-workflow-test.ts
 # kg change feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
-# Root-cause rule in the reviewer prompts (Epic knowle-41xyrsa): rule 9 of VALIDATION_PROMPT, rule 3 of REVIEW_PROMPT (symptom patches, old-code proof, bug-fix definition, exceptions, no never/always), the set loaded without a project copy, `pr.code_validator.required` in this repository's shared settings, the docs lines. No daemon, no model.
+# Root-cause rule in the reviewer prompts (Epic knowle-41xyrsa): rule 9 of VALIDATION_PROMPT, rule 3 of REVIEW_PROMPT (symptom patches, old-code proof, bug-fix definition, exceptions, no never/always), the set loaded without a project copy, `pr.code_validator.required` in this repository's shared settings, the docs lines, rule 6's item on a test that goes red after the merge and the pr-flow notes of the change-flow frictions. No daemon, no model.
 npx tsx scripts/review-root-cause-test.ts
 npx tsx scripts/finding-cause-test.ts
 # Validator instructions fit the validator's tools (bead knowle-xplvsyx): the tool list is read from `BUILTIN_RUNNERS.claude.args`; the text must name the tools, say what the validator cannot do, ask for no run, helper agent or outside call, and judge runs from the captured proof in rule 5. No daemon, no model.
@@ -370,8 +370,8 @@ npx tsx scripts/validator-tools-test.ts
 # Agent review (Epic knowle-mpwa6d9; A the reviewer's start and the record, B epic review / output review, C kg change new and the commit gate (and the item 56 flow), D autonomy V4/V5, E Review: agent; fake runner, no daemon): npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
 # Review convergence (Epic knowle-t9aqmft; `src/pr/review-converge.ts`, the re-review and `--answer`; A the pure rules, B re-review sequences with the fake runner, C `--answer` through the commands, D old and new records against the gate, E docs and prompt text; `scripts/pr-review-converge-test.ts` [A|B|C|D|E]): npx tsx scripts/pr-review-converge-test.ts
 # Review cascade (Epic knowle-7m4qrap; `src/pr/agent-review.ts`, `reviewEpic` in `src/pr/commands/reviews.ts`; A the Epic check before the review, B one history per Epic and the round, C an Epic or umbrella edit in an output or coverage review and the gate line, D docs text; fake runner, no model; `scripts/review-cascade-test.ts` [A|B|C|D]): npx tsx scripts/review-cascade-test.ts
-# Review rulings (dogfood 10 items 8 to 12; `src/pr/review-converge.ts`, `src/pr/agent-review.ts`, `--rule` in `src/pr/commands/shared.ts`; E-1 to E-18: stable P-numbers, rulings and their refusals, round of cap, kg_commit, CLI, prompt and docs text; fake runner, no model): npx tsx scripts/review-rulings-test.ts
-# Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
+# Review rulings (dogfood 10 items 8 to 12; `src/pr/review-converge.ts`, `src/pr/agent-review.ts`, `--rule` in `src/pr/commands/shared.ts`; E-1 to E-18: stable P-numbers, rulings and their refusals, round of cap and the words past it, kg_commit, CLI, prompt and docs text; fake runner, no model): npx tsx scripts/review-rulings-test.ts
+# Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person and the reply it refuses, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
 
 # Owner approval points (Epic knowle-o8tud2r part 1; temp projects, real child processes; release-test and hooks need `npm run build`):
 npx tsx scripts/approvals-switch-test.ts [A|B|C|D|E|F]   # pr.approvals is the one switch: A ask, B layers, C gates, D kg init and this repository, E short texts, F skill, spec, docs
@@ -380,7 +380,7 @@ npx tsx scripts/approvals-store-test.ts      # records, ask, wait, race, termina
 npx tsx scripts/approvals-gate-test.ts       # commit gate, A1-A3, urgent, rebase, pending and rejected under agent
 npx tsx scripts/approvals-chat-test.ts       # the question line, a plain chat reply, the board row, the ask next line
 npx tsx scripts/approvals-docs-test.ts       # the amended approval spec and the docs text
-npx tsx scripts/approval-words-test.ts       # duyet, release replies, the ask line, refusals, the start block's pending records (knowle-e7erx1q)
+npx tsx scripts/approval-words-test.ts       # duyet, release replies, the ask line, refusals, the start block's pending records, the filler words of a yes (knowle-e7erx1q)
 npx tsx scripts/approvals-hooks-test.ts      # start line, Stop hook, repository registration
 
 # Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);

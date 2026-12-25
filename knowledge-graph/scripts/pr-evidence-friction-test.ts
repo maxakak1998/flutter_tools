@@ -86,6 +86,68 @@ console.error('\n== --row refuses ids that are not evidence rows (R-1) ==');
   } finally { g.cleanup(); }
 }
 
+console.error('\n== --row answers a task or edge-case id with its proofs (pr-frictions R-3, R-4) ==');
+{
+  const g = await makeGoodPacketCopy();
+  try {
+    const edit = (name: string, from: string, to: string): void => {
+      const f = join(g.dir, name);
+      const t = readFileSync(f, 'utf-8');
+      if (!t.includes(from)) throw new Error(`setup: ${name} has no "${from}"`);
+      writeFileSync(f, t.replace(from, to));
+    };
+    // E-4, E-6: tasks with no proof of their own, a requirement with no proof, and an edge case with two proofs
+    edit('OUTPUT.md', '(R-4, E-3)', '(R-4, E-3, E-2)');
+    edit('OUTPUT.md', '## Edge Cases', '- [ ] [R-6] A requirement nothing proves. (AC-1)\n## Edge Cases');
+    edit('TODO.md', '**Definition of Done:** Every evidence item has a run.', [
+      '- [ ] [T-4.2] Only a requirement. (R-4)', '- [ ] [T-4.3] Only an edge case. (E-2)', '- [ ] [T-4.4] Both ways. (R-4, E-3)', '- [ ] [T-4.5] No proof behind it. (R-6)',
+      '**Definition of Done:** Every evidence item has a run.',
+    ].join('\n'));
+    const n0 = runs(g).length;
+    const ask = (row: string) => g.kg(['pr', 'evidence', 'run', '--row', row, '--packet', g.id, '--', 'make', 'gate', 'X=9']);
+    const says = (row: string, line: string, name: string) => {
+      const r = ask(row);
+      assert(r.status === 2 && text(r).split('\n').some(l => l.endsWith(line)) && runs(g).length === n0, name, `${r.status} ${text(r)}`);
+    };
+    const KEEP = ' (keep only those this command proves)';
+    says('T-4.1', `T-4.1 is a task, proven through EV-1, EV-2, EV-3, EV-4, EV-5 | fix: --row EV-1,EV-2,EV-3,EV-4,EV-5${KEEP}`, 'R-3: a task with several proofs gets them');
+    says('T-1.1', 'T-1.1 is a task, proven through EV-1 | fix: --row EV-1', 'R-3, E-5: a task with one proof gets it, without the words in brackets');
+    says('E-2', `E-2 is an edge case, proven through EV-2, EV-4 | fix: --row EV-2,EV-4${KEEP}`, 'R-3: an edge case gets the proofs that list it');
+    says('T-4.2', `T-4.2 is a task, proven through EV-1, EV-4 | fix: --row EV-1,EV-4${KEEP}`, 'R-3, E-4: a task with only a requirement leads to its proofs');
+    says('T-4.3', `T-4.3 is a task, proven through EV-2, EV-4 | fix: --row EV-2,EV-4${KEEP}`, 'R-3, E-4: a task with only an edge case leads to its proofs');
+    says('T-4.4', `T-4.4 is a task, proven through EV-1, EV-4 | fix: --row EV-1,EV-4${KEEP}`, 'R-3, E-4: a proof reached both ways is named once');
+    says('T-1.1,EV-3', 'T-1.1 is a task, proven through EV-1 | fix: --row EV-1', 'R-3, E-3: T-1.1,EV-3 is answered for the task');
+    says('EV-3,E-2', `E-2 is an edge case, proven through EV-2, EV-4 | fix: --row EV-2,EV-4${KEEP}`, 'R-3, E-3: EV-3,E-2 is answered for the edge case');
+    const list = 'is not an evidence row of this packet | fix: one of EV-1, EV-2, EV-3, EV-4, EV-5';
+    says('T-4.5', `T-4.5 ${list}`, 'R-4, E-6: a task whose requirement has no proof gets the list');
+    says('R-6', `R-6 ${list}`, 'R-4: a requirement with no proof gets the list');
+    says('T-9.9', `T-9.9 ${list}`, 'R-4: an unknown id gets the list');
+    const cap = join(g.repo.tmp, 'cap.txt'); writeFileSync(cap, 'a capture\n');
+    const a = g.kg(['pr', 'evidence', 'attach', '--row', 'T-1.1', '--steps', 'open it', '--packet', g.id, cap]);
+    assert(a.status === 2 && text(a).includes('T-1.1 is a task, proven through EV-1 | fix: --row EV-1') && runs(g).length === n0, 'R-3: attach answers a task id the same way', `${a.status} ${text(a)}`);
+  } finally { g.cleanup(); }
+}
+
+console.error('\n== two commands for one proof id (pr-frictions R-5) ==');
+{
+  const g = await makeGoodPacketCopy();
+  try {
+    const run = (...argv: string[]) => g.kg(['pr', 'evidence', 'run', '--row', 'EV-4', '--packet', g.id, '--', ...argv]);
+    const row = () => latestProofs('EV-4', runs(g));
+    run('make', 'gate', 'TEST=a');
+    run('make', 'gate', 'TEST=b');
+    const two = row().filter(x => x.command === 'make gate TEST=a' || x.command === 'make gate TEST=b');
+    assert(two.length === 2 && directStatus(row(), hashNow(g)) === 'pass', 'R-5: two commands give two run records under the id; both passed: pass', JSON.stringify(row().map(x => [x.command, x.exit_code])));
+    run('make', 'fail');
+    assert(directStatus(row(), hashNow(g)) !== 'pass', 'R-5: one of them failing: not a pass', directStatus(row(), hashNow(g)));
+    const HOW = 'one command per run: a proof with two commands takes two runs, or one committed script';
+    const none = g.kg(['pr', 'evidence', 'run', '--packet', g.id]);
+    assert(none.status === 2 && text(none).includes(HOW), 'R-5: the usage line of evidence run names both ways', text(none));
+    const help = g.kg(['pr', 'evidence', '--help']);
+    assert(text(help).includes(HOW), 'R-5: the usage line of kg change evidence names both ways', text(help));
+  } finally { g.cleanup(); }
+}
+
 console.error('\n== a CI proof must belong to its commit (R-2) ==');
 {
   const { g, calls } = await ghPacket();

@@ -74,5 +74,25 @@ assert(flowLines.some(l => l.includes('pr.code_validator.required') && l.include
 assert(read('docs/testing.md').includes('review-root-cause-test'), 'R-8: docs/testing.md lists this test');
 assert(read('docs/key-files.md').includes('review-root-cause-test'), 'R-8: docs/key-files.md lists this test');
 
+// --- pr-frictions R-9: rule 6 names the test that goes red after the merge (BR-8)
+const r6 = /^6\. [\s\S]*?(?=^7\. )/m.exec(validation)?.[0] ?? '';
+const item = r6.split('\n').find(l => /^\s*\* /.test(l) && l.includes('merge base')) ?? '';
+assert(item.length > 0 && item.trim().length <= 450, 'R-9: rule 6 holds one list item on such a test, at most 450 characters', `${item.trim().length}`);
+for (const part of ["today's date", 'merge base', 'another branch', 'HIGH']) assert(item.includes(part), `R-9: the item names "${part}"`);
+assert(/sets its own clock/.test(item), 'R-9: exception: a test that sets its own clock');
+assert(/builds its own repository/.test(item), 'R-9: exception: a test that builds its own repository');
+assert(/fixed date[^.]*before or after today does not change the result/.test(item), 'R-9: exception: a date whose place before or after today does not matter');
+assert(shipped.set?.set.version === 5, 'R-9: the template set version is unchanged', String(shipped.set?.set.version));
+
+// --- pr-frictions R-11: the notes hold the rules and why
+for (const [phrase, what] of [
+  ['past the cap of', 'the words past the cap'],
+  ['a ruling is accepted only after the cap round', 'why a review past the cap is not stopped'],
+  ['not a plain yes', 'the reply rule of review --person'],
+  ["depends on today's date, on the merge base or on another branch", 'the new instruction of the code validator'],
+  ['not a text search', 'why it is not a text search'],
+  ['attached by hand with `--old-code`', 'a log named in a problem list is attached by hand'],
+]) assert(flow.includes(phrase), `R-11: pr-flow.md states ${what} ("${phrase}")`);
+
 console.error(`\nResults: ${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);
