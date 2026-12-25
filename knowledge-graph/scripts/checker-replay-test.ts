@@ -62,7 +62,7 @@ function fake(needle: string): { env: NodeJS.ProcessEnv; starts(): number; maxOp
   const log = join(dir, 'fake.log');
   const found = join(dir, 'found.txt');
   const answers = join(dir, 'answers.json');
-  writeExe(join(dir, 'claude'), `#!/bin/sh\nfind . -name case.json >> "${found}"\ngrep -rlF -- "${needle}" . >> "${found}"\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  writeExe(join(dir, 'claude'), `#!/bin/sh\nfind . -name case.json >> "${found}"\ngrep -rlF -- "${needle}" . >> "${found}" && { pwd; echo "$@"; git -C . log -1 --oneline; } >> "${found}" 2>&1\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_PROMPT_OUT: join(dir, 'prompt.md') };
   delete env.CI;
   writeFileSync(answers, JSON.stringify([answer()]));

@@ -35,6 +35,8 @@ export interface CaseSpec {
   packet: string; bead: string; why: string; reason?: string;
   /** Code check only. */
   base?: string; head?: string; branch?: string; scope?: string[]; lint?: string[];
+  /** The module ids the bead named (its `module:<ID>` tags). */
+  modules?: string[];
   /** The known answer of a fault or gap case: the least severity, one word of each group, the requirements that may fail. */
   severity?: string; keywords?: string[][]; requirements?: string[];
   /** One entry for each later edit of key words or known answer. */
@@ -95,10 +97,16 @@ export function table(cases: CaseSpec[], results: RunResult[]): { lines: string[
   return { lines, exitCode };
 }
 
-/** The checker settings of the running code, in a folder that holds no user file and no local file. */
+/**
+ * The checker settings of the running code, in a folder that holds no user file and no local file. The module coverage
+ * check is left out: it asks for an import graph made from the code, which is no checker setting and no case file.
+ */
 function writeSettings(kgDir: string): void {
   mkdirSync(kgDir, { recursive: true });
-  cpSync(join(PACKAGE_DIR, '.knowledge-graph', 'settings.json'), join(kgDir, 'settings.json'));
+  const settings = JSON.parse(readFileSync(join(PACKAGE_DIR, '.knowledge-graph', 'settings.json'), 'utf-8'));
+  delete settings.modules?.coverage;
+  delete settings.modules?.import_graph;
+  writeFileSync(join(kgDir, 'settings.json'), `${JSON.stringify(settings, null, 2)}\n`);
 }
 function shippedSet(): TemplateSet {
   const loaded = loadTemplateSet(shippedTemplatesDir(), 'shipped');
@@ -134,7 +142,7 @@ export async function prepareCodeCase(c: CaseSpec, repo: string, tmp: string): P
   for (const f of readdirSync(chunks)) {
     if (f.endsWith('.json') && readFileSync(join(chunks, f), 'utf-8').includes(`"issue_ref": "${c.bead}"`)) rmSync(join(chunks, f));
   }
-  writeFileSync(join(chunks, `${c.bead}.json`), JSON.stringify({ sync_id: c.bead, issue_ref: c.bead, version: 1, source: 'prompt', tags: [], content: readFileSync(join(c.dir, 'EPIC.md'), 'utf-8').trimEnd() }, null, 2));
+  writeFileSync(join(chunks, `${c.bead}.json`), JSON.stringify({ sync_id: c.bead, issue_ref: c.bead, version: 1, source: 'prompt', tags: (c.modules ?? []).map(m => `module:${m}`), content: readFileSync(join(c.dir, 'EPIC.md'), 'utf-8').trimEnd() }, null, 2));
 
   const project = discoverProject(root, true);
   if (!project) throw new Error(`${root} is not a KG project`);
