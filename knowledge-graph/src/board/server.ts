@@ -13,7 +13,8 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isAllowedLocalOrigin } from '../http-utils.js';
 import { randomBytes, timingSafeEqual } from 'crypto';
-import { readBoard, readRegistryEntries } from './reader.js';
+import { readBoard, readProject, readRegistryEntries } from './reader.js';
+import { mediaItems, mediaPath, sendMedia } from './media.js';
 import { answerApproval } from '../approvals/store.js';
 import { readView } from './view.js';
 
@@ -89,6 +90,23 @@ async function answer(req: IncomingMessage, res: ServerResponse, port: number, t
   refuse(res, r.code === 'answered' ? 409 : 404, r.code === 'answered' ? r.line : 'no such approval');
 }
 
+/** `GET /api/media?folder=&ref=&packet=`: the media of one bead; an unknown folder or bead is a 404. */
+function mediaList(res: ServerResponse, q: URLSearchParams, home: string | undefined): void {
+  const entry = readRegistryEntries(home).entries.find(e => e.folder === q.get('folder'));
+  const read = entry ? readProject(entry.name, entry.folder, entry.id) : null;
+  const ref = q.get('ref') ?? '';
+  if (!read || !('state' in read) || !(read.state.beads.has(ref) || read.state.packets.has(ref))) return refuse(res, 404, 'not found');
+  send(res, 200, 'application/json', JSON.stringify({ items: mediaItems(read.state, ref, q.get('packet') ?? '') }), { 'Cache-Control': 'no-store' });
+}
+
+/** `GET /media?folder=&packet=&file=`: the bytes of one media file of a listed project. */
+function mediaBytes(res: ServerResponse, q: URLSearchParams, home: string | undefined, range: string | undefined): void {
+  const folder = q.get('folder') ?? '';
+  const path = readRegistryEntries(home).entries.some(e => e.folder === folder) ? mediaPath(folder, q.get('packet') ?? '', q.get('file') ?? '') : null;
+  if (!path) return refuse(res, 404, 'not found');
+  sendMedia(res, path, range);
+}
+
 export function startBoard(opts: StartOptions): Promise<BoardServer> {
   const pagePath = join(dirname(fileURLToPath(import.meta.url)), 'board.html');
   // Read once, before listening: a page read per request next to a reader loaded once mixed two versions after an install (dogfood item 6).
@@ -120,6 +138,11 @@ export function startBoard(opts: StartOptions): Promise<BoardServer> {
         e => refuse(res, 500, e instanceof Error ? e.message : String(e)),
       );
       return;
+    }
+    if (path === '/api/media' || path === '/media') {
+      const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;
+      try { return path === '/media' ? mediaBytes(res, q, opts.home, req.headers.range) : mediaList(res, q, opts.home); }
+      catch (e) { return refuse(res, 500, e instanceof Error ? e.message : String(e)); }
     }
     if (path === '/view') {
       const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;

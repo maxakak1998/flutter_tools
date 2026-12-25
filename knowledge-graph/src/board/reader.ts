@@ -145,7 +145,7 @@ export function chooseSet(projectRoot: string): TemplateSet | null {
   } catch { return null; }
 }
 
-export interface Item { bead_links: string[]; sync_id: string; category: string; ref: string; status: string; priority: string; blocked_by: string[]; summary: string; content: string; tags: string[]; lifecycle: string; created_at: string; updated_at: string; version: number }
+export interface Item { attachment_refs: string[]; bead_links: string[]; sync_id: string; category: string; ref: string; status: string; priority: string; blocked_by: string[]; summary: string; content: string; tags: string[]; lifecycle: string; created_at: string; updated_at: string; version: number }
 export interface Pkt {
   id: string; dir: string; bead_ref: string; title: string; branch: string; target: string; updated_ms: number | null;
   change_url: string; opened_at: string; urgent: boolean; handed_at: string; handed_packet: string; handed_diff: string;
@@ -162,7 +162,7 @@ interface GitInfo { remote: string | null; merged: Set<string>; stale: Set<strin
 
 function toItem(f: Obj): Item {
   return {
-    bead_links: strList(f.bead_links), sync_id: str(f.sync_id), category: str(f.category), ref: str(f.issue_ref), status: str(f.issue_status), priority: str(f.issue_priority),
+    attachment_refs: strList(f.attachment_refs), bead_links: strList(f.bead_links), sync_id: str(f.sync_id), category: str(f.category), ref: str(f.issue_ref), status: str(f.issue_status), priority: str(f.issue_priority),
     blocked_by: strList(f.blocked_by), summary: str(f.summary), content: str(f.content), tags: strList(f.tags), lifecycle: str(f.lifecycle),
     created_at: str(f.created_at), updated_at: str(f.updated_at), version: Number(f.version ?? 0) || 0,
   };
