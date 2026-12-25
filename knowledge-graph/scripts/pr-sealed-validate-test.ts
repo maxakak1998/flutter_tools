@@ -298,7 +298,9 @@ async function partB(): Promise<void> {
     rmSync(pf);
     await runValidate({ root: g.root, sessionId: '', userFile: x.userFile, env: { PATH: `${x.bin}:${NODE_PATH}` }, printPrompt: pf });
     r = await x.run([answer()], { FAKE_RUNNER_PROMPT_OUT: out });
-    assert(r.exitCode === 0 && readFileSync(out, 'utf-8') === readFileSync(pf, 'utf-8'), 'the whole question reaches the runner on stdin, as --print-prompt shows it (R-17)');
+    // --print-prompt starts no first run, so it says where the list would stand; here every requirement has `none` and the run holds no list
+    const shown = readFileSync(pf, 'utf-8').replace('effects to judge: made by a first run, not shown here\n\n', '');
+    assert(r.exitCode === 0 && readFileSync(out, 'utf-8') === shown, 'the whole question reaches the runner on stdin, as --print-prompt shows it (R-17)');
 
     // the clean-tree stop: modified, staged, deleted, renamed; an untracked file passes
     const stops = async (name: string, files: RegExp): Promise<void> => {

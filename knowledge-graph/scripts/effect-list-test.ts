@@ -4,14 +4,14 @@
  * each number of that list. Everything is observed through `runValidate`, the `kg` command and the files they write.
  * Fixture packets and the fake runner; no model.
  */
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
 import { CLI, TSX, makeGoodPacketCopy, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
 import { answer, type RowSpec } from './fixtures/validation-answer.js';
 import { writeExe } from './fixtures/exe.js';
-import { tempDir } from './fixtures/test-cleanup.js';
 import { runValidate } from '../src/pr/validate.js';
 import { checkTemplateSet, loadTemplateSet, shippedTemplatesDir, formatProblem, type TemplateSet } from '../src/pr/templates.js';
 
@@ -68,12 +68,13 @@ function fake(g: GoodPacket): (o?: { effects?: string[]; answers?: string[]; env
   writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
   let n = 0;
   return async (o = {}) => {
-    const dir = tempDir('kg-effect-run-');
+    // inside the packet's own folder: no handler of the test itself may stand between the stop signal of E-9 and runValidate
+    const dir = join(g.repo.tmp, `run-${++n}`);
+    mkdirSync(dir);
     const log = join(dir, 'fake.log');
     const promptOut = join(dir, 'sent.md');
     writeFileSync(join(dir, 'answers.json'), JSON.stringify(o.answers ?? [answer({ rows: reqRows() })]));
     if (o.effects) writeFileSync(join(dir, 'effects.json'), JSON.stringify(o.effects));
-    n++;
     const r = await runValidate({
       root: g.root, sessionId: '', userFile: userFileOf(g),
       env: { PATH: `${bin}:/usr/bin:/bin`, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: join(dir, 'answers.json'), FAKE_RUNNER_PROMPT_OUT: promptOut, ...(o.effects ? { FAKE_RUNNER_EFFECTS: join(dir, 'effects.json') } : {}), ...(o.env ?? {}) },
@@ -268,12 +269,14 @@ function templates(): void {
   assert(decl?.heading === '### Effects' && JSON.stringify(decl.columns?.map((c: any) => c.header)) === JSON.stringify(HEADERS) && decl.none_word === 'none', 'R-9: the shipped roles declare the heading, the four headers and the word', JSON.stringify(decl));
   assert(read('assets/pr/templates/VALIDATION_PROMPT.md').includes(`${PART_B}## Required Output`), 'R-9: Part B, word for word, after rule 10 and before `## Required Output`');
   const faults = (edit: (text: string) => string): string => {
-    const dir = tempDir('kg-eff-tpl-');
+    const dir = mkdtempSync(join(tmpdir(), 'kg-eff-tpl-'));
     cpSync(shippedTemplatesDir(), dir, { recursive: true });
     const file = join(dir, 'VALIDATION_PROMPT.md');
     writeFileSync(file, edit(readFileSync(file, 'utf-8')));
     const s = loadTemplateSet(dir, 'project').set as TemplateSet;
-    return checkTemplateSet(s, s.set.modes ?? {}).problems.filter(p => p.rule === 'T2').map(formatProblem).join('; ');
+    const found = checkTemplateSet(s, s.set.modes ?? {}).problems.filter(p => p.rule === 'T2').map(formatProblem).join('; ');
+    rmSync(dir, { recursive: true, force: true });
+    return found;
   };
   assert(faults(t => t) === '', 'R-9: T2 accepts the shipped text', faults(t => t));
   assert(faults(t => t.split('### Effects').join('### Results')).includes('"### Effects"'), 'R-9: T2 reports a declared heading that the text does not hold');

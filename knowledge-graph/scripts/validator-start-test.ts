@@ -33,7 +33,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const FAKE = join(REPO, 'scripts', 'fixtures', 'fake-runner.mjs');
 const NEXT = 'every task is ticked | next: kg change lint --complete, then kg change gate in the background: it runs the code validator; a draft does not wait';
-const START = /^kg change gate: starting the code validator \(claude, opus\); it can take up to (\d+) s, twice that when its first answer cannot be read; run this command in the background$/m;
+const START = /^kg change gate: starting the code validator \(claude, opus\); it has two runs, each can take up to (\d+) s, twice that when an answer cannot be read; run this command in the background$/m;
 const FIX = 'kg change gate (it starts the code validator once nothing else is missing)';
 const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
 const required: GoodOptions = { shared: { code_validator: { required: true, timeout_seconds: 120 } } };
