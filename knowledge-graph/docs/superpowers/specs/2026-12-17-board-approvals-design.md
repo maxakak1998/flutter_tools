@@ -46,8 +46,8 @@ value says who approves it.
 - Some points are locked to `owner` by the KG whatever the file says (the hand-over of an urgent packet, as today).
 - A new point is one new key plus the place where the gate checks it. Policy (locked, stricter-only) follows the
   existing settings policy rules: another layer may turn a point to `owner`, never back to `agent`.
-- Defaults (knowle-9xbm4fb, 2026-12-24): unset `epic`, `output` and `handover` are `owner`, unset `release` is `agent`.
-  This repository sets `epic`, `output`, `handover` to `agent` and `release` to `owner`. The shared file replaces a
+- Defaults (knowle-9xbm4fb, 2026-12-24; output changed by knowle-mblbd9v, 2026-12-25): epic `owner`, output `agent`, handover `owner`, release `agent`.
+  The install closes the open questions the agent now decides (`kg projects close-asks`). This repository sets `epic`, `output`, `handover` to `agent` and `release` to `owner`. The shared file replaces a
   built-in value in both directions; another layer may only raise a point to `owner`.
 
 ## 2. Approval record (one shape for every kind)
@@ -65,7 +65,9 @@ Stored under the project's `.knowledge-graph/state/approvals/<id>.json` (machine
 | `via` | `board` or `terminal`; the time answered |
 
 - `stale`: the subject changed after the answer (its hash no longer matches), so the answer no longer counts and the
-  point is pending again. The gate does not count an answer given for version A as an answer for version B.
+  point is pending again. The gate does not count an answer given for version A as an answer for version B. A record
+  is also `stale` when it was closed without an answer: replaced by a newer question (`replaced_by`), or closed by
+  `kg projects close-asks` because the agent decides its point now (`reason`).
 - The gate asks one generic question: does approval point X of this work have an `approved` record whose subject hash
   matches the current subject?
 

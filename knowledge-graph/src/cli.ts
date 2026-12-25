@@ -45,6 +45,7 @@ import { runPromisesCli } from './promises-cli.js';
 import { openPromises } from './promises.js';
 import { runBoardCli } from './board/cli.js';
 import { runProjectsCli } from './projects-cli.js';
+import { closeAsks } from './approvals/close-asks.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
 import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
@@ -295,6 +296,7 @@ COMMANDS
   board [--port N]   Read-only local web page: every bead of every KG project on this machine and what waits for you (127.0.0.1, no daemon)
   projects prune     Drop the project-list entries whose folder is gone (not the ones on a disk that is not attached)
   projects check     List the known projects whose KG files are older, missing or edited (read-only; kg init there)
+  projects close-asks  Close the open approval questions the agent now decides, in every listed project
   session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)
@@ -3736,6 +3738,11 @@ switch (parsed.command) {
     break;
 
   case 'projects':
+    // close-asks is the PR module's (M10), so projects-cli (M02) does not import it; a wrong argument gets the usage there
+    if (rawArgs.length === 2 && rawArgs[1] === 'close-asks') {
+      for (const line of closeAsks()) console.log(line);
+      process.exit(0);
+    }
     process.exit(runProjectsCli(rawArgs));
     break;
 

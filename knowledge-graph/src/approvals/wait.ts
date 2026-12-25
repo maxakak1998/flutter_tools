@@ -13,7 +13,10 @@ export const waitMarker = (kgDir: string, id: string, pid: number): string => jo
 export function endOf(r: ApprovalRecord): { line: string; code: number } | null {
   if (r.status === 'approved') return { line: `approved ${r.id} (${r.via || 'unknown'})`, code: 0 };
   if (r.status === 'rejected') return { line: `rejected ${r.id}: ${r.reason}`, code: 1 };
-  if (r.status === 'stale') return { line: `stale ${r.id}${r.replaced_by ? `: replaced by ${r.replaced_by}` : ''}`, code: 1 };
+  if (r.status === 'stale') {
+    const why = r.replaced_by ? `replaced by ${r.replaced_by}` : r.reason;
+    return { line: `stale ${r.id}${why ? `: ${why}` : ''}`, code: 1 };
+  }
   return null;
 }
 

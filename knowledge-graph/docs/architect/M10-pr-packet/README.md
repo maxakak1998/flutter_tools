@@ -87,6 +87,7 @@ Does not:
 - `src/pr/validation-rules.ts`
 - `src/approvals/check.ts`
 - `src/approvals/cli.ts`
+- `src/approvals/close-asks.ts`
 - `src/approvals/hooks.ts`
 - `src/approvals/store.ts`
 - `src/approvals/subject.ts`

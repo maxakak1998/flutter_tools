@@ -117,6 +117,16 @@ export function answerApproval(kgDir: string, id: string, a: AnswerInput, now: D
   });
 }
 
+/** Close a question nobody has to answer: written only while it is still pending, so an answer given meanwhile stays. */
+export function closeApproval(kgDir: string, id: string, reason: string): boolean {
+  return withLock(kgDir, id, () => {
+    const r = readApproval(kgDir, id);
+    if (r?.status !== 'pending') return false;
+    write(kgDir, { ...r, status: 'stale', reason });
+    return true;
+  });
+}
+
 export interface NewApproval {
   kind: ApprovalPoint; work: string; subject: { hash: string; text?: string; url?: string };
   bead?: string; packet?: string; askedBy: string;
