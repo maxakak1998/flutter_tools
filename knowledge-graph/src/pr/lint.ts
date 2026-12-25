@@ -6,7 +6,7 @@ import { packetDiffHash, proofHead, changedPaths, git, shortHash, KG_DATA_PATHS,
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
-import { join, isAbsolute, resolve, relative, basename, dirname } from 'path';
+import { join, isAbsolute, resolve, relative, basename, dirname, posix } from 'path';
 import { refPrefix } from '../tools/step-ref.js';
 import { getSetting } from './settings.js';
 import { architectDocFolders } from './modules.js';
@@ -515,6 +515,73 @@ export function fileAtRev(root: string, path: string, rev: string): string | nul
 }
 const headFile = fileAtRev;
 
+/**
+ * The script a package command runs and the folder option it names (flow-faults BR-5, BR-6). null: not of the form
+ * "program, options, then test or run with a script's name". 'unchecked': kg cannot tell which package.json counts.
+ * Only what the program itself accepts counts; words after a lone `--` belong to the script.
+ */
+function packageCommand(words: string[]): { program: string; folder: string | null; script: string } | 'unchecked' | null {
+  const [program, ...rest] = words;
+  if (program !== 'npm' && program !== 'pnpm' && program !== 'yarn') return null;
+  const dashes = rest.indexOf('--');
+  const args = dashes < 0 ? rest : rest.slice(0, dashes);
+  let script: string | null = null;
+  let run = false;
+  let unclear = false;
+  const folders: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i];
+    const eq = w.startsWith('--') ? w.indexOf('=') : -1;
+    const name = eq < 0 ? w : w.slice(0, eq);
+    const value = (): string => (eq < 0 ? args[++i] ?? '' : w.slice(eq + 1));
+    const before = script === null; // for pnpm and yarn, what follows the script's name belongs to the script
+    if (program === 'npm' && (name === '--prefix' || name === '-C')) folders.push(value());
+    else if (program === 'pnpm' && (name === '--dir' || name === '-C')) { if (!before) unclear = true; folders.push(value()); }
+    else if (program === 'yarn' && name === '--cwd') { if (i !== 0) unclear = true; folders.push(value()); }
+    else if (program === 'npm' && ['-w', '--workspace', '-ws', '--workspaces'].includes(name)) { unclear = true; if (name === '-w' || name === '--workspace') value(); }
+    else if (program !== 'npm' && before && ['-r', '--recursive', '-F', '--filter'].includes(name)) { unclear = true; if (name === '-F' || name === '--filter') value(); }
+    else if (w.startsWith('-')) { if (before) unclear = true; }
+    else if (!before) continue;
+    else if (run) script = w;
+    else if (w === 'test') script = 'test';
+    else if (w === 'run') run = true;
+    else break;
+  }
+  if (script === null) return unclear && args.some(w => w === 'test' || w === 'run') ? 'unchecked' : null;
+  if (unclear || folders.length > 1 || folders[0] === '') return 'unchecked';
+  return { program, folder: folders[0] ?? null, script };
+}
+
+export type ScriptCheck = { kind: 'none' | 'unchecked' | 'ok' } | { kind: 'problem'; reason: string };
+
+/** Rule X4 for a package script: the package.json of the folder the command names, taken from the project folder, in the git tree at `rev`. */
+export function packageScriptCheck(root: string, rev: string, words: string[], read = new Map<string, string | null>()): ScriptCheck {
+  const c = packageCommand(words);
+  if (c === null) return { kind: 'none' };
+  if (c === 'unchecked') return { kind: 'unchecked' };
+  const shown = c.folder === null ? 'package.json' : posix.join(c.folder, 'package.json');
+  let path = 'package.json';
+  if (c.folder !== null) {
+    path = posix.join(git(root, ['rev-parse', '--show-prefix']).stdout.trim(), c.folder, 'package.json');
+    if (posix.isAbsolute(c.folder) || path.startsWith('../')) return { kind: 'unchecked' }; // outside the repository
+    const parts = path.split('/');
+    const linked = parts.some((_, i) => git(root, ['ls-tree', '--full-tree', rev, '--', parts.slice(0, i + 1).join('/')]).stdout.startsWith('120000'));
+    if (linked) return { kind: 'unchecked' };
+  }
+  let text = read.get(path);
+  if (text === undefined) {
+    // a named folder is never looked up at the top of the repository, as headFile would do
+    const named = c.folder === null ? null : git(root, ['show', `${rev}:${path}`]);
+    text = named ? (named.status === 0 ? named.stdout : null) : headFile(root, path, rev);
+    read.set(path, text);
+  }
+  if (text === null && c.folder !== null) return c.program === 'yarn' ? { kind: 'unchecked' } : { kind: 'problem', reason: `no ${shown} at the head` }; // yarn looks in the folders above
+  let scripts: Record<string, unknown> = {};
+  try { scripts = JSON.parse(text ?? '{}').scripts ?? {}; } catch { /* no scripts */ }
+  return c.script in scripts ? { kind: 'ok' } : { kind: 'problem', reason: `${shown} has no script "${c.script}"` };
+}
+
+
 /** The makefile GNU make reads at `rev`: the first of GNUmakefile, makefile, Makefile that git tracks there (the git tree, never the disk, so a case-insensitive disk cannot change the answer). All three names are tried in the project folder before the top of the repository, as make never looks in a parent folder. */
 export function makefileAtRev(root: string, rev: string): { name: string; text: string } | null {
   const top = git(root, ['rev-parse', '--show-toplevel']);
@@ -634,10 +701,10 @@ function rulesX(ctx: Ctx): void {
   // X4 judges the command's text and the head tree only (never the working tree), so every machine reaches the same verdict
   const x4Head = ctx.diff?.range.head ?? 'HEAD';
   const x4Runs = canRun(ctx, 'X4') ? cited.filter(r => r.kind === 'run') : [];
-  // the head tree, the makefile and package.json are read once per lint, not once per run or per word
+  // the head tree, the makefile and each package.json are read once per lint, not once per run or per word
   const proofCtx = x4Runs.length > 0 ? makeProofContext(root, x4Head) : null;
   let mkCache: { name: string; text: string } | null | undefined;
-  let pkgScripts: Record<string, unknown> | undefined;
+  const packages = new Map<string, string | null>();
   for (const rec of x4Runs) {
     let words: string[];
     try { words = splitCommand(rec.command ?? ''); }
@@ -653,12 +720,10 @@ function rulesX(ctx: Ctx): void {
       if (redirected || /^\s*-?(include|sinclude)\s/m.test(mk)) { undecided(); continue; }
       const target = words.slice(1).find(w => !w.startsWith('-') && !w.includes('='));
       if (target && !new RegExp(`^([^:\\n]*\\s)?${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'm').test(mk)) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: mkCache ? `${mkCache.name} has no target "${target}"` : `no makefile is tracked at the head, so no target "${target}"` });
-    } else if (['npm', 'pnpm', 'yarn'].includes(words[0]) && ((words[1] === 'run' && words[2]) || words[1] === 'test')) {
-      const script = words[1] === 'test' ? 'test' : words[2];
-      if (pkgScripts === undefined) {
-        try { pkgScripts = JSON.parse(headFile(root, 'package.json', x4Head) ?? '{}').scripts ?? {}; } catch { pkgScripts = {}; }
-      }
-      if (!(script in (pkgScripts as Record<string, unknown>))) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `package.json has no script "${script}"` });
+    } else {
+      const check = packageScriptCheck(root, x4Head, words, packages);
+      if (check.kind === 'unchecked') undecided();
+      else if (check.kind === 'problem') ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: check.reason });
     }
     // any other first word is a program found on PATH or a path word checked above: accepted without a line
   }
