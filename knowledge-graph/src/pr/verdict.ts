@@ -128,3 +128,63 @@ export function tighten(p: Pick<ParsedValidation, 'model_status' | 'requirements
   if (p.model_status === 'needs_review' || p.requirements.some(r => r.result === 'not_proven') || p.missing_evidence.length > 0) return 'needs_review';
   return 'pass';
 }
+
+/** The front text of a passed row kg turned into not_proven (knowle-nj1tn3i): it names no fault the checker found. */
+export const NO_PLACE = 'kg: names no place that was read; ';
+
+/** What a passed requirement may point at. Paths are written from the repository's top. */
+export interface Places {
+  captureWords: string;
+  /** The number of lines of a file of the sealed copy that comes from the commit; null when there is no such file. */
+  files: Map<string, () => number>;
+  /** The files the change deletes. */
+  deleted: string[];
+  /** The run logs and attached files copied for this run, as paths in the sealed copy. */
+  captures: string[];
+  /** The names of the packet files of the template set: a bare one of these is no place. */
+  packetNames: string[];
+}
+
+/** Where a path may start in free text: the start, or after a space, a quote, a bracket or punctuation. */
+const BOUNDARY = /[\s`'"()[\]{}<>,;:|=*]/;
+/** The path text that ends at `end` and may be one of `paths`, whole or shortened from the left at a `/`. */
+function pathsEndingAt(text: string, end: number, paths: Map<string, string[]>): string[] {
+  for (let start = 0; start < end; start++) {
+    if (start > 0 && !BOUNDARY.test(text[start - 1])) continue;
+    const hit = paths.get(text.slice(start, end).replace(/^\.\//, ''));
+    if (hit) return hit;
+  }
+  return [];
+}
+/** Each path and each of its forms shortened from the left at a `/`, mapped to the full paths it may mean. */
+function shortForms(paths: Iterable<string>, packetNames: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const path of paths) {
+    const parts = path.split('/');
+    for (let i = 0; i < parts.length; i++) {
+      const short = parts.slice(i).join('/');
+      if (packetNames.includes(short)) continue;
+      out.set(short, [...(out.get(short) ?? []), path]);
+    }
+  }
+  return out;
+}
+
+/** A passed requirement stays when its reason names a place that exists; else it becomes not_proven. Other rows are unchanged. */
+export function checkPlaces(rows: VerdictRow[], requiredIds: string[], p: Places): VerdictRow[] {
+  const files = shortForms(p.files.keys(), p.packetNames);
+  const deleted = shortForms(p.deleted, p.packetNames);
+  const captures = shortForms(p.captures, p.packetNames);
+  /** `path`, then optionally `:line` or `:line-line`, followed by no further part of a path. */
+  const named = (reason: string, paths: Map<string, string[]>): boolean => [...reason.matchAll(/(?=$|[\s`'"()[\]{}<>,;|*]|[.:](?:\s|$|\d))/g)]
+    .some(m => pathsEndingAt(reason, m.index, paths).length > 0);
+  const readPlace = (reason: string): boolean => [...reason.matchAll(/:(\d+)(?:-(\d+))?/g)].some(m => {
+    const first = Number(m[1]); const last = Number(m[2] ?? m[1]);
+    return pathsEndingAt(reason, m.index, files).some(path => { const n = (p.files.get(path) as () => number)(); return first >= 1 && first <= last && last <= n; });
+  });
+  return rows.map(r => {
+    if (r.result !== 'pass' || r.id === null || !requiredIds.includes(r.id)) return r;
+    const ok = readPlace(r.reason) || named(r.reason, deleted) || (r.reason.toLowerCase().includes(p.captureWords.toLowerCase()) && named(r.reason, captures));
+    return ok ? r : { ...r, result: 'not_proven', reason: `${NO_PLACE}${r.reason}` };
+  });
+}

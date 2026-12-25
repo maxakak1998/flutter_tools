@@ -131,6 +131,18 @@ async function replayRuns(): Promise<void> {
   assert(r.code === 0 && f.starts() === 3 && r.out.includes('made-gap (gap, HIGH): gap 0 of 3'), 'R-13: a gap case is shown and changes neither the count nor the exit code', r.out);
 }
 
+/** E-14 end to end: the checker passes the named requirement without a place and finds nothing; kg changes the row. */
+async function changedByKg(): Promise<void> {
+  console.error('\n📋 a row only the place check changed (E-14)');
+  const s = scratch();
+  const casesDir = tempDir('kg-replay-k-');
+  makeCase(casesDir, 'made-fault', { checker: 'code', kind: 'fault', base: s.base, head: s.head, branch: 'fix/thing', severity: 'high', keywords: [['delete']], requirements: ['R-2'] });
+  const f = fake(REASON);
+  writeFileSync(f.env.FAKE_RUNNER_ANSWERS as string, JSON.stringify([answer()]));
+  const r = await run({ casesDir, outDir: join(tempDir('kg-replay-ko-'), 'records'), repo: s.repo, env: f.env, runs: 1, start: true });
+  assert(r.code === 1 && r.out.includes('run 1: wrong: needs_review | changed by kg: R-1 R-2 R-3 R-4 R-5'), 'E-14: a pass without a place is no pass, does not name the fault, and the table marks it', r.out);
+}
+
 async function judging(): Promise<void> {
   console.error('\n📋 the fixed rules and --judge (R-11, E-9, E-11, E-14)');
   const casesDir = tempDir('kg-replay-j-');
@@ -237,6 +249,7 @@ async function savedCases(): Promise<void> {
 
 (async () => {
   await replayRuns();
+  await changedByKg();
   await judging();
   await savedCases();
 })().catch(e => { console.error(e); failed++; }).finally(() => {

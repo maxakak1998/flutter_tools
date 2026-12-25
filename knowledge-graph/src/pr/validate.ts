@@ -5,7 +5,7 @@
  * (verdict.ts), VALIDATION.md and verdict.json. No host, no scheduling (D12, D17). Prints nothing.
  * The runner works in a sealed copy of the checked commit (Epic knowle-um4mc6z, sealed-copy.ts), never in the developer's folder.
  */
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { appendFileSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { changedPaths, diffHash, git, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
 import { impactFacts, verdictAnswerLine } from './module-impact.js';
@@ -18,8 +18,10 @@ import { evidenceFilePath, hashFile, loadLedger, latestProofs, ciRunNumber, evid
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
-import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
+import { checkPlaces, parseValidation, tighten, type ParsedValidation, type Places } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
+import { reviewBuildCommit } from './agent-review.js';
+import { defaultOwnPackageDir } from '../build-stamp.js';
 
 const KG_DIFF_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 
@@ -67,6 +69,22 @@ export async function copyProofFiles(copyDir: string, plan: ProofFile[], o: { be
     copyFileSync(f.src, dst, constants.COPYFILE_FICLONE); // copy-on-write where the file system has it; a plain copy elsewhere
     if (hashFile(dst) !== f.sha) { rmSync(dst, { force: true }); f.state = 'changed'; }
   }
+}
+
+/** What the place check reads (verdict.ts checkPlaces), taken from the sealed copy while it exists. */
+function placesOf(o: Opened, diff: DiffHash, copy: SealedCopy, proof: ProofFile[], captureWords: string): Places {
+  const range = [diff.range.base, diff.range.head];
+  const lines = (path: string): number => {
+    const t = readFileSync(join(copy.dir, path), 'utf-8').split('\n');
+    return t.length - (t[t.length - 1] === '' ? 1 : 0);
+  };
+  return {
+    captureWords,
+    files: new Map(copy.files.map(f => [f, () => lines(f)])),
+    deleted: git(o.project.workDir, ['-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', '--diff-filter=D', ...range]).stdout.split('\n').filter(Boolean),
+    captures: proof.filter(f => f.state === 'ok').map(f => `${PROOF_DIR}/${f.rel}`),
+    packetNames: [...o.set.set.files.map(n => `${n}.md`), 'modules.md'],
+  };
 }
 
 /** The end of each proof record's line in the question: the copy's path, or why there is none (R-2). */
@@ -253,6 +271,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     let error: { code: string; message: string } | null = null;
     let prompt = '';
     let ask = '';
+    let answer = '';
     let copy: SealedCopy;
     try {
       copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal });
@@ -271,7 +290,12 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
         if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
         if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
         const p = parseValidation(run.output, out, required);
-        if (p.ok) { parsed = p; error = null; break; }
+        if (p.ok) {
+          answer = run.output;
+          const places = out.requirement_table?.places;
+          parsed = places ? { ...p, requirements: checkPlaces(p.requirements, required, placesOf(o, diff, copy, proof, places.capture_words)) } : p;
+          error = null; break;
+        }
         error = { code: 'malformed_output', message: p.problems.join('; ') };
         ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
       }
@@ -296,6 +320,8 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     };
     // a stale text never sits beside a new verdict (index deviation 12)
     if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
+    // every verdict is kept: one line per finished check, with the full answer; nothing reads it as a verdict (knowle-nj1tn3i)
+    appendFileSync(join(o.dir, 'verdicts.jsonl'), `${JSON.stringify({ ...verdict, answer, kg_commit: reviewBuildCommit(defaultOwnPackageDir()) })}\n`);
     writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
     if (parsed) {
       o.packet.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
