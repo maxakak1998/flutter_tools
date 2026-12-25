@@ -139,6 +139,7 @@ var STAGE_WORD = {};
 STAGES.forEach(function (s) { STAGE_WORD[s[0]] = s[1]; });
 var DONE_WINDOW_MS = 7 * 24 * 3600 * 1000;
 var VERDICT_WORD = { pass: 'passed', needs_review: 'needs review', fail: 'failed', none: 'not reviewed yet' };
+var APPROVAL_WORD = { approved: 'approved', waiting: 'waits for your approval', rejected: 'rejected', changed: 'changed after the question to you, not approved yet', unknown: 'approval not known on this machine', urgent: 'part of your one review of this urgent change', not_asked: 'not approved yet (you have not been asked)' };
 
 function esc(s) {
   return String(s === null || s === undefined ? '' : s)
@@ -380,12 +381,15 @@ function renderPanel(b, data, ui) {
   }
   if (b.verdicts && b.stage !== 'closed') {
     // a verdict with a record behind it (anything but none) opens the review page when the project's template set is usable
-    var reviewLine = function (label, verdict, file) {
-      var text = label + ': ' + (VERDICT_WORD[verdict] || verdict);
-      return '<p>' + (b.review_links !== false && verdict !== 'none' ? viewLink(b.folder, b.ref, file, text) : esc(text)) + '</p>';
+    // on a point the owner decides, his answer is the status line and the agent's verdict is named as the agent's
+    var reviewLine = function (label, verdict, file, approval, agentLabel) {
+      var status = approval ? '<p>' + esc(label + ': ' + (APPROVAL_WORD[approval.state] || approval.state) + (approval.reason ? ': ' + approval.reason : '')) + '</p>' : '';
+      var text = (approval ? agentLabel : label) + ': ' + (VERDICT_WORD[verdict] || verdict);
+      return status + '<p>' + (b.review_links !== false && verdict !== 'none' ? viewLink(b.folder, b.ref, file, text) : esc(text)) + '</p>';
     };
-    h += '<h3>Reviews</h3>' + reviewLine('Epic', b.verdicts.epic, 'epic-review');
-    if (b.packet) h += reviewLine('Output contract', b.verdicts.output, 'output-review');
+    var own = b.approvals || {};
+    h += '<h3>Reviews</h3>' + reviewLine('Epic', b.verdicts.epic, 'epic-review', own.epic, 'Agent review of the Epic');
+    if (b.packet) h += reviewLine('Output contract', b.verdicts.output, 'output-review', own.output, 'Agent review of the output contract');
   } else if (b.stage === 'closed' && b.review_links !== false) {
     // Done: no verdict is read for a done bead, so the links are resolved on click
     h += '<h3>Reviews</h3><p>' + viewLink(b.folder, b.ref, 'epic-review', 'Epic review') + '</p>';
