@@ -429,7 +429,7 @@ export const CLOSED_ELSEWHERE_TAG = 'closed-elsewhere';
 export const CLOSED_UMBRELLA_TAG = 'closed-umbrella';
 export const UMBRELLA_OF_PREFIX = 'umbrella-of:';
 /** `closed-at:<ISO time>`, on every bead closed (never a step bead): the board's time of closing, which a later edit does not move. */
-export const CLOSED_AT_PREFIX = 'closed-at:';
+const CLOSED_AT_PREFIX = 'closed-at:';
 
 export async function handleIssueUpdate(
   storage: IStorage,

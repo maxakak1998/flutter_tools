@@ -77,8 +77,8 @@ export interface BoardBead {
   urgent: boolean; review_state: ReviewState | null; merge_unknown: boolean; not_in_sync: boolean; closed_by: string | null;
   /** The latest sign of work on a building bead (tick, run file, step marker), an ISO time; null otherwise. */
   last_activity: string | null;
-  /** The close time of a closed bead (the `updated_at` of its sync item); null when not closed or unreadable. */
-  closed_at: string | null;
+  /** The time the bead moved into its column, and what that time records. */
+  moved: Moved;
   parts: { n: number; k: number; m: number } | null; part_list: { ref: string; stage: Stage | 'unknown' }[];
   /** The beads of this project whose blocked-by list names this one (its parents), the one with the most counted parts first, ties by ref. */
   parents: string[];
@@ -90,6 +90,9 @@ export interface BoardBead {
   /** The bead's project has a usable template set, so its reviews can be read and opened. */
   review_links: boolean;
 }
+export type MovedKind = 'created' | 'planned' | 'started' | 'started_saved' | 'ready' | 'merged' | 'last_commit' | 'closed' | 'closed_saved' | 'closed_day' | 'changed' | 'unknown';
+/** `at`: an ISO time; `day` (`YYYY-MM-DD`) is set for `closed_day` only; `unknown` has both null. */
+export interface Moved { kind: MovedKind; at: string | null; day: string | null }
 export interface BoardFile { name: string; label: string; present: boolean }
 export interface BoardLink { ref: string; relation: string; stage: Stage | 'unknown'; proposed: boolean }
 export interface BoardMissing { name: string; folder: string; kind: Exclude<FolderKind, 'present'> }
@@ -147,7 +150,7 @@ export function chooseSet(projectRoot: string): TemplateSet | null {
 
 export interface Item { attachment_refs: string[]; bead_links: string[]; sync_id: string; category: string; ref: string; status: string; priority: string; blocked_by: string[]; summary: string; content: string; tags: string[]; lifecycle: string; created_at: string; updated_at: string; version: number }
 export interface Pkt {
-  id: string; dir: string; bead_ref: string; title: string; branch: string; target: string; updated_ms: number | null;
+  id: string; dir: string; bead_ref: string; title: string; branch: string; target: string; updated_ms: number | null; created_at: string;
   change_url: string; opened_at: string; urgent: boolean; handed_at: string; handed_packet: string; handed_diff: string;
   /** The last ready hand-over (`handed_over.ready`): its time and diff hash; with the head and draft flag of the last recorded export (null when an older packet lacks them). */
   ready_at: string; ready_diff: string; handed_head: string; handed_draft: boolean | null;
@@ -158,7 +161,7 @@ export interface Pkt {
 export interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; allPackets: Pkt[]; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
 interface ApprovalRow { id: string; point: string; work: string; bead: string; packet: string; asked_at: string; text: string; url: string }
 /** `stale`: refs whose ready hand-over no longer matches the branch. `freshTimedOut`: the budget ran out in the freshness checks (merge state is then known). */
-interface GitInfo { remote: string | null; merged: Set<string>; stale: Set<string>; timedOut: boolean; freshTimedOut: boolean }
+interface GitInfo { remote: string | null; merged: Set<string>; mergedAt: Map<string, Moved>; stale: Set<string>; timedOut: boolean; freshTimedOut: boolean }
 
 function toItem(f: Obj): Item {
   return {
@@ -182,7 +185,7 @@ function toPacket(id: string, dir: string, raw: unknown): Pkt | null {
   const ready = isObj(handed.ready) ? handed.ready : {};
   const review = isObj(raw.review) ? { packet_hash: str(raw.review.packet_hash), diff_hash: str(raw.review.diff_hash) } : null;
   return {
-    id, dir, bead_ref: str(raw.bead.ref), title: str(raw.title), branch: str(raw.branch), target: str(raw.target), updated_ms: timeMs(raw.updated_at),
+    id, dir, bead_ref: str(raw.bead.ref), title: str(raw.title), branch: str(raw.branch), target: str(raw.target), updated_ms: timeMs(raw.updated_at), created_at: str(raw.created_at),
     change_url: str(change.url), opened_at: str(change.opened_at), urgent: isObj(raw.urgent), handed_at: str(handed.at),
     handed_packet: str(handed.packet_hash), handed_diff: str(handed.diff_hash), review,
     ready_at: str(ready.at), ready_diff: str(ready.diff_hash), handed_head: str(handed.head), handed_draft: typeof handed.draft === 'boolean' ? handed.draft : null,
@@ -301,7 +304,7 @@ function runGit(folder: string, args: string[], budget: Budget, input?: string):
  * budget that runs out costs them first and keeps the merge state.
  */
 async function gitProject(s: ProjectState, budgetMs: number | undefined): Promise<GitInfo> {
-  const info: GitInfo = { remote: null, merged: new Set(), stale: new Set(), timedOut: false, freshTimedOut: false };
+  const info: GitInfo = { remote: null, merged: new Set(), mergedAt: new Map(), stale: new Set(), timedOut: false, freshTimedOut: false };
   const budget: Budget = { aborted: false, stop: new Set(), ...(budgetMs === undefined ? { callMs: GIT_CALL_SAFETY_MS } : {}) };
   let expired = false;
   let mergeChecksDone = false;
@@ -350,6 +353,21 @@ async function gitProject(s: ProjectState, budgetMs: number | undefined): Promis
       }
     }
     mergeChecksDone = !expired;
+    // One more call per target with a merged bead: its history with parents and times, to find when each commit reached it.
+    for (const target of new Set(open.filter(([ref]) => info.merged.has(ref)).map(([, pkt]) => pkt.target))) {
+      const tips = [ids.get(remoteRef(target)), ids.get(localRef(target))].filter((x): x is string => !!x);
+      const log = await runGit(s.project.folder, ['rev-list', '--parents', '--timestamp', '--max-count=5000', ...new Set(tips)], budget);
+      if (log.code !== 0) continue;
+      const commits = new Map(log.stdout.split('\n').filter(Boolean).map(l => { const [seconds, id, ...parents] = l.split(' '); return [id, { ms: Number(seconds) * 1000, parents }] as const; }));
+      for (const [ref, pkt] of open) {
+        const id = pkt.target === target && info.merged.has(ref) ? ids.get(pkt.handed_head || pkt.branch) : undefined;
+        if (!id) continue;
+        for (const tip of tips) {
+          const found = mergeTime(commits, tip, id);
+          if (found) { info.mergedAt.set(ref, found); break; }
+        }
+      }
+    }
     const asGit = async (args: string[]): Promise<GitResult> => { const r = await runGit(s.project.folder, args, budget); return { status: r.code ?? 1, stdout: r.stdout, stderr: '' }; };
     for (const [ref, pkt] of s.packets) {
       if (budget.aborted) break;
@@ -364,6 +382,23 @@ async function gitProject(s: ProjectState, budgetMs: number | undefined): Promis
   if (expired && !mergeChecksDone) { info.timedOut = true; info.remote = null; info.merged.clear(); }
   else if (expired) { info.freshTimedOut = true; info.stale.clear(); }
   return info;
+}
+
+/**
+ * When commit `id` reached `tip`, read from the chain of the tip's first parents: on the chain itself, its own time
+ * (`last_commit`); else the time of the oldest merge of the chain whose other parent reaches it through first parents
+ * (`merged`). Null for every other shape: the history does not say when it was merged.
+ */
+function mergeTime(commits: Map<string, { ms: number; parents: string[] }>, tip: string, id: string): Moved | null {
+  const chain = new Set<string>();
+  for (let c: string | undefined = tip; c && commits.has(c); c = commits.get(c)!.parents[0]) chain.add(c);
+  if (chain.has(id)) return movedAt('last_commit', commits.get(id)!.ms);
+  let merged: number | null = null;
+  for (const c of chain) { // newest first, so the last one found is the oldest
+    const { ms, parents } = commits.get(c)!;
+    for (const side of parents.slice(1)) for (let x: string | undefined = side; x && !chain.has(x); x = commits.get(x)?.parents[0]) if (x === id) merged = ms;
+  }
+  return merged === null ? null : movedAt('merged', merged);
 }
 
 /**
@@ -436,20 +471,50 @@ function approvalState(records: ApprovalRecord[], point: ApprovalPoint, work: st
 
 const QUESTION_RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 
+const UNKNOWN_MOVE: Moved = { kind: 'unknown', at: null, day: null };
+const movedAt = (kind: MovedKind, ms: number | null): Moved => (ms === null ? UNKNOWN_MOVE : { kind, at: new Date(ms).toISOString(), day: null });
+const latest = (times: (number | null)[]): number | null => { const known = times.filter((t): t is number => t !== null); return known.length ? Math.max(...known) : null; };
+const earliest = (times: (number | null)[]): number | null => { const known = times.filter((t): t is number => t !== null); return known.length ? Math.min(...known) : null; };
+
+/** One entry per run file of a packet: its modification time, null when it cannot be read. */
+function runTimes(pkt: Pkt): (number | null)[] {
+  try {
+    return readdirSync(join(pkt.dir, 'runs')).filter(name => name.endsWith('.json')).map(name => {
+      try { return statSync(join(pkt.dir, 'runs', name)).mtimeMs; } catch { return null; /* gone between listing and stat */ }
+    });
+  } catch { return []; /* no runs folder */ }
+}
+const packetMarkers = (s: ProjectState, pkt: Pkt): (number | null)[] => s.markers.filter(m => m.ref.startsWith(`${pkt.bead_ref}/${pkt.id}/`)).map(m => m.ms);
+
+interface Start { kind: 'started' | 'started_saved'; ms: number }
+/** The first sign of work on record: a tick or run file, else a finished step bead (`live`: not dropped), else a step marker. */
+function firstStart(s: ProjectState, pkt: Pkt | null, live: Item[]): Start | null {
+  const done = pkt ? earliest([...pkt.ticks.values(), ...runTimes(pkt)]) : null;
+  if (done !== null) return { kind: 'started', ms: done };
+  const saved = earliest(live.filter(x => x.status === 'closed').map(x => timeMs(x.updated_at)));
+  if (saved !== null) return { kind: 'started_saved', ms: saved };
+  const marked = pkt ? earliest(packetMarkers(s, pkt)) : null;
+  return marked === null ? null : { kind: 'started', ms: marked };
+}
+
+/** The tag `issue_close` writes (`CLOSED_AT_PREFIX` in tools/issue.ts, not imported: it would pull in the storage side). */
+const CLOSED_AT = 'closed-at:';
+/** A closed bead: its `closed-at:` tag (the latest), else the closing line's day with the last save, else the last save. */
+function closedMove(item: Item): Moved {
+  const tagged = item.tags.filter(t => t.startsWith(CLOSED_AT)).map(t => timeMs(t.slice(CLOSED_AT.length))).filter((t): t is number => t !== null);
+  if (tagged.length) return movedAt('closed', Math.max(...tagged));
+  const day = /^Closed by .*? on (\d{4}-\d{2}-\d{2})\b/.exec(closedByLine(item.content) ?? '')?.[1];
+  const saved = timeMs(item.updated_at);
+  if (!day) return movedAt('changed', saved);
+  return saved !== null && new Date(saved).toISOString().startsWith(day) ? movedAt('closed_saved', saved) : { kind: 'closed_day', at: null, day };
+}
+
 /** Signs of work on a packet, read from files only: tick times, the modification time of each `runs/*.json`, step markers of this packet. */
 function packetSignals(s: ProjectState, pkt: Pkt): number[] {
   const times: number[] = [];
   let any = pkt.ticks.size > 0;
   for (const ms of pkt.ticks.values()) if (ms !== null) times.push(ms);
-  try {
-    for (const name of readdirSync(join(pkt.dir, 'runs'))) {
-      if (!name.endsWith('.json')) continue;
-      any = true;
-      try { times.push(statSync(join(pkt.dir, 'runs', name)).mtimeMs); } catch { /* gone between listing and stat */ }
-    }
-  } catch { /* no runs folder */ }
-  const prefix = `${pkt.bead_ref}/${pkt.id}/`;
-  for (const m of s.markers) if (m.ref.startsWith(prefix)) { any = true; if (m.ms !== null) times.push(m.ms); }
+  for (const ms of [...runTimes(pkt), ...packetMarkers(s, pkt)]) { any = true; if (ms !== null) times.push(ms); }
   return any ? (times.length ? times : [NaN]) : [];
 }
 
@@ -513,6 +578,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
   const who = approvers(s.project.folder);
   const records = listApprovals(s.kgDir);
   const mine: BoardBead[] = [];
+  const starts = new Map<string, Start>(); // every bead's, whatever its stage: a parent needs its parts'
   const refs = new Set<string>([...s.beads.keys(), ...s.packets.keys()]);
   for (const ref of refs) {
     const item = s.beads.get(ref) ?? null;
@@ -535,6 +601,14 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     else if (building) stage = 'building';
     else if (pkt || allSteps.length > 0) stage = 'planned';
     else stage = 'open';
+    const start = firstStart(s, pkt, live);
+    if (start) starts.set(ref, start);
+    const moved = stage === 'closed' ? closedMove(item!)
+      : stage === 'merged' ? git.mergedAt.get(ref) ?? UNKNOWN_MOVE
+      : stage === 'change_open' ? movedAt('ready', latest([timeMs(pkt!.ready_at), timeMs(pkt!.opened_at)]))
+      : stage === 'building' ? (start ? movedAt(start.kind, start.ms) : UNKNOWN_MOVE)
+      : stage === 'planned' ? movedAt('planned', pkt ? timeMs(pkt.created_at) : earliest(allSteps.map(x => timeMs(x.created_at))))
+      : movedAt('created', timeMs(item?.created_at));
     const blockedBy: { ref: string; status: string }[] = [];
     let blocked = false;
     for (const b of item?.blocked_by ?? []) {
@@ -572,7 +646,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
       urgent: !!pkt?.urgent, review_state: reviewState, merge_unknown: p.git_timed_out && !!pkt?.change_url, not_in_sync: !item,
       closed_by: closed && item ? closedByLine(item.content) : null,
       last_activity: stage === 'building' && stamps.length ? new Date(Math.max(...stamps)).toISOString() : null,
-      closed_at: closed && item && timeMs(item.updated_at) !== null ? item.updated_at : null,
+      moved,
       parts: null, part_list: [], parents: [], links: [],
       files: filesOf(s, item, pkt), packet_notes: pkt ? [] : packetNotes(allSteps), review_links: !!s.set,
     });
@@ -594,13 +668,14 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const title = (split?.title || item?.summary || '').trim() || a.packet || (a.point === 'release' && sha ? `${sha[1]} ${sha[2].slice(0, 7)}` : a.work);
     push({ kind: 'approval', label: `Approve ${a.point}`, ref: a.bead || null, title, time: a.asked_at, id: a.id, approval: { point: a.point, packet: a.packet, text: a.text, url: a.url, ...approvalList(s, a) } });
   }
-  addPartsAndLinks(s, mine);
+  addPartsAndLinks(s, mine, starts);
   beads.push(...mine);
 }
 
 /** Second pass, once every bead of the project has its own stage: the parts line of a blocked-by list and the links seen from both sides. */
-function addPartsAndLinks(s: ProjectState, mine: BoardBead[]): void {
+function addPartsAndLinks(s: ProjectState, mine: BoardBead[], starts: Map<string, Start>): void {
   const stageOf = new Map(mine.map(b => [b.ref, b.stage] as const));
+  const movedOf = new Map(mine.map(b => [b.ref, b.moved] as const)); // first pass, like the stages
   const known = (ref: string): Stage | 'unknown' => (ref.includes('/') ? undefined : stageOf.get(ref)) ?? 'unknown';
   const links = new Map<string, BoardLink[]>();
   const addLink = (to: string, l: Omit<BoardLink, 'stage'>): void => {
@@ -629,8 +704,14 @@ function addPartsAndLinks(s: ProjectState, mine: BoardBead[]): void {
     if (b.stage !== 'open' || b.packet || (s.steps.get(b.ref)?.length ?? 0) > 0 || counted.length === 0) continue;
     const stages = counted.map(x => x.stage);
     if (stages.every(x => x === 'closed')) continue;
-    if (stages.some(x => x === 'building' || x === 'change_open' || x === 'merged' || x === 'closed')) b.stage = 'building';
-    else if (stages.some(x => x === 'planned')) b.stage = 'planned';
+    if (stages.some(x => x === 'building' || x === 'change_open' || x === 'merged' || x === 'closed')) {
+      b.stage = 'building';
+      const first = counted.map(x => starts.get(x.ref)).filter((x): x is Start => !!x).sort((x, y) => x.ms - y.ms)[0];
+      b.moved = first ? movedAt(first.kind, first.ms) : UNKNOWN_MOVE;
+    } else if (stages.some(x => x === 'planned')) {
+      b.stage = 'planned';
+      b.moved = movedAt('planned', earliest(counted.filter(x => x.stage === 'planned').map(x => timeMs(movedOf.get(x.ref)?.at))));
+    }
   }
   // parents: the beads whose part list names a bead, the one with the most counted parts first (the umbrella before a part that blocks another part)
   const byRef = new Map(mine.map(b => [b.ref, b] as const));
