@@ -65,7 +65,7 @@ interface Setup {
 }
 
 /** A good packet on a committed clean tree, a fake `claude` first on PATH, and TMPDIR pointing at a private folder (set by the caller). */
-async function setup(prefix: string, shared: Record<string, unknown> = { code_validator: { timeout_seconds: 120, max_diff_bytes: 400000 } }): Promise<Setup> {
+async function setup(prefix: string, shared: Record<string, unknown> = { code_validator: { timeout_seconds: 120 } }): Promise<Setup> {
   const g = await makeGoodPacketCopy({ prefix, shared });
   const bin = join(g.repo.tmp, 'bin');
   // Test-only runner delay (timed-tests-2 R-5): the KG starts the runner with a sealed set of settings, so the delay can only

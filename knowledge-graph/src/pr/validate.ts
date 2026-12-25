@@ -28,6 +28,16 @@ export const PROOF_DIR = '.knowledge-graph/packet';
 const NOT_MISSING = 'not copied: missing';
 const NOT_CHANGED = 'not copied: changed after it was recorded';
 
+/**
+ * The one diff rule (knowle-u1n678b): up to this many bytes the diff is text in the question, above it a file in the
+ * sealed copy. 400,000 is the former built-in value, so a change at or under it is judged as before in a project that
+ * used it (a project with another value now gets this one). 400,000 bytes measured 161,825 tokens, close to a window
+ * of 200,000: a higher limit would need a claim about the window of each model a project can choose. A question too
+ * large for the model ends in an error the gate does not start again, while the file lets a diff of any size be judged.
+ */
+const INLINE_DIFF_BYTES = 400000;
+const DIFF_FILE = `${PROOF_DIR}/change.diff`;
+
 /** One live proof record that has a file in the packet folder: a run's log or an attached file. `state` is the hash check's answer. */
 export interface ProofFile { id: string; kind: 'run' | 'file'; src: string; rel: string; sha: string | undefined; state: 'ok' | 'missing' | 'changed' }
 
@@ -73,7 +83,7 @@ function attachedFileLine(o: Opened): string {
   return `5. A row proven by an attached file is ${pass} in ${evidence}.md because a current file is attached; kg does not read it. Read each such file, judge the row's sentence against it and against the problem list of ${tasks}.md, and give the row ${words.fail ?? 'fail'} or ${words.not_proven ?? 'not_proven'} when the file or a problem item shows a case the sentence does not cover.`;
 }
 
-export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string; proof: ProofFile[] }
+export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string; proof: ProofFile[]; /** The sealed copy that takes the diff file; none under --print-prompt. */ copyDir?: string }
 
 function runLine(r: RunRecord, hash: string, note: string | undefined): string {
   const forDiff = `for the current diff: ${r.old_code ? `old code at ${(r.head_sha ?? '').slice(0, 7)}, counts at later commits` : r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
@@ -142,8 +152,12 @@ export function buildPrompt(i: PromptInput): string {
   parts.push('----- diff -----');
   if (changes.some(c => inKg(c.path))) parts.push(KG_DIFF_LINE);
   if (Buffer.byteLength(d) <= i.maxDiffBytes) { parts.push(d.trimEnd()); return `${parts.join('\n')}\n`; }
-  parts.push(`The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is left out; the changed files listed above are in your working folder in full: read each one there.`);
-  // R-23: a deleted file, and a changed file under a left-out path, are not in the copy, so the cut question says so
+  if (i.copyDir) {
+    mkdirSync(join(i.copyDir, PROOF_DIR), { recursive: true });
+    writeFileSync(join(i.copyDir, DIFF_FILE), d.trimEnd());
+  }
+  parts.push(`The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is in ${DIFF_FILE} of your working folder: read it in parts with Read (offset, limit) or search it with Grep.`);
+  // R-23: a deleted file, and a changed file under a left-out path, are not in the copy, so the question says so
   const missing = changes.filter(c => !inKg(c.path) && (c.status === 'D' || isLeftOut(c.path)))
     .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
   if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
@@ -168,6 +182,8 @@ export interface ValidateOptions {
   sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; now?: () => Date;
   /** Test seam (delay or fault before each file of the copy); reachable only from code, never from the command line or the environment (R-25). */
   copyHooks?: { beforeFile?: (path: string) => Promise<void> | void };
+  /** Test seam: another limit than INLINE_DIFF_BYTES; code only, like copyHooks. */
+  inlineDiffBytes?: number;
 }
 export interface ValidateRun { exitCode: number; lines: string[]; info: string[] }
 
@@ -198,7 +214,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);
   const proof = planProofFiles(o.dir);
-  const question = (): string => buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.code_validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir), proof });
+  const question = (copyDir?: string): string => buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: v.inlineDiffBytes ?? INLINE_DIFF_BYTES, repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir), proof, copyDir });
   if (v.printPrompt) { writeFileSync(v.printPrompt, question()); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
   // knowle-frcnol9 R-5: a verdict made before the CI proof is captured (or while it is out of date) goes stale when the capture rewrites EVIDENCE.md (V2)
   const waiting = ciRowsNotCurrent(o, diff);
@@ -222,7 +238,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     try {
       copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal });
       // the question is built after the copy, from what the copy step found, so every path it names exists and matches its record
-      try { await copyProofFiles(copy.dir, proof, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal }); prompt = question(); ask = prompt; }
+      try { await copyProofFiles(copy.dir, proof, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal }); prompt = question(copy.dir); ask = prompt; }
       catch (e) { removeSealedCopy(copy.dir); throw e; }
     } catch (e) {
       if (e instanceof InterruptedError) return { exitCode: 130, lines: ['interrupted'], info };

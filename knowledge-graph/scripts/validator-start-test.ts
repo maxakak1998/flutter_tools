@@ -300,8 +300,12 @@ async function partC(): Promise<void> {
     let p = await print();
     assert(p.includes(rawDiff().trimEnd()), 'R-11: a diff of 400,000 bytes is in the question');
     assert(sized(1000 + 400001 - first) === 400001, 'fixture: a diff of 400,001 bytes');
+    p = await print();
+    assert(p.includes('The diff is 400001 bytes, above 400000') && !p.includes('diff --git'), 'R-11: a diff of 400,001 bytes is not in the question');
     unlinkSync(join(g.root, 'lib', 'export.dart'));
     commitAll(g.root, withRefs('delete', g.beadRef));
+    // the deletion takes less room in the diff than the change it replaces, so the big file grows to stay above the limit
+    assert(sized(1000 + 400000 - first + 2000) > 400000, 'fixture: with a deleted file the diff is above the limit');
     const expected = rawDiff().trimEnd();
     p = await print();
     assert(/The diff is \d+ bytes, above 400000, so it is in \.knowledge-graph\/packet\/change\.diff of your working folder: read it in parts with Read \(offset, limit\) or search it with Grep\./.test(p) && !p.includes('diff --git'), 'R-11: above 400,000 bytes the question names the file', p.slice(p.indexOf('----- diff -----')));

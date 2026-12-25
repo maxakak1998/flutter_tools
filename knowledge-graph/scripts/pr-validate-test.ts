@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
  * kg pr validate (spec 10, 7.7; tests 14.6, 14.8). Fixture packets and the fake runner; no model.
- *   Part A (task C2): the prompt: order, slots, a diff above max_diff_bytes; --print-prompt needs no runner.
+ *   Part A (task C2): the prompt: order, slots, a diff above the inline limit; --print-prompt needs no runner.
  *   Part B (task C3): the run: verdicts, retries, timeout, setup errors, provenance, the status line.
  *   Part C (T-2.1): the sealed start lines, pinned flag by flag.
  *   Part E (evidence-flow): the proof lines of the question: log, file, manual, missing and changed.
@@ -43,12 +43,12 @@ async function partA(): Promise<void> {
     assert(p.includes('on branch feat/bulk-export at repos ') && !p.includes('{{'), 'the slots are filled');
     assert(p.includes('- mode: full') && p.includes('Bead: upcozm-fix0001') && p.includes('- diff hash: sha256:'), 'the facts and the Epic footer');
   } finally { g.cleanup(); }
-  const h = await makeGoodPacketCopy({ prefix: 'kg-val-h-', shared: { code_validator: { timeout_seconds: 1500, max_diff_bytes: 10 } } });
+  const h = await makeGoodPacketCopy({ prefix: 'kg-val-h-' });
   try {
     const file = join(h.repo.tmp, 'prompt.md');
-    await runValidate({ root: h.root, printPrompt: file, sessionId: '', userFile: userFileOf(h), env: {} });
+    await runValidate({ root: h.root, printPrompt: file, sessionId: '', userFile: userFileOf(h), env: {}, inlineDiffBytes: 10 });
     const p = readFileSync(file, 'utf-8');
-    assert(p.includes('above 10, so it is left out') && p.includes('in your working folder in full') && !p.includes('diff --git') && !/git (diff|show|log)/.test(p), 'a diff above max_diff_bytes: the list and the hint to read the files in the copy, no git command (R-20)');
+    assert(p.includes('above 10, so it is in .knowledge-graph/packet/change.diff of your working folder') && !p.includes('diff --git') && !/git (diff|show|log)/.test(p), 'a diff above the inline limit: the list and the path of the diff file in the copy, no git command (R-20)');
   } finally { h.cleanup(); }
 }
 
@@ -61,7 +61,7 @@ const NODE_PATH = `${NODE_BIN}:/usr/bin:/bin`;
 
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: the run (task C3)');
-  const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { code_validator: { timeout_seconds: 120, max_diff_bytes: 400000 } } });
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { code_validator: { timeout_seconds: 120 } } });
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
   // validation starts `claude` from PATH only (R-17): a fake `claude` in its own folder stands in for the model
@@ -191,10 +191,10 @@ const CASES: Array<{ name: string; max: number; all: boolean }> = [
   { name: 'all-short', max: 400000, all: true }, { name: 'all-cut', max: 10, all: true },
 ];
 async function questionOf(c: { max: number; all: boolean }): Promise<{ text: string; g: GoodPacket }> {
-  const g = await makeGoodPacketCopy({ prefix: 'kg-val-q-', shared: { code_validator: { timeout_seconds: 1500, max_diff_bytes: c.max } } });
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-q-' });
   if (c.all) changeEverything(g);
   const file = join(g.repo.tmp, 'question.md');
-  const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });
+  const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {}, ...(c.max === 10 ? { inlineDiffBytes: 10 } : {}) });
   if (r.exitCode !== 0) throw new Error(`--print-prompt failed: ${r.lines.join('; ')}`);
   return { text: normalizeQuestion(readFileSync(file, 'utf-8'), g), g };
 }
@@ -210,7 +210,7 @@ const withProofLines = (text: string): string => text
 const KG_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 const NOT_VIEWABLE = ['Not viewable in your working folder:', '- .claude/settings.json (left out of your working folder)', '- CLAUDE.md (left out of your working folder)', '- test/export_test.dart (deleted by this change)'].join('\n');
 const OLD_HINT = /The diff is (\d+) bytes, above (\d+); read each changed file listed above with: git diff <sha> <sha> -- <file>/;
-const NEW_HINT = 'The diff is $1 bytes, above $2, so it is left out; the changed files listed above are in your working folder in full: read each one there.';
+const NEW_HINT = 'The diff is $1 bytes, above $2, so it is in .knowledge-graph/packet/change.diff of your working folder: read it in parts with Read (offset, limit) or search it with Grep.';
 function firstDifference(a: string, b: string): string {
   const x = a.split('\n'); const y = b.split('\n');
   const i = x.findIndex((l, k) => l !== y[k]);
