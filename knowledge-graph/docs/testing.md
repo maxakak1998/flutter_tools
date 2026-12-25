@@ -375,7 +375,7 @@ npx tsx scripts/validator-tools-test.ts
 # Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person and the reply it refuses, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
 
 # Owner approval points (Epic knowle-o8tud2r part 1; temp projects, real child processes; release-test and hooks need `npm run build`):
-npx tsx scripts/approvals-switch-test.ts [A|B|C|D|E|F]   # pr.approvals is the one switch: A ask, B layers, C gates, D kg init and this repository, E short texts, F skill, spec, docs
+npx tsx scripts/approvals-switch-test.ts [A|B|C|D|E|F|G]   # pr.approvals is the one switch: A ask, B layers, C gates, D kg init and this repository, E short texts, F skill, spec, docs, G kg projects close-asks (temp HOME, linked worktrees)
 npx tsx scripts/approvals-settings-test.ts   # pr.approvals, owner_only policy, F6, this repository's four points
 npx tsx scripts/approvals-store-test.ts      # records, ask, wait, race, terminal words (every child it starts is stopped at a 30 s deadline, so a hung wait fails by name)
 npx tsx scripts/approvals-gate-test.ts       # commit gate, A1-A3, urgent, rebase, pending and rejected under agent
