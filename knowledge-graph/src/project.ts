@@ -2,6 +2,7 @@ import { join, dirname, basename, resolve, relative, isAbsolute } from 'path';
 import { gitBin } from './git-bin.js';
 import { homedir } from 'os';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, statSync, renameSync, unlinkSync, openSync, closeSync } from 'fs';
+import { writeFileWhole } from './sync/write-file.js';
 import { randomUUID } from 'crypto';
 import { spawnSync } from 'child_process';
 import { log } from './types.js';
@@ -307,6 +308,7 @@ export function ensureGitignoreEntries(targetDir: string): void {
     '.knowledge-graph/sync/.status.json',
     '.knowledge-graph/sync/.status.json.tmp',
     '.knowledge-graph/sync/manifest.json',
+    '.knowledge-graph/sync/**/.write-*.tmp',
     '.knowledge-graph/settings.local.json',
     '.knowledge-graph/packets/',
   ];
@@ -375,7 +377,7 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
   // sync/attachments/ carries the per-sha bytes metadata JSON (wired in P3).
   mkdirSync(join(kgDir, 'attachments'), { recursive: true });
   mkdirSync(join(kgDir, 'sync', 'attachments'), { recursive: true });
-  writeFileSync(join(kgDir, 'sync', 'manifest.json'), JSON.stringify({
+  writeFileWhole(join(kgDir, 'sync', 'manifest.json'), JSON.stringify({
     format_version: 1,
     last_export_at: '',
     last_import_at: '',

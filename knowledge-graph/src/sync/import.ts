@@ -17,6 +17,7 @@ import {
   extrasJson,
   sameFileIgnoringUpdatedAt,
 } from './format.js';
+import { writeFileWhole } from './write-file.js';
 import { mergeBlockedBy } from './merge.js';
 import { mergeVerdicts } from '../verdicts.js';
 import {
@@ -645,11 +646,7 @@ async function importAllRun(
     chunk_count: remoteSyncChunks.size,
     edge_count: edgeFileCount,
   };
-  writeFileSync(
-    manifestPath,
-    JSON.stringify(updatedManifest, null, 2) + '\n',
-    'utf-8',
-  );
+  writeFileWhole(manifestPath, JSON.stringify(updatedManifest, null, 2) + '\n');
 
   run.result.blocked_chunks = [...run.conflicts, ...carried];
   run.result.deferred = [...run.deferral.ids];
@@ -714,7 +711,7 @@ export function persistConflicts(syncDir: string, conflicts: SyncConflict[]): vo
   const entries = conflicts.map(c => ({ ...c, detected_at: now }));
 
   try {
-    writeFileSync(conflictsPath, JSON.stringify(entries, null, 2) + '\n', 'utf-8');
+    writeFileWhole(conflictsPath, JSON.stringify(entries, null, 2) + '\n');
     log(`persistConflicts: wrote ${entries.length} conflict(s) to .conflicts.json`);
   } catch (e) {
     log('persistConflicts: failed to write .conflicts.json:', e);
@@ -744,7 +741,7 @@ export function removeConflict(syncDir: string, syncId: string): number {
       return 0;
     }
 
-    writeFileSync(conflictsPath, JSON.stringify(remaining, null, 2) + '\n', 'utf-8');
+    writeFileWhole(conflictsPath, JSON.stringify(remaining, null, 2) + '\n');
     log(`removeConflict: ${remaining.length} conflict(s) remaining after resolving ${syncId}`);
     return remaining.length;
   } catch (e) {
@@ -822,7 +819,7 @@ function addConflicts(syncDir: string, add: SyncConflict[]): void {
   const keep = readConflictEntries(syncDir).filter((c) => !add.some((a) => a.sync_id === c.sync_id));
   const now = new Date().toISOString();
   try {
-    writeFileSync(join(syncDir, '.conflicts.json'), JSON.stringify([...keep, ...add.map((c) => ({ ...c, detected_at: now }))], null, 2) + '\n', 'utf-8');
+    writeFileWhole(join(syncDir, '.conflicts.json'), JSON.stringify([...keep, ...add.map((c) => ({ ...c, detected_at: now }))], null, 2) + '\n');
   } catch (e) {
     log('addConflicts: failed to write .conflicts.json:', e);
   }

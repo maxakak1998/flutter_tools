@@ -1,6 +1,7 @@
 import { join } from 'path';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, statSync } from 'fs';
 import { log } from '../types.js';
+import { writeFileWhole } from './write-file.js';
 import type { SelfWrites, SyncManifest } from './format.js';
 
 /**
@@ -81,7 +82,7 @@ export function recordSelfWrites(syncDir: string, relPaths: Iterable<string>, ex
       ...extra,
       self_writes: captureSelfWrites(syncDir, relPaths, existing.self_writes, stamps),
     };
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
+    writeFileWhole(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   } catch (e) {
     log('recordSelfWrites: failed (next gate check will import once):', e);
   }

@@ -1,8 +1,9 @@
 import { join } from 'path';
-import { writeFileSync, mkdirSync, unlinkSync, existsSync, readFileSync, readdirSync, statSync } from 'fs';
+import { mkdirSync, unlinkSync, existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { StoredChunk, GraphEdge, log } from '../types.js';
 import { recordSelfWrites, chunkRelPath } from './self-writes.js';
+import { writeFileWhole } from './write-file.js';
 import {
   SyncChunkFile,
   SyncEdgeFile,
@@ -159,7 +160,7 @@ export async function exportChunkToFile(
       return 'unchanged';
     }
   }
-  writeFileSync(filePath, stableStringify(next) + '\n', 'utf-8');
+  writeFileWhole(filePath, stableStringify(next) + '\n');
   opts.stamps?.set(chunkRelPath(next.sync_id), statSync(filePath).mtimeMs);
   opts.base?.setFrom(chunk);
   return 'written';
@@ -239,11 +240,7 @@ export async function exportAll(
     chunk_count: chunkCount,
     edge_count: edges.wanted,
   };
-  writeFileSync(
-    join(syncDir, 'manifest.json'),
-    JSON.stringify(manifest, null, 2) + '\n',
-    'utf-8',
-  );
+  writeFileWhole(join(syncDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   // Our own full export must not look like a pull to the import gate.
   recordSelfWrites(syncDir, written, {}, stamps);
   base.save();
@@ -276,7 +273,7 @@ export async function syncEdgeFiles(storage: IStorage, syncDir: string): Promise
   for (const [hash, e] of wanted) {
     const p = join(edgesDir, `${hash}.json`);
     if (existsSync(p) && parses(p)) continue;
-    writeFileSync(p, stableStringify(e) + '\n', 'utf-8');
+    writeFileWhole(p, stableStringify(e) + '\n');
     touched.push(`edges/${hash}.json`);
   }
   for (const f of readdirSync(edgesDir).filter((n) => n.endsWith('.json'))) {
