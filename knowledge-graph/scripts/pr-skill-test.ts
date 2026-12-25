@@ -136,7 +136,7 @@ async function partB(): Promise<void> {
     ['names the run id (`r-xxxxxxxx`)', 'R-9: the Problems item names the run'],
     ['`kg change evidence run --old-code --row <ids> -- <test command>`', 'R-9: a test that must fail on the old code is recorded with --old-code'],
     ['`kg change status --resume`, then `kg change evidence rerun`; untick only the tasks it marks `--undo`', 'R-9: after a restart, resume and redo what is listed'],
-    ['A proof that needs the pushed commit (the checks on the host) cannot pass before the push, so the order is: push, `kg change export --draft`, run the draft open it prints, `kg change export --draft --url <address>`, wait for the checks on the host, prove the row and tick its task, `kg change validate`, `kg change export --url <address>`, then mark ready', 'handover-flow R-6: the order for a proof that needs the pushed commit'],
+    ['A proof that needs the pushed commit (the checks on the host) cannot pass before the push, so the order is: push, `kg change export --draft`, run the draft open it prints, `kg change export --draft --url <address>`, wait for the checks on the host, prove the row and tick its task, `kg change gate`, `kg change export --url <address>`, then mark ready', 'handover-flow R-6: the order for a proof that needs the pushed commit'],
     ['take it back to draft with its push: `gh pr ready --undo <n> && git push` (GitLab: `glab mr update <n> --draft && git push`)', 'handover-flow R-6: a fix after a ready hand-over goes back to draft with its push'],
     ['## Urgent', 'knowle-0579qjm: the urgent block'],
     ['Only the person declares urgent', 'knowle-0579qjm BR-1: an agent never marks a task urgent'],
