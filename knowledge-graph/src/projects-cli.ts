@@ -16,7 +16,7 @@ import { classifyFolder } from './project-missing.js';
 import { readProjectFormat } from './sync/kg-format.js';
 import { KG_FORMAT } from './version.js';
 
-const USAGE = 'usage: kg projects prune | kg projects check';
+const USAGE = 'usage: kg projects prune | kg projects check | kg projects close-asks';
 
 /** The lines `kg projects check` prints, in list order, ending with the summary. */
 export function checkProjects(): string[] {
