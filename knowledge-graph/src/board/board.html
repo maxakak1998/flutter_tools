@@ -115,6 +115,14 @@ a { color: var(--accent); }
 .entry:hover .etitle { text-decoration: underline; }
 .entry .esub, .entry-x { color: var(--muted); font-size: 12px; }
 .entry .esub { display: block; }
+.media { display: flex; gap: 10px; padding: 4px 0; color: inherit; text-decoration: none; }
+.media:hover .mname { text-decoration: underline; }
+.thumb { flex: none; width: 96px; height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; overflow: hidden; color: var(--muted); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.thumb img { width: 100%; height: 100%; object-fit: contain; }
+.play { border-left: 10px solid currentColor; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+.mtext { min-width: 0; overflow-wrap: anywhere; }
+.mname { display: block; color: var(--accent); }
+.mnote { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; color: var(--muted); font-size: 12px; }
 .steps { list-style: none; margin: 0; padding: 0; }
 .step { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
 .step .tick { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--muted); border-radius: 50%; position: relative; top: 1px; }
@@ -328,6 +336,29 @@ function filesBlock(folder, ref, files, notes) {
   return h;
 }
 
+// Media (packet board-approval-media), used by both panels: the answer of /api/media for the open panel, four items until opened.
+var MEDIA_SHOWN = 4;
+function panelKey(sel) { return sel ? keyOf(sel.folder, sel.approvalId ? 'q:' + sel.approvalId : sel.ref) : ''; }
+function mediaOf(ui) { return ui && ui.media && ui.media.key === panelKey(ui.selected) ? ui.media.items : null; }
+function mediaHref(folder, packet, file) { return '/media?folder=' + encodeURIComponent(folder) + '&packet=' + encodeURIComponent(packet) + '&file=' + encodeURIComponent(file); }
+function mediaBlock(folder, media, ui) {
+  if (!media || !media.length) return '';
+  var open = !!(ui && ui.mediaAll);
+  var h = '<h3>Media</h3>';
+  (open ? media : media.slice(0, MEDIA_SHOWN)).forEach(function (m) {
+    if (!m.present) { h += '<p class="meta">' + esc(m.name) + ': not on this machine</p>'; return; }
+    var href = esc(mediaHref(folder, m.packet, m.file));
+    var box = m.kind === 'image' ? '<img loading="lazy" alt="" src="' + href + '">'
+      : m.kind === 'video' ? '<i class="play" aria-hidden="true"></i><span>Recording</span>'
+      : '<span>' + esc(String(m.file).split('.').pop().toUpperCase()) + '</span>';
+    var notes = (m.notes || []).join('\n');
+    h += '<a class="media" href="' + href + '" target="_blank" rel="noopener noreferrer" data-key="media:' + esc(m.packet + '/' + m.file) + '"><span class="thumb">' + box + '</span>' +
+      '<span class="mtext"><span class="mname">' + esc(m.name) + '</span>' + (notes ? '<span class="mnote" title="' + esc(notes) + '">' + esc(notes) + '</span>' : '') + '</span></a>';
+  });
+  if (media.length > MEDIA_SHOWN) h += '<div class="older"><button data-media-all data-key="media:all" aria-expanded="' + open + '"><i class="caret" aria-hidden="true"></i><span>Show all ' + media.length + '</span></button></div>';
+  return h;
+}
+
 function renderPanel(b, data, ui) {
   var link = b.change ? (safeHref(b.change.href) ? '<a href="' + esc(b.change.href) + '" target="_blank" rel="noopener noreferrer">' + esc(b.change.url) + '</a>' : '<span class="mono">' + esc(b.change.url) + '</span>') : '';
   var h = '<aside class="panel' + (ui && ui.fresh ? ' enter' : '') + '" aria-label="Bead details">';
@@ -371,6 +402,7 @@ function renderPanel(b, data, ui) {
   }
   if (b.packet) h += '<h3>Packet</h3><p><span class="mono">' + esc(b.packet.id) + '</span></p><p class="mono">' + esc(b.packet.branch) + ' &rarr; ' + esc(b.packet.target) + '</p>';
   h += filesBlock(b.folder, b.ref, b.files, b.packet_notes);
+  h += mediaBlock(b.folder, mediaOf(ui), ui);
   if (b.steps && b.steps.length) {
     h += '<h3>Steps</h3><ul class="steps">';
     b.steps.forEach(function (s) {
@@ -416,6 +448,7 @@ function renderApprovalPanel(r, ui) {
   h += '<h3>Question</h3><p class="mono">' + esc(r.id) + '</p>';
   if (safeHref(a.url)) h += '<h3>Change</h3><p><a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">' + esc(a.url) + '</a></p>';
   h += filesBlock(r.folder, r.ref, a.files, a.notes);
+  h += mediaBlock(r.folder, mediaOf(ui), ui);
   if (a.text) h += '<h3>Text</h3><pre class="atext">' + esc(a.text) + '</pre>';
   if (!ui || !ui.token) h += '<p class="note">' + NEEDS_TOKEN + '</p>';
   else {
@@ -569,7 +602,7 @@ function poller(o) {
 
 function mount() {
   var app = document.getElementById('app');
-  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, stopped: false, fresh: false, token: null, tokenRun: null, rejecting: false, reason: '', answerError: '' };
+  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, stopped: false, fresh: false, token: null, tokenRun: null, rejecting: false, reason: '', answerError: '', media: null, mediaAll: false };
   // the token is new at every start of kg board: it is kept with the board_run it was first used with, and dropped when another run answers
   function keep(k, v) { try { if (v === null) window.sessionStorage.removeItem(k); else window.sessionStorage.setItem(k, v); } catch (e) { /* no session storage: the page's own memory holds it */ } }
   function take(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
@@ -610,6 +643,23 @@ function mount() {
       for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-key') === focusKey) { all[i].focus({ preventScroll: true }); break; }
     }
   }
+  /** Ask for the media of the open panel; an answer for a panel that is no longer open is dropped, a failed one changes nothing. */
+  function loadMedia() {
+    var sel = ui.selected;
+    if (!sel || !data) return;
+    var ref = sel.ref, packet = '';
+    if (sel.approvalId) (data.waiting || []).forEach(function (r) { if (r.kind === 'approval' && r.folder === sel.folder && r.id === sel.approvalId) { ref = r.ref; packet = (r.approval && r.approval.packet) || ''; } });
+    if (!ref) return; // a release question belongs to no bead
+    var key = panelKey(sel);
+    window.fetch('/api/media?folder=' + encodeURIComponent(sel.folder) + '&ref=' + encodeURIComponent(ref) + '&packet=' + encodeURIComponent(packet), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.items || panelKey(ui.selected) !== key) return;
+        var shown = JSON.stringify(mediaOf(ui) || []);
+        ui.media = { key: key, items: j.items };
+        if (JSON.stringify(j.items) !== shown) draw();
+      }, function () { /* the board has its own line when it cannot be reached */ });
+  }
   function answer(choice) {
     var sel = ui.selected;
     if (!sel || !sel.approvalId || !ui.token) return;
@@ -628,12 +678,14 @@ function mount() {
       var apr = sel.getAttribute('data-approval');
       var same = ui.selected && ui.selected.folder === folder && (apr ? ui.selected.approvalId === apr : ui.selected.ref === ref);
       // only Close and Escape close the panel: a second click on the open card keeps it
-      if (!same) { ui.selected = apr ? { folder: folder, approvalId: apr } : { folder: folder, ref: ref }; ui.rejecting = false; ui.reason = ''; ui.answerError = ''; }
+      if (!same) { ui.selected = apr ? { folder: folder, approvalId: apr } : { folder: folder, ref: ref }; ui.rejecting = false; ui.reason = ''; ui.answerError = ''; ui.media = null; ui.mediaAll = false; }
       ui.fresh = !same;
       draw();
+      if (!same) loadMedia();
     } else if (e.target.closest('[data-answer]')) { answer('approve'); }
     else if (e.target.closest('[data-reject-open]')) { ui.rejecting = true; ui.answerError = ''; draw(); var box = app.querySelector('[data-reason]'); if (box) box.focus(); }
     else if (e.target.closest('[data-send]')) { if (ui.reason && ui.reason.trim() !== '') answer('reject'); }
+    else if (e.target.closest('[data-media-all]')) { ui.mediaAll = !ui.mediaAll; draw(); }
     else if (e.target.closest('[data-toggle-older]')) { ui.olderOpen = !ui.olderOpen; draw(); }
     else if (e.target.closest('[data-toggle-done-older]')) { ui.doneOlderOpen = !ui.doneOlderOpen; draw(); }
     else if (e.target.closest('[data-close]')) close();
@@ -658,7 +710,7 @@ function mount() {
   poller({
     fetch: function (u) { return window.fetch(u, { cache: 'no-store' }); },
     setTimeout: function (fn, ms) { return window.setTimeout(fn, ms); },
-    onData: function (d) { noteBoardRun(ui, d); noteTokenRun(d); data = d; ui.unreachable = false; ui.stopped = false; if (ui.selected && panelFor(d, ui) === '') ui.selected = null; draw(); },
+    onData: function (d) { noteBoardRun(ui, d); noteTokenRun(d); data = d; ui.unreachable = false; ui.stopped = false; if (ui.selected && panelFor(d, ui) === '') ui.selected = null; draw(); loadMedia(); },
     onError: function (e, kind) { ui.stopped = kind === 'no_answer'; ui.unreachable = !ui.stopped; draw(); },
     delayMs: 5000
   });

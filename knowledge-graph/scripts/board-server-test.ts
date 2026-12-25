@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   console.error('E-16 refusals and headers');
   const page = await get(port, '/');
   eq([page.status, page.headers['content-type']], [200, 'text/html; charset=utf-8'], 'GET / serves the page');
-  eq(page.headers['content-security-policy'], "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:", 'the page carries the CSP');
+  eq(page.headers['content-security-policy'], "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:", 'the page carries the CSP');
   const api = await get(port, '/api/board');
   eq([api.status, api.headers['content-type'], api.headers['cache-control']], [200, 'application/json', 'no-store'], 'GET /api/board is JSON, no-store');
   const data = JSON.parse(api.body) as { projects: unknown[]; beads: { ref: string; stage: string }[] };

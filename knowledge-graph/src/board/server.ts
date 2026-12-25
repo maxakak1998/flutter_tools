@@ -18,7 +18,7 @@ import { mediaItems, mediaPath, sendMedia } from './media.js';
 import { answerApproval } from '../approvals/store.js';
 import { readView } from './view.js';
 
-const PAGE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:";
+const PAGE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:";
 /** `/view` pages carry no script and load nothing from outside; only inline style. */
 const VIEW_CSP = "default-src 'none'; style-src 'unsafe-inline'";
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
