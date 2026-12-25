@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 import { clearLedger, makeGoodPacket, makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { answer, type RowSpec } from './fixtures/validation-answer.js';
 import { writeExe } from './fixtures/exe.js';
-import { commitAll } from './fixtures/pr-git.js';
+import { commitAll, gitc } from './fixtures/pr-git.js';
 import { tempDir } from './fixtures/test-cleanup.js';
 import { runValidate } from '../src/pr/validate.js';
 import { attachFile, loadLedger } from '../src/pr/evidence.js';
@@ -31,7 +31,7 @@ const WORDS = 'shown by a capture only';
 const userFileOf = (g: GoodPacket): string => join(g.home, '.knowledge-graph', 'knowledge.json');
 
 /** Run the validation with a fake `claude` that answers `text`. */
-function fakeClaude(g: GoodPacket): { run(text: string, extra?: Record<string, string>): Promise<Awaited<ReturnType<typeof runValidate>>>; verdict(): any; question(): string; packetCopy: string } {
+function fakeClaude(g: GoodPacket): { run(text: string, extra?: Record<string, string>, inlineDiffBytes?: number): Promise<Awaited<ReturnType<typeof runValidate>>>; verdict(): any; question(): string; packetCopy: string } {
   const bin = join(g.repo.tmp, 'bin');
   const answers = join(g.repo.tmp, 'answers.json');
   const promptOut = join(g.repo.tmp, 'sent.md');
@@ -39,9 +39,9 @@ function fakeClaude(g: GoodPacket): { run(text: string, extra?: Record<string, s
   writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
   return {
     packetCopy,
-    run: (text, extra = {}) => {
+    run: (text, extra = {}, inlineDiffBytes) => {
       writeFileSync(answers, JSON.stringify([text]));
-      return runValidate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: { PATH: `${bin}:/usr/bin:/bin`, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_PROMPT_OUT: promptOut, FAKE_RUNNER_PACKET_OUT: packetCopy, ...extra } });
+      return runValidate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: { PATH: `${bin}:/usr/bin:/bin`, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_PROMPT_OUT: promptOut, FAKE_RUNNER_PACKET_OUT: packetCopy, ...extra }, ...(inlineDiffBytes ? { inlineDiffBytes } : {}) });
     },
     verdict: () => JSON.parse(readFileSync(join(g.dir, 'verdict.json'), 'utf-8')),
     question: () => readFileSync(promptOut, 'utf-8'),
@@ -53,18 +53,18 @@ const rows = (reasons: Array<string | [string, string]>): RowSpec[] => ['R-1', '
   return [`[${id}] requirement ${id}`, typeof x === 'string' ? 'PASS' : x[0], typeof x === 'string' ? x : x[1]];
 });
 /** Validate `reasons` (at most five per run) and report for each whether kg kept the PASS. */
-async function judged(f: ReturnType<typeof fakeClaude>, reasons: string[]): Promise<boolean[]> {
+async function judged(f: ReturnType<typeof fakeClaude>, reasons: string[], inlineDiffBytes?: number): Promise<boolean[]> {
   const out: boolean[] = [];
   for (let i = 0; i < reasons.length; i += 5) {
     const part = reasons.slice(i, i + 5);
-    await f.run(answer({ rows: rows(part) }));
+    await f.run(answer({ rows: rows(part) }), {}, inlineDiffBytes);
     const got = f.verdict().requirements as Array<{ result: string; reason: string }>;
     part.forEach((_, k) => out.push(got[k].result === 'pass'));
   }
   return out;
 }
-async function places(f: ReturnType<typeof fakeClaude>, table: Array<[string, boolean, string]>): Promise<void> {
-  const got = await judged(f, table.map(t => t[0]));
+async function places(f: ReturnType<typeof fakeClaude>, table: Array<[string, boolean, string]>, inlineDiffBytes?: number): Promise<void> {
+  const got = await judged(f, table.map(t => t[0]), inlineDiffBytes);
   table.forEach(([reason, kept, name], i) => assert(got[i] === kept, `${name}: "${reason}" ${kept ? 'stays PASS' : 'becomes NOT_PROVEN'}`, `kept=${got[i]}`));
 }
 
@@ -159,6 +159,36 @@ async function history(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** A changed file that the sealed copy leaves out is a place, as its differences stand in the question (E-15). */
+async function leftOutFiles(): Promise<void> {
+  console.error('\n📋 changed files that the sealed copy leaves out (E-15)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-acc-l-' });
+  try {
+    const put = (path: string, text: string): void => {
+      mkdirSync(dirname(join(g.root, path)), { recursive: true });
+      writeFileSync(join(g.root, path), text);
+    };
+    gitc(g.root, 'checkout', '-q', 'main');
+    put('.claude/rules/kept.md', 'one\ntwo\nthree\n');
+    commitAll(g.root, 'a rule of the base');
+    gitc(g.root, 'push', '-q', 'origin', 'main');
+    gitc(g.root, 'checkout', '-q', g.branch);
+    gitc(g.root, 'rebase', '-q', 'main');
+    put('.claude/rules/changed.md', 'one\ntwo\nthree\n');
+    put('.knowledge-graph/notes.md', 'one\ntwo\nthree\n');
+    commitAll(g.root, withRefs('change a rule and a note', g.beadRef));
+    const f = fakeClaude(g);
+    const table: Array<[string, boolean, string]> = [
+      ['.claude/rules/changed.md:2', true, 'E-15'], ['.claude/rules/changed.md:4', false, 'E-15'], ['.claude/rules/changed.md', false, 'E-15'],
+      ['.claude/rules/kept.md:1', false, 'E-15'], ['.knowledge-graph/notes.md:1', false, 'E-15'],
+    ];
+    await places(f, table);
+    assert(f.question().includes('+++ b/.claude/rules/changed.md'), 'E-15: the differences of the left-out file stand in the question');
+    await places(f, table, 10);
+    assert(f.question().includes('.knowledge-graph/packet/change.diff'), 'E-15: the second round had the diff as a file');
+  } finally { g.cleanup(); }
+}
+
 /** The headers of the question's parts, in the order of the contract. */
 const PARTS = ['Facts about this change', 'Answer form:', 'You are an independent Software Validation Agent', '----- EPIC.md -----', '----- OUTPUT.md -----', '----- diff -----', '----- captured runs -----', '- proof files: ', '----- author\'s notes: claims to check, read last -----', '----- TODO.md -----', '----- EVIDENCE.md -----'];
 const inOrder = (q: string, parts: string[]): boolean => parts.map(p => q.indexOf(p)).every((x, i, a) => x >= 0 && (i === 0 || x > a[i - 1]));
@@ -212,9 +242,10 @@ const TEXTS = [
   ['the order of work', 'Work in this order: from EPIC.md, OUTPUT.md and the code, first list for yourself what could be wrong. Only then read the captured runs, TODO.md and EVIDENCE.md. A note explains a choice; it proves nothing.'],
   ['rule 1', '1. Treat OUTPUT.md as the primary validation contract. Rule 10 is its one limit.\n'],
   ['rule 4', '4. Treat EVIDENCE.md and TODO.md as the author\'s claims: a list of things to check. What they say is not a reason for a PASS.\n'],
-  ['rule 5', 'A requirement is PASS only when you saw it hold yourself: in the code, and in a test at the head commit that exercises it and would fail if it were broken. A requirement about a text (a document, a setting, an instruction) needs the text only. In the Evidence / Reason cell name what you read as path:line, the code or text and the test. When a file you need is not viewable, name the test that checks it. A captured run is a fact about what that command printed on that commit: it shows that the test the author chose passed, not that the requirement is met. When no test exercises the requirement, or only a run you do not have would show it, the result is NOT_PROVEN and the reason starts with "not shown:" and says what is missing. When a test exercises it but leaves out one of its cases, report that gap as an issue. A requirement about something outside the repository (a CI result, a service, a screen, a measurement) is judged from the captured output or the attached file: Read it, name its path, and write "shown by a capture only".'],
+  ['rule 5', 'A requirement is PASS only when you saw it hold yourself: in the code, and in a test at the head commit that exercises it and would fail if it were broken. A test that replaces a part with a stand-in shows nothing about that part: read the real part. A requirement about a text (a document, a setting, an instruction) needs the text only. In the Evidence / Reason cell name what you read as path:line (for example src/cli.ts:442), the code or text and the test. kg counts a passed requirement whose cell holds no path:line of a file of the commit as NOT_PROVEN: a file name, a test title, a run id or an attached file alone is no such place. There are two exceptions: a file the change deletes, named by its path, and a requirement about something outside the repository (the last sentence of this paragraph). When a file you need is not viewable, name its line in the diff, counted as the file is after the change; when the diff does not show the file either, name the line of the test that checks it. For a requirement about the change as a whole (code only moved, a version raised, a part left alone), name a line you read that shows it, as the file is after the change. A captured run is a fact about what that command printed on that commit: it shows that the test the author chose passed, not that the requirement is met. When no test exercises the requirement, or only a run you do not have would show it, the result is NOT_PROVEN and the reason starts with "not shown:" and says what is missing. When a test exercises it but leaves out one of its cases, report that gap as an issue. A requirement about something outside the repository (a CI result, a service, a screen, a measurement) is judged from the captured output or the attached file: Read it, name its path, and write "shown by a capture only".'],
   ['the proof rows', 'For a proof row (a check to run, not a requirement): normally a passing run marked "for the current diff: yes" proves its row'],
   ['rule 10', '10. The goal decides over the contract. The goal is what EPIC.md says in its summary, its goal section and its acceptance criteria. A result that contradicts it is at least HIGH, also when OUTPUT.md allows or prescribes that result: quote the sentence of the goal and name the OUTPUT.md row. The exception is a case that EPIC.md itself names as not covered by the goal; an exception that only OUTPUT.md, TODO.md or EVIDENCE.md states does not lower the severity.'],
+  ['the answer form', '| <requirement> | PASS / FAIL / NOT_PROVEN | <path:line you read, then a short explanation> |\n'],
 ];
 
 function instructions(): void {
@@ -225,7 +256,7 @@ function instructions(): void {
   for (const [name, want] of TEXTS) assert(text.includes(want), `R-2: ${name} holds the text of the contract word for word`);
   for (let n = 1; n <= 10; n++) assert(new RegExp(`^${n}\\. `, 'm').test(text), `R-2: rule ${n} is under its number`);
   assert(text.indexOf('\n10. ') > text.indexOf('\n9. ') && text.indexOf('\n10. ') < text.indexOf('## Required Output'), 'R-2: rule 10 follows rule 9');
-  assert([...text].length <= 6841, 'R-2: at most 6,841 characters', `${[...text].length}`);
+  assert([...text].length <= 7527, 'R-2: at most 7,527 characters', `${[...text].length}`);
   const roles = JSON.parse(read('assets/pr/templates/VALIDATION_PROMPT.roles.json'));
   assert(roles.output?.requirement_table?.places?.capture_words === WORDS, 'R-15: the shipped set declares the places key');
 }
@@ -271,6 +302,7 @@ function docs(): void {
   await order();
   await placeChecks();
   await committedFiles();
+  await leftOutFiles();
   await statusRule();
   await history();
   await setupLine();

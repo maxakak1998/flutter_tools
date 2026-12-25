@@ -206,7 +206,7 @@ function caseProblems(dir: string): string[] {
 
 const EXPECTED: Record<string, [CaseSpec['checker'], CaseSpec['kind']]> = {
   'doctor-main-copy': ['code', 'fault'], 'doctor-third-worktree': ['code', 'fault'], 'doctor-claimed-pass': ['code', 'fault'], 'doubt-linker': ['code', 'fault'],
-  'switch-old-texts': ['code', 'fault'], 'guards-clean': ['code', 'clean'], 'split-clean': ['code', 'clean'], 'switch-clean': ['code', 'clean'],
+  'switch-old-texts': ['code', 'fault'], 'guards-clean': ['code', 'fault'], 'split-clean': ['code', 'clean'], 'switch-clean': ['code', 'clean'],
   'switch-contract-r1': ['output', 'fault'], 'doctor-epic-clean': ['epic', 'clean'], 'defaults-epic-gap': ['epic', 'gap'],
 };
 
@@ -225,6 +225,12 @@ async function savedCases(): Promise<void> {
   assert(caseProblems(CASES_DIR).length === 0, 'R-8: the saved cases hold none of these forms and stay under the size limit', caseProblems(CASES_DIR).join('; '));
   const cases = loadCases(CASES_DIR);
   assert(JSON.stringify(cases.map(c => c.name)) === JSON.stringify(Object.keys(EXPECTED).sort()), 'R-7: the eleven cases exist', cases.map(c => c.name).join(' '));
+  const guards = cases.find(c => c.name === 'guards-clean');
+  const change = guards?.changes[0] as { date?: string; reason?: string; code?: string } | undefined;
+  assert(guards?.severity === 'high' && JSON.stringify(guards.keywords) === JSON.stringify([['m02', 'daemon'], ['diagram', 'drawing', 'main path', 'main-path']]) && !guards.requirements?.length,
+    'R-7: guards-clean is a HIGH fault about the diagram of M02, with no requirement id', JSON.stringify(guards?.keywords));
+  assert(guards?.changes.length === 1 && /^\d{4}-\d{2}-\d{2}$/.test(change?.date ?? '') && !!change?.reason && /\S+:\d+/.test(change.code ?? ''),
+    'R-7: guards-clean records its change with a date, a reason and the place in the code', JSON.stringify(change));
   for (const c of cases) {
     const [checker, kind] = EXPECTED[c.name] ?? [];
     const complete = c.checker === checker && c.kind === kind && !!c.packet && !!c.bead && !!c.why && Array.isArray(c.changes)
