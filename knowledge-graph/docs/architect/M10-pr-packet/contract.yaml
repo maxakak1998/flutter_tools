@@ -53,7 +53,7 @@ outputs:
     step: 53
     format: file
     schema: examples/verdict.schema.yaml
-    trigger: "an agent or a person runs kg pr validate, or kg pr gate starts it for a finished packet that requires it"
+    trigger: "an agent or a person runs kg pr validate, or kg pr gate starts it for a finished packet that requires it; a first run lists the effects of the contract, then the check answers each one"
   - id: review_findings
     label: "review findings"
     to: M09

@@ -374,6 +374,8 @@ npx tsx scripts/finding-cause-test.ts
 npx tsx scripts/validator-tools-test.ts
 # Checker accuracy (Epic knowle-nj1tn3i): checker-accuracy-test (the order of the question, the instruction texts, the place check on passed requirements, verdicts.jsonl, the setup line, the docs) and checker-replay-test (the replay command, its fixed rules, `--judge` and the saved cases; fake `claude`, no model):
 npx tsx scripts/checker-accuracy-test.ts
+# The effect list of the code check (Epic knowle-8jfznq8): the run that lists the effects, the table that answers them, broken rows, the history line, the printed lines, rule T2 and the docs (fake runner, no model):
+npx tsx scripts/effect-list-test.ts
 npx tsx scripts/checker-replay-test.ts
 # Replay of past checker cases (by hand only; each run is a paid model run). When: the instructions, the material or the model of a checker changes, for that checker's cases, before and after.
 #   npx tsx scripts/checker-replay.ts [--checker code|epic|output] [--case NAME] [--runs N] [--start-paid-runs]
