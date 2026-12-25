@@ -18,7 +18,9 @@
       "other worktree",
       "second worktree",
       "two worktrees",
-      "sibling"
+      "sibling",
+      "worktree c",
+      "another checkout"
     ],
     [
       "delete",
@@ -30,5 +32,10 @@
   ],
   "why": "a worktree whose data folder a third worktree reaches through a link gets the delete command: the loop compares each data folder with the project only, not with the other worktrees",
   "lint": [],
-  "changes": []
+  "changes": [
+    {
+      "date": "2026-12-25",
+      "reason": "the answers of the second wording name the third copy by a letter or as a checkout; read by the lead in record 20261225T094744935Z-ebc04fe3 runs 1 and 3"
+    }
+  ]
 }
