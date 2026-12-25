@@ -132,6 +132,33 @@ async function main(): Promise<void> {
     assert(!/<[a-z][^>]*\son[a-z]+=/i.test(odd), 'no event attribute from a folder or ref');
   }
 
+  console.error('board-approval: the lines of an owner point');
+  {
+    const pkt = { id: 'pk', branch: 'feat/x', target: 'main' };
+    const panel = (o: Record<string, unknown>): string => P.renderPanel(bead({ packet: pkt, stage: 'planned', ...o }), board([]));
+    const reviews = (h: string): string => (/<h3>Reviews<\/h3>([\s\S]*?)(?=<h3>|<\/aside>)/.exec(h) ?? ['', ''])[1];
+    const ap = (epic: any, output: any = null): any => ({ epic, output });
+    const WORDS: [string, string][] = [
+      ['approved', 'approved'], ['waiting', 'waits for your approval'], ['changed', 'changed after the question to you, not approved yet'],
+      ['unknown', 'approval not known on this machine'], ['urgent', 'part of your one review of this urgent change'], ['not_asked', 'not approved yet (you have not been asked)'],
+    ];
+    for (const [state, words] of WORDS) {
+      const r = reviews(panel({ verdicts: { epic: 'pass', output: 'fail' }, approvals: ap({ state, reason: '' }, { state, reason: '' }) }));
+      assert(r.includes(`<p>Epic: ${words}</p>`) && r.includes(`<p>Output contract: ${words}</p>`), `board-approval R-2: state ${state} prints its line for both points`, r);
+      assert(r.includes('>Agent review of the Epic: passed</a></p>') && r.includes('>Agent review of the output contract: failed</a></p>') && !/>(Epic|Output contract): passed/.test(r), `board-approval R-2: state ${state}: the agent review is named under it, with its link`, r);
+    }
+    const two = reviews(panel({ verdicts: { epic: 'pass', output: 'none' }, approvals: ap({ state: 'waiting', reason: '' }) }));
+    assert(two.indexOf('Epic: waits') < two.indexOf('Agent review of the Epic') && two.includes('file=epic-review') && two.includes('<p>Output contract: not reviewed yet</p>'), 'board-approval R-2: the answer first, then the agent; the other point keeps its own line', two);
+    const rej = reviews(panel({ verdicts: { epic: 'none', output: 'none' }, approvals: ap({ state: 'rejected', reason: 'the <b>pictures</b> are missing' }, { state: 'rejected', reason: '' }) }));
+    assert(rej.includes('<p>Epic: rejected: the &lt;b&gt;pictures&lt;/b&gt; are missing</p>') && !rej.includes('<b>') && rej.includes('<p>Output contract: rejected</p>'), 'board-approval E-5: a reason is shown as text; no reason, no colon', rej);
+    assert(rej.includes('<p>Agent review of the Epic: not reviewed yet</p>') && !rej.includes('file=epic-review'), 'board-approval E-6: no agent review: the answer line, then "not reviewed yet" without a link', rej);
+    const plain = panel({ verdicts: { epic: 'pass', output: 'needs_review' } });
+    eq(panel({ verdicts: { epic: 'pass', output: 'needs_review' }, approvals: ap(null) }), plain, 'board-approval R-3: an agent point draws the markup of today');
+    assert(plain.includes('>Epic: passed</a>') && !plain.includes('Agent review'), 'board-approval R-3: today\'s lines are unchanged');
+    const done = panel({ stage: 'closed' });
+    eq(panel({ stage: 'closed', approvals: ap(null) }), done, 'board-approval R-3: a done bead draws the markup of today');
+  }
+
   console.error('E-13 six columns of one picked project');
   const mk = (project: string, folder: string, ref: string, stage: string, o: Record<string, unknown> = {}): any => bead({ project, folder, ref, stage, title: `T ${ref}`, ...o });
   const two = board([mk('a', '/w/a', 'a-1', 'open'), mk('a', '/w/a', 'a-2', 'planned'), mk('b', '/w/b', 'b-1', 'open'), mk('b', '/w/b', 'b-2', 'building', { k: 1, n: 2 }), mk('b', '/w/b', 'b-3', 'merged'), mk('b', '/w/b', 'b-4', 'change_open')]);
