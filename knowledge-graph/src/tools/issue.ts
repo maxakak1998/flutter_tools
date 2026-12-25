@@ -428,6 +428,8 @@ export const CLOSED_NO_PACKET_TAG = 'closed-no-packet';
 export const CLOSED_ELSEWHERE_TAG = 'closed-elsewhere';
 export const CLOSED_UMBRELLA_TAG = 'closed-umbrella';
 export const UMBRELLA_OF_PREFIX = 'umbrella-of:';
+/** `closed-at:<ISO time>`, on every bead closed (never a step bead): the board's time of closing, which a later edit does not move. */
+export const CLOSED_AT_PREFIX = 'closed-at:';
 
 export async function handleIssueUpdate(
   storage: IStorage,
@@ -474,7 +476,7 @@ export async function handleIssueUpdate(
   const mergedRaw = typeof args.merged_change === 'string' ? args.merged_change.trim() : '';
   let closeLine = '';
   let closeTags: string[] | undefined;
-  const isCloseTag = (t: string): boolean => t === CLOSED_NO_PACKET_TAG || t === CLOSED_ELSEWHERE_TAG || t === CLOSED_UMBRELLA_TAG || t.startsWith(UMBRELLA_OF_PREFIX);
+  const isCloseTag = (t: string): boolean => t === CLOSED_NO_PACKET_TAG || t === CLOSED_ELSEWHERE_TAG || t === CLOSED_UMBRELLA_TAG || t.startsWith(UMBRELLA_OF_PREFIX) || t.startsWith(CLOSED_AT_PREFIX);
   if (closing) {
     // The packet proof decides: an address given next to the flag is ignored (the client drops it on the packet path).
     const merged = !args.packet_lint_passed && mergedRaw ? parseMergedChange(mergedRaw) : null;
@@ -505,6 +507,7 @@ export async function handleIssueUpdate(
     closeTags = (issue.tags ?? []).filter(t => !isCloseTag(t));
     if (umbrella.length) closeTags.push(CLOSED_UMBRELLA_TAG, ...umbrella.map(c => `${UMBRELLA_OF_PREFIX}${c}`));
     else if (!args.packet_lint_passed) closeTags.push(merged ? CLOSED_ELSEWHERE_TAG : CLOSED_NO_PACKET_TAG);
+    closeTags.push(`${CLOSED_AT_PREFIX}${new Date().toISOString()}`);
   } else if (nextStatus !== 'closed' && (issue.tags ?? []).some(isCloseTag)) {
     closeTags = (issue.tags ?? []).filter(t => !isCloseTag(t)); // reopened: the next close judges itself
   }
