@@ -22,6 +22,10 @@ import { listPackets } from '../pr/packet-store.js';
 import { repoPath, parseChangeRef } from '../pr/gate-target.js';
 import { gitBin } from '../git-bin.js';
 import { loadSettings, getSetting } from '../pr/settings.js';
+import { PR_DEFAULTS, type ApprovalPoint } from '../pr/config.js';
+import { approvalWho, judgeApproval, type CheckStatus } from '../approvals/check.js';
+import { epicSubject, outputSubject } from '../approvals/subject.js';
+import { listApprovals, type ApprovalRecord } from '../approvals/store.js';
 import { parseBeadLink, flipRelation, isProposed } from '../links/bead-links.js';
 import { classifyFolder, type FolderKind } from '../project-missing.js';
 
@@ -55,6 +59,9 @@ export interface BoardProject {
   /** `last_work` is no older than `BOARD_ACTIVE_DAYS` before `now` (a time after `now` counts as now). */
   active: boolean;
 }
+export type ApprovalState = 'approved' | 'waiting' | 'rejected' | 'changed' | 'unknown' | 'urgent' | 'not_asked';
+/** Where the owner's answer for one point stands; `reason` is the rejection's. */
+export interface BoardApproval { state: ApprovalState; reason: string }
 export interface BoardStep { ref: string; summary: string; closed: boolean }
 export interface BoardBead {
   project: string; folder: string; color: number; ref: string; title: string; priority: string | null;
@@ -64,6 +71,8 @@ export interface BoardBead {
   blocked_by: { ref: string; status: string }[];
   packet: { id: string; branch: string; target: string } | null; steps: BoardStep[];
   verdicts: { epic: Verdict; output: Verdict };
+  /** Per point the owner decides, on a bead that is not closed; null: the page shows the agent review as the status (an agent point, a closed bead, no packet for the output contract). */
+  approvals: { epic: BoardApproval | null; output: BoardApproval | null };
   change: { url: string; href: string | null } | null;
   urgent: boolean; review_state: ReviewState | null; merge_unknown: boolean; not_in_sync: boolean; closed_by: string | null;
   /** The latest sign of work on a building bead (tick, run file, step marker), an ISO time; null otherwise. */
@@ -406,6 +415,25 @@ function verdictOf(s: ProjectState, kind: 'epic' | 'output', text: string | null
   return status === 'pass' || status === 'needs_review' || status === 'fail' ? status : 'none';
 }
 
+const STATE_OF: Record<Exclude<CheckStatus, 'missing'>, ApprovalState> = { pass: 'approved', pending: 'waiting', rejected: 'rejected', stale: 'changed' };
+
+/** Who decides each point in this project; settings that do not load count as the built-in defaults. */
+function approvers(folder: string): (point: ApprovalPoint) => 'agent' | 'owner' {
+  try { const settings = loadSettings({ projectRoot: folder }); return point => approvalWho(settings, point); }
+  catch { return point => PR_DEFAULTS.approvals[point]; }
+}
+
+/**
+ * The owner's answer for one point of one bead, judged by the gate's own rule over the project's records. `text` is today's
+ * text of the point, or null when it cannot be read here; `elsewhere` says the packet was built on another machine.
+ */
+function approvalState(records: ApprovalRecord[], point: ApprovalPoint, work: string, hash: string | null, urgent: boolean, elsewhere: boolean): BoardApproval {
+  if (hash === null) return { state: 'unknown', reason: '' };
+  const c = judgeApproval(records, point, work, hash);
+  if (c.status === 'missing') return { state: urgent ? 'urgent' : elsewhere ? 'unknown' : 'not_asked', reason: '' };
+  return { state: STATE_OF[c.status], reason: c.status === 'rejected' ? c.record?.reason ?? '' : '' };
+}
+
 const QUESTION_RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Signs of work on a packet, read from files only: tick times, the modification time of each `runs/*.json`, step markers of this packet. */
@@ -482,6 +510,8 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const time = ms === null ? null : r.time;
     into.push({ ...base, id: null, approval: null, ...r, time, age: ageText(time, now) });
   };
+  const who = approvers(s.project.folder);
+  const records = listApprovals(s.kgDir);
   const mine: BoardBead[] = [];
   const refs = new Set<string>([...s.beads.keys(), ...s.packets.keys()]);
   for (const ref of refs) {
@@ -525,12 +555,19 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     let outText: string | null = null;
     if (!closed && pkt && outFile) { try { outText = readFileSync(join(pkt.dir, `${outFile}.md`), 'utf-8'); } catch { outText = null; } }
     const stamps = signals.filter(x => !Number.isNaN(x));
+    const roles = s.set?.roles[s.set.set.bead];
+    const epicApproval = closed || who('epic') === 'agent' ? null
+      : approvalState(records, 'epic', ref, split && roles ? epicSubject(roles, split.title, split.description).hash : null, !!pkt?.urgent, !pkt && live.length > 0);
+    // an output contract that is not written yet has the hash of no text: `missing` stays "not asked", an answer to older text reads as changed
+    const outputApproval = closed || !pkt || who('output') === 'agent' ? null
+      : approvalState(records, 'output', pkt.id, s.set ? outputSubject(outText ?? '').hash : null, pkt.urgent, false);
     mine.push({
       ...base, ref, title, priority: item ? item.priority || null : null, stage,
       k: stage === 'building' && live.length > 0 ? kDone : null, n: stage === 'building' && live.length > 0 ? live.length : null, blocked, marked_blocked: item?.status === 'blocked' && !closed, blocked_by: blockedBy,
       packet: pkt ? { id: pkt.id, branch: pkt.branch, target: pkt.target } : null,
       steps: live.map(x => ({ ref: x.ref, summary: x.summary, closed: x.status === 'closed' })).sort(refOrder),
       verdicts: { epic: verdictOf(s, 'epic', epic, split), output: verdictOf(s, 'output', outText) },
+      approvals: { epic: epicApproval, output: outputApproval },
       change: pkt && pkt.change_url ? { url: pkt.change_url, href: /^https?:\/\//.test(pkt.change_url) ? pkt.change_url : null } : null,
       urgent: !!pkt?.urgent, review_state: reviewState, merge_unknown: p.git_timed_out && !!pkt?.change_url, not_in_sync: !item,
       closed_by: closed && item ? closedByLine(item.content) : null,
