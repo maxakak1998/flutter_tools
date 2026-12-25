@@ -531,7 +531,7 @@ function packageCommand(words: string[]): { program: string; folder: string | nu
   const folders: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const w = args[i];
-    const eq = w.startsWith('--') ? w.indexOf('=') : -1;
+    const eq = w.startsWith('--') || (program === 'npm' && w.startsWith('-')) ? w.indexOf('=') : -1; // npm also reads -C=X and -w=X
     const name = eq < 0 ? w : w.slice(0, eq);
     const value = (): string => (eq < 0 ? args[++i] ?? '' : w.slice(eq + 1));
     const before = script === null; // for pnpm and yarn, what follows the script's name belongs to the script
@@ -568,12 +568,13 @@ export function packageScriptCheck(root: string, rev: string, words: string[], r
     const linked = parts.some((_, i) => git(root, ['ls-tree', '--full-tree', rev, '--', parts.slice(0, i + 1).join('/')]).stdout.startsWith('120000'));
     if (linked) return { kind: 'unchecked' };
   }
-  let text = read.get(path);
+  const key = c.folder === null ? '' : path; // the project's own file is read with headFile; `--prefix ..` can name the same path and is another file
+  let text = read.get(key);
   if (text === undefined) {
     // a named folder is never looked up at the top of the repository, as headFile would do
     const named = c.folder === null ? null : git(root, ['show', `${rev}:${path}`]);
     text = named ? (named.status === 0 ? named.stdout : null) : headFile(root, path, rev);
-    read.set(path, text);
+    read.set(key, text);
   }
   if (text === null && c.folder !== null) return c.program === 'yarn' ? { kind: 'unchecked' } : { kind: 'problem', reason: `no ${shown} at the head` }; // yarn looks in the folders above
   let scripts: Record<string, unknown> = {};

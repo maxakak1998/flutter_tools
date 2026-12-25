@@ -212,6 +212,19 @@ async function workingCopies(): Promise<void> {
     assert(!later.lines.some(l => l.includes('never pushed')), 'E-6: a push before mark-ready gives no never-pushed line', show(later));
   }
   {
+    const c = await copies('kg-wc17-'); // the switch is off in the main copy: the mark-draft that frees the push still withdraws the record
+    const p = readPacket(c.g.dir);
+    p.change.url = 'https://github.com/acme/app/pull/1';
+    p.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' };
+    writePacket(c.g.dir, p);
+    gitc(c.g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(c.g.root, 'config', 'remote.origin.pushurl', c.g.repo.origin);
+    editShared(c.g.root, s => { s.pr.enabled = false; });
+    gitc(c.wt, 'commit', '-q', '-m', 'z');
+    const r = await c.at(`gh pr ready --undo 1 && git -C ${c.wt} push`);
+    assert(r.code === 0 && readPacket(c.g.dir).handed_over.ready.at === '' && r.lines.filter(l => l.includes('back to draft')).length === 1, 'R-6: a push freed by a mark-draft withdraws the ready record, said once', `${show(r)} ${readPacket(c.g.dir).handed_over.ready.at}`);
+  }
+  {
     const c = await copies('kg-wc7-'); // E-7: only the worktree says owner
     points(c.g.root, 'agent'); points(c.wt, 'owner');
     const inside = await c.at('git commit -m x', c.wt);

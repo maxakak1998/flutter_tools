@@ -637,7 +637,9 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], line: H
         const ready = found.packet.handed_over?.ready;
         if (!ready?.at) continue; // never handed over as ready: pushes are free (S3)
         // a mark-draft command of this packet, joined to the push by an unbroken `&&`: the ready record goes with it, so the push is free
-        if (line.some(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.index) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir)) continue;
+        const draft = line.find(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.index) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir);
+        // the record is dropped by the group that frees the push too: the mark-draft's own working copy may not judge (switch off there)
+        if (draft) { edits.push({ kind: 'withdraw', at: draft.index, kgDir: project.kgDir, dir: found.dir, id: found.packet.id, command: draft.text }); continue; }
         // the commit the push sends is read in the folder the push acts on (a linked worktree has its own HEAD); never root's HEAD instead
         const commit = git(folder.dir, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]);
         if (commit.status !== 0 || !commit.stdout.trim()) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${t.src} names no commit in ${folder.dir}` }); continue; }
