@@ -25,7 +25,7 @@ export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..'
 export const CASES_DIR = join(PACKAGE_DIR, 'scripts', 'fixtures', 'checker-cases');
 /** The front text of a row the place check changed: such a row does not name a fault. */
 const BY_KG = 'kg: names no place that was read; ';
-const PARALLEL = 3;
+const PARALLEL = 6;
 const RANK: Record<string, number> = { low: 0, medium: 1, high: 2, blocker: 3 };
 
 export interface CaseSpec {
@@ -64,11 +64,11 @@ export function judgeRun(c: CaseSpec, r: RunResult): Outcome {
   if (r.cause) return 'no answer';
   if (c.kind === 'clean') return r.status === 'pass' ? 'right' : 'wrong';
   if (r.status === 'pass') return 'wrong';
-  const names = (f: Finding): boolean => {
-    const text = `${f.title}\n${f.evidence}\n${f.expected}\n${f.actual}`.toLowerCase();
-    return (RANK[f.severity] ?? -1) >= (RANK[c.severity ?? 'high'] ?? 0) && (c.keywords ?? []).every(group => group.some(w => text.includes(w.toLowerCase())));
-  };
-  const failedRow = r.rows.some(x => x.id !== null && (c.requirements ?? []).includes(x.id) && x.result !== 'pass' && !x.reason.startsWith(BY_KG));
+  /** The text names the known fault: it holds one word of each key-word group. */
+  const namesFault = (text: string): boolean => (c.keywords ?? []).every(group => group.some(w => text.toLowerCase().includes(w.toLowerCase())));
+  const names = (f: Finding): boolean =>
+    (RANK[f.severity] ?? -1) >= (RANK[c.severity ?? 'high'] ?? 0) && namesFault(`${f.title}\n${f.evidence}\n${f.expected}\n${f.actual}`);
+  const failedRow = r.rows.some(x => x.id !== null && (c.requirements ?? []).includes(x.id) && x.result !== 'pass' && !x.reason.startsWith(BY_KG) && namesFault(x.reason));
   return ((c.keywords?.length ?? 0) > 0 && r.findings.some(names)) || failedRow ? 'right' : 'wrong';
 }
 

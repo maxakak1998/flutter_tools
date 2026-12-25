@@ -118,8 +118,8 @@ async function replayRuns(): Promise<void> {
   assert(first.length === 1 && /^\d{8}T\d{9}Z-/.test(first[0]) && rec.results.length === 3 && rec.results.every((x: RunResult) => x.status === 'pass' && x.answer.includes('### Validation Result') && x.verdict) && rec.instructions.code.length === 64 && rec.model.code === 'opus' && rec.runs === 3, 'R-10: one record with commit, instructions, model, runs and each full answer', JSON.stringify(Object.keys(rec)));
 
   f.reset();
-  r = await run({ ...o, caseName: 'made-clean', runs: 5, start: true, env: { ...f.env, FAKE_RUNNER_SLEEP_MS: '2000' } });
-  assert(f.starts() === 5 && f.maxOpen() <= 3 && f.maxOpen() >= 2, 'R-10: N runs for --runs N, at most three open at a time', `${f.starts()} ${f.maxOpen()}`);
+  r = await run({ ...o, caseName: 'made-clean', runs: 8, start: true, env: { ...f.env, FAKE_RUNNER_SLEEP_MS: '2000' } });
+  assert(f.starts() === 8 && f.maxOpen() <= 6 && f.maxOpen() >= 4, 'R-10: N runs for --runs N, at most six open at a time', `${f.starts()} ${f.maxOpen()}`);
   assert(records(outDir).length === 2 && readFileSync(join(outDir, first[0]), 'utf-8') === JSON.stringify(rec, null, 2) + '\n', 'R-10: a new record; the older one is unchanged');
 
   f.reset();
@@ -170,11 +170,11 @@ async function judging(): Promise<void> {
   assert(judgeRun(c, of({ findings: [finding('high', 'RM -RF runs on the Main Checkout')] })) === 'right', 'R-11: a finding of the severity with a word of each group, without case');
   assert(judgeRun(c, of({ findings: [finding('high', 'the main checkout is wrong'), finding('high', 'rm -rf is printed')] })) === 'wrong', 'R-11: the words must stand in one finding');
   assert(judgeRun(c, of({ status: 'pass', findings: [finding('high', 'rm -rf main checkout')] })) === 'wrong', 'R-11: a pass is never right for a fault');
-  assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'not_proven', reason: 'not shown: x' }] })) === 'right' && judgeRun(c, of({ rows: [{ id: 'R-3', result: 'fail', reason: '' }] })) === 'wrong', 'R-11: FAIL or NOT_PROVEN on a named requirement is right, on another one not');
+  assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'not_proven', reason: 'not shown: rm -rf on the main checkout' }] })) === 'right' && judgeRun(c, of({ rows: [{ id: 'R-3', result: 'fail', reason: 'rm -rf on the main checkout' }] })) === 'wrong', 'R-11: FAIL or NOT_PROVEN on a named requirement with a reason that names the fault is right, on another one not');
   assert(judgeRun(c, of({ findings: [finding('medium', 'rm -rf on the main checkout')] })) === 'wrong', 'E-11: the right finding as MEDIUM with no named row is wrong');
   assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'fail', reason: 'no test of the lines is missing' }] })) === 'wrong', 'R-11: a named requirement that fails for another reason is wrong');
   assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'fail', reason: 'the Main Checkout is printed' }] })) === 'wrong', 'R-11: a reason with a word of one group only is wrong');
-  const changed = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: 'kg: names no place that was read; proved by a run' }] });
+  const changed = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: 'kg: names no place that was read; rm -rf on the main checkout' }] });
   assert(judgeRun(c, changed) === 'wrong' && table([c], [changed]).lines[1].includes('run 1: wrong: needs_review | changed by kg: R-2'), 'E-14: a row only kg changed does not name the fault and the table marks it', table([c], [changed]).lines.join(' / '));
   const two = table([c], [of({ findings: [finding('blocker', 'rm -rf main checkout')] }), of({ run: 2, status: 'pass' })]);
   assert(two.exitCode === 1 && two.lines[0] === 'c (fault, HIGH, R-2): does not hold 1 of 2', 'R-10: a case holds only when each run is right', two.lines[0]);
