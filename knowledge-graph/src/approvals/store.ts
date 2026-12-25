@@ -63,7 +63,7 @@ export function readApproval(kgDir: string, id: string): ApprovalRecord | null {
   } catch { return null; }
 }
 
-/** Every readable record, oldest ask first. */
+/** Every readable record, oldest ask first; one without the ask time or the subject that ordering and judging read is not readable. */
 export function listApprovals(kgDir: string): ApprovalRecord[] {
   let names: string[] = [];
   try { names = readdirSync(approvalsDir(kgDir)); } catch { return []; }
@@ -71,7 +71,7 @@ export function listApprovals(kgDir: string): ApprovalRecord[] {
   for (const n of names) {
     const m = /^([0-9a-f]{8})\.json$/.exec(n);
     const r = m ? readApproval(kgDir, m[1]) : null;
-    if (r) out.push(r);
+    if (r && typeof r.asked_at === 'string' && r.subject) out.push(r);
   }
   return out.sort((a, b) => a.asked_at.localeCompare(b.asked_at) || a.id.localeCompare(b.id));
 }

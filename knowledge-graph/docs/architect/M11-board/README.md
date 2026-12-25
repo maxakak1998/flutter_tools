@@ -17,6 +17,8 @@ Does:
 - Decide stage, progress and waiting rows on the server side
 - Record an owner's answer to one approval request
 - Serve one packet file or review record as a read-only page
+- List a bead's attachments and proof captures (GET /api/media)
+- Send the bytes of one listed media file (GET /media)
 
 Does not:
 
@@ -31,6 +33,7 @@ Does not:
 - `src/board/port-file.ts`
 - `src/board/view.ts`
 - `src/board/markdown.ts`
+- `src/board/media.ts`
 
 ## Inputs
 

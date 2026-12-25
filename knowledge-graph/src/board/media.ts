@@ -106,7 +106,7 @@ export function sendMedia(res: ServerResponse, path: string, range: string | und
   const file = path.slice(path.lastIndexOf('/') + 1);
   const type = TYPES[extOf(file)];
   const headers: Record<string, string | number> = {
-    'Content-Type': type ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
+    'Content-Type': type ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN',
     'Referrer-Policy': 'no-referrer', 'Cache-Control': 'private, max-age=3600', 'Accept-Ranges': 'bytes',
     ...(type ? {} : { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file)}` }),
   };
