@@ -3,7 +3,7 @@
  * `main` with one pushed commit. Identity, hooks and signing are pinned so the
  * machine's git config cannot change a result.
  */
-import { mkdtempSync, writeFileSync, rmSync, realpathSync } from 'fs';
+import { appendFileSync, mkdtempSync, writeFileSync, rmSync, realpathSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
@@ -37,6 +37,9 @@ export function makeRepo(prefix = 'kg-pr-'): ScratchRepo {
   gitc(tmp, 'init', '-q', '--bare', origin);
   gitc(tmp, 'init', '-q', root);
   gitc(root, 'remote', 'add', 'origin', origin);
+  // the ignore lines of `kg init` (ensureGitignoreEntries) for the daemon's files, so `git add -A` never takes a running daemon's
+  // temporary files; in .git/info/exclude, so no tracked file of the fixture changes
+  appendFileSync(join(root, '.git', 'info', 'exclude'), '**/.knowledge-graph/data/\n**/.knowledge-graph/logs/\n**/.knowledge-graph/daemon.*\n');
   writeFileSync(join(root, 'README.md'), 'scratch\n');
   commitAll(root, 'init');
   gitc(root, 'push', '-q', '-u', 'origin', 'main');
