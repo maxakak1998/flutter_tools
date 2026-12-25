@@ -218,6 +218,31 @@ async function readerHandOvers(): Promise<void> {
   eq([bead(again, 's-1')?.stage, mv(again, 's-1')], ['change_open', moved('ready', '2026-12-18T05:00:00.000Z')], 'board-days E-2: handed over again: the new hand-over\'s time');
 }
 
+/** E-16, E-18: stacked and folded changes; E-17: a packet that `kg change abandon` dropped. */
+async function readerStacked(): Promise<void> {
+  console.error('board-days E-16, E-17, E-18: stacked, dropped, folded');
+  const w = world();
+  // E-16: B goes on from the last commit of A, only B is merged (the contrast, a merge of A into another branch, is E-5 below)
+  const p1 = w.project('stacked'); const r1 = new Repo(p1);
+  r1.branch('a'); const a1 = r1.commit(T(1), 'a1'); r1.branch('b', 'a'); const b1 = r1.commit(T(2), 'b1'); r1.on('main'); r1.merge(T(3), 'b');
+  change(w, p1, 's-a', a1); change(w, p1, 's-b', b1);
+  // E-18: A is merged into B, then the target is fast-forwarded to B
+  const p2 = w.project('folded'); const r2 = new Repo(p2);
+  r2.branch('a'); const fa = r2.commit(T(1), 'a1'); r2.on('main'); r2.branch('b'); r2.commit(T(2), 'b1'); r2.merge(T(4), 'a'); r2.on('main'); r2.ff('b');
+  change(w, p2, 'f-a', fa);
+  // E-17: no packet folder; step beads all dropped, or none
+  const p3 = w.project('dropped');
+  w.bead(p3, 'd-steps', { created: '2026-12-03T04:00:00.000Z' });
+  w.step(p3, 'd-steps', 'T-1', { dropped: true, created: '2026-12-07T10:00:00.000Z' }); w.step(p3, 'd-steps', 'T-2', { dropped: true, created: '2026-12-08T10:00:00.000Z' });
+  w.bead(p3, 'd-none', { created: '2026-12-03T04:00:00.000Z' });
+  const d = await read(w);
+  const got = (ref: string): unknown => [bead(d, ref)?.stage, mv(d, ref)];
+  eq([got('s-a'), got('s-b')], [['merged', moved('merged', T(3))], ['merged', moved('merged', T(3))]], 'board-days E-16: stacked changes: both get the time of the upper change\'s merge');
+  eq(got('f-a'), ['merged', moved('merged', T(4))], 'board-days E-18: folded in, then fast-forwarded: the time of the folding');
+  eq(got('d-steps'), ['planned', moved('planned', '2026-12-07T10:00:00.000Z')], 'board-days E-17: a dropped packet with task entries stays in Planned');
+  eq(got('d-none'), ['open', moved('created', '2026-12-03T04:00:00.000Z')], 'board-days E-17: a dropped packet with no task entry is in To do');
+}
+
 async function readerMerges(): Promise<void> {
   console.error('board-days R-2: merge times from git');
   const w = world();
@@ -392,6 +417,7 @@ async function main(): Promise<void> {
   await readerParents();
   await readerClosed();
   await readerHandOvers();
+  await readerStacked();
   await readerMerges();
   pageChecks();
 }
