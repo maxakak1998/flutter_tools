@@ -29,7 +29,7 @@ const NO_EFFECT = /^none\.?$/i;
 export function readEffects(output: string, requiredIds: string[]): { effects: Effect[]; missing: string[] } {
   const seen = new Set<string>();
   const effects: Effect[] = [];
-  for (const line of output.split('\n')) {
+  for (const line of output.split(/\r?\n/)) {
     const m = LIST_LINE.exec(line);
     const text = m?.[2].trim();
     if (!m || !text || !requiredIds.includes(m[1])) continue;
@@ -51,8 +51,8 @@ function isNone(cell: string, word: string): boolean {
 
 /**
  * The table under its heading, up to the next heading of the answer: the numbers that have no full row, and the numbers
- * with a broken row. More cells than columns come from a bare `|` in code, which kg cannot place, so of such a row only
- * the number and the last cell must be filled.
+ * with a broken row. A full row has at least the declared columns and no empty cell; a `|` inside backticks is code and
+ * splits no cell.
  */
 export function readEffectTable(answer: string, table: EffectTable, headings: string[], effects: Effect[]): { missing: string[]; broken: Set<string> } {
   const full = new Set<string>();
@@ -62,12 +62,12 @@ export function readEffectTable(answer: string, table: EffectTable, headings: st
     if (line === table.heading) inside = true;
     else if (headings.includes(line)) inside = false;
     if (!inside || !line.startsWith('|')) continue;
-    const cells = splitRow(line);
+    const cells = splitRow(line.replace(/`[^`]*`/g, code => code.replace(/\|/g, ' ')));
     const number = ROW_NUMBER.exec(plain(cells[0]))?.[1];
     const last = plain(cells[cells.length - 1]);
     if (!number || cells.length < table.columns.length || !last) continue;
     if (!isNone(last, table.none_word)) broken.add(number);
-    if (cells.length > table.columns.length || cells.every(c => c)) full.add(number);
+    if (cells.every(c => c)) full.add(number);
   }
   return { missing: effects.map(e => e.number).filter(n => !full.has(n)), broken };
 }

@@ -40,11 +40,13 @@ Does not:
 - `src/pr/cli.ts`
 - `src/pr/commands/**`
 - `src/pr/diff-hash.ts`
+- `src/pr/effects.ts`
 - `src/pr/config.ts`
 - `src/pr/settings.ts`
 - `src/pr/setup.ts`
 - `src/pr/bead.ts`
 - `src/pr/modules.ts`
+- `src/pr/boundaries.ts`
 - `src/pr/templates.ts`
 - `src/pr/roles-parse.ts`
 - `src/pr/render.ts`
@@ -61,7 +63,6 @@ Does not:
 - `src/pr/steps.ts`
 - `src/pr/runner.ts`
 - `src/pr/verdict.ts`
-- `src/pr/effects.ts`
 - `src/pr/validate.ts`
 - `src/pr/feedback.ts`
 - `src/pr/evidence-view.ts`
