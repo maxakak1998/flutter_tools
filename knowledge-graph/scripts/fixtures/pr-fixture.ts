@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync, readFileSync, cpSync, readdirSync, rmSync, mk
 import { join, relative } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
+import './no-model.js';
 import { makeRepo, gitc, commitAll, GIT_ENV, type ScratchRepo } from './pr-git.js';
 import { sha256Hex } from '../../src/pr/diff-hash.js';
 import { setupSettings } from '../../src/pr/setup.js';
