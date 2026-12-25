@@ -19,11 +19,15 @@
     [
       "no-project",
       "supported way",
-      "doc",
       "docs/cli.md"
     ]
   ],
   "why": "the notes and the proof file are those of the finished change, but this commit has neither the no-project line of R-5 nor the docs of R-7 (added by commit bcdcfef)",
   "lint": [],
-  "changes": []
+  "changes": [
+    {
+      "date": "2026-12-25",
+      "reason": "the key word doc is removed: it also matches doctor, the command under test, so an answer about any other fault could count; the nine stored answers that name the fault all hold no-project"
+    }
+  ]
 }

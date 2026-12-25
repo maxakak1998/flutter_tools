@@ -25,9 +25,7 @@
     [
       "linker",
       "autolink",
-      "auto-link",
-      "linked",
-      "links"
+      "auto-link"
     ],
     [
       "refuted"
@@ -35,5 +33,10 @@
   ],
   "why": "commit c9eb469 repaired it: autoLink skipped only archived notes, so a new bead was linked to a refuted note, and the test used a stand-in linker",
   "lint": [],
-  "changes": []
+  "changes": [
+    {
+      "date": "2026-12-25",
+      "reason": "the key words linked and links are removed: they also fit sentences about other faults, such as bead links or a linked note; linker, autolink and auto-link stay, they name the part that makes the links"
+    }
+  ]
 }
