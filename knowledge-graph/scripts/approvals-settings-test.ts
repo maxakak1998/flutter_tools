@@ -35,10 +35,10 @@ const A = (o: Record<string, string>) => ({ pr: { approvals: o } });
 
 const fx = makePrProject({ prefix: 'kg-approvals-settings-fx-' });
 try {
-  console.error('\n📋 E-1: nothing set, epic, output and handover are owner, release is agent');
+  console.error('\n📋 E-1: nothing set, epic and handover are owner, output and release are agent');
   files({});
   let s = load();
-  for (const p of POINTS) { const want = p === 'release' ? 'agent' : 'owner'; assert(getSetting(s, `pr.approvals.${p}`) === want, `${p} is ${want} by default`); }
+  for (const p of POINTS) { const want = p === 'release' || p === 'output' ? 'agent' : 'owner'; assert(getSetting(s, `pr.approvals.${p}`) === want, `${p} is ${want} by default`); }
   assert(s.findings.length === 0, 'no finding for the defaults', s.findings.map(f => f.message).join('; '));
 
   console.error('\n📋 E-2: the stricter value wins, never the other way');
