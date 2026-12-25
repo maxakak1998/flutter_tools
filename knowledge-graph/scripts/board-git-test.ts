@@ -167,7 +167,7 @@ async function main(): Promise<void> {
   const tp = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000 });
   let running = 0; let peak = 0; let calls = 0;
   for (const l of readFileSync(trace, 'utf-8').split('\n').filter(Boolean)) { if (l[0] === 'S') { running++; calls++; peak = Math.max(peak, running); } else running--; }
-  eq(calls, 12 + 2 + 2, 'every project asked git: 12 remote lookups, then one batched lookup and one rev-list for each of the 2 projects with changes');
+  eq(calls, 12 + 2 + 2 + 2, 'board-days R-2: every project asked git: 12 remote lookups, then one batched lookup, one rev-list and one merge-time call for each of the 2 projects with merged changes');
   assert(typeof cap === 'number' && peak <= cap, `at most ${cap} git calls ran at once`, `peak ${peak}`);
   assert(peak >= 2, 'but the projects still run in parallel', `peak ${peak}`);
   assert(tp.faults.length === 0 && tp.beads.filter(b => b.stage === 'merged').length === 6, 'every project finished: no fault, the 6 own-repository changes are merged', `${tp.faults.join('|')} merged ${tp.beads.filter(b => b.stage === 'merged').length}`);
@@ -182,7 +182,7 @@ async function main(): Promise<void> {
   assert(lines.every(l => ALLOWED.test(l)), 'R-6: every call starts with -c gc.auto=0 and is one of the read-only commands (config --get, cat-file --batch-check, rev-list, the shared diff measure)', lines.find(l => !ALLOWED.test(l)));
   assert(!lines.some(l => /\b(fetch|status|ls-files)\b/.test(l)), 'no fetch, status or ls-files');
   const mainCalls = lines.filter(l => l.startsWith(`0|${main1}|`));
-  eq([mainCalls.filter(l => l.includes(' cat-file ')).length, mainCalls.filter(l => l.includes(' rev-list ')).length, mainCalls.some(l => l.includes('merge-base --is-ancestor'))], [1, 1, false], 'main-proj: one batched lookup and one rev-list for its open own-repository changes, no merge-base call of its own');
+  eq([mainCalls.filter(l => l.includes(' cat-file ')).length, mainCalls.filter(l => l.includes(' rev-list ')).length, mainCalls.some(l => l.includes('merge-base --is-ancestor'))], [1, 2, false], 'board-days R-2: main-proj: one batched lookup, one rev-list for its open own-repository changes and one for their merge times, no merge-base call of its own');
 
   // Epic knowle-vib4568 BR-5: the commit is the hand-over head (else the branch); asked against refs/remotes/<pr.remote>/<target>, then refs/heads/<target>.
   console.error('R-6 merged against the remote-tracking target');
@@ -376,11 +376,16 @@ async function main(): Promise<void> {
     for (let i = 0; i < 6; i++) { branchAt(many12, `m${i}`, 'feat/merged'); bead(many12, `bm-${i}`, { url: OWN, branch: `m${i}`, ready: { diff: 'sha256:x', head: tip(many12, `m${i}`) } }); }
     for (let i = 0; i < 6; i++) { branchAt(many12, `u${i}`, 'main', `u${i}.txt`); bead(many12, `bu-${i}`, { url: OWN, branch: `u${i}`, ready: { diff: 'sha256:x', head: tip(many12, `u${i}`) } }); }
     const r12 = await run2(many12);
-    assert(r12.calls.length <= 3, 'R-1: 12 open changes, one target: at most 3 git calls', `calls ${r12.calls.length}: ${r12.calls.join(' ; ')}`);
+    assert(r12.calls.length <= 4, 'board-days R-2: 12 open changes, one target with merged ones: at most 4 git calls', `calls ${r12.calls.length}: ${r12.calls.join(' ; ')}`);
     eq([0, 1, 2, 3, 4, 5].map(i => find(r12.data, many12, `bm-${i}`).stage), Array(6).fill('merged'), 'R-1: the 6 changes already in main are merged');
     eq([0, 1, 2, 3, 4, 5].map(i => find(r12.data, many12, `bu-${i}`).stage), Array(6).fill('change_open'), 'R-1 R-4: the 6 others stay Change open (tip equals the handed-over head: no diff call)');
     assert(!r12.calls.some(l => / diff /.test(l)), 'R-4: no diff call for a branch at its handed-over head');
     assert(r12.names.length === new Set(r12.names).size && r12.names.some(n => n === 'refs/remotes/origin/main^{commit}'), 'E-1: every name is sent once, the remote copy of the target among them', r12.names.join('|'));
+
+    const none12 = project('batch-none-merged', 'git@github.com:Acme/KG.git');
+    for (let i = 0; i < 12; i++) { branchAt(none12, `v${i}`, 'main', `v${i}.txt`); bead(none12, `bv-${i}`, { url: OWN, branch: `v${i}`, ready: { diff: 'sha256:x', head: tip(none12, `v${i}`) } }); }
+    const r0 = await run2(none12);
+    assert(r0.calls.length <= 3 && !r0.calls.some(l => / --timestamp /.test(l)), 'board-days R-2: 12 open changes with none merged: at most 3 git calls and no merge-time call', `calls ${r0.calls.length}: ${r0.calls.join(' ; ')}`);
 
     // R-3: the merged rule for one commit each: only in the remote copy, only in the local target, in neither, unknown to git
     const r3 = project('batch-r3', 'git@github.com:Acme/KG.git');
@@ -432,7 +437,7 @@ async function main(): Promise<void> {
     bead(two, 't-main-in-rel', { url: OWN, branch: 'feat/nope', target: 'rel', ready: rd(t2) });
     const a2 = await run2(two);
     eq(['t-rel-in-main', 't-rel-in-rel', 't-main-in-main', 't-main-in-rel'].map(r => find(a2.data, two, r).stage === 'merged'), [false, true, true, false], 'E-2: each commit is merged for the change aimed at the target that holds it, and only for that one');
-    eq(a2.calls.filter(l => / rev-list /.test(l)).length, 2, 'E-2: one rev-list call per target');
+    eq(a2.calls.filter(l => / rev-list /.test(l)).length, 4, 'board-days R-2: per target one rev-list and, with a merged change, one merge-time call');
 
     // E-3: a change whose commit is far ahead of the target: `rev-list` prints more than a pipe holds (64 KB); the whole output is read before the answer
     const longP = project('batch-long', 'git@github.com:Acme/KG.git');

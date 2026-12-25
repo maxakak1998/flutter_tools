@@ -4,7 +4,7 @@
  * non-step bead, the client looks for a packet of the bead on this machine and runs the complete lint.
  *   Part A: closeParams on a lint-clean packet, a broken one, no packet, a step ref.
  *   Part B: a raw daemon RPC with neither the flag nor a reason is refused (needs `npm run build`).
- * Usage: npx tsx scripts/close-gate-test.ts [A|B|C|D|E|F|G]
+ * Usage: npx tsx scripts/close-gate-test.ts [A|B|C|D|E|F|G|H]
  */
 import { join } from 'path';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
@@ -586,6 +586,62 @@ async function partG(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** board-days (bead knowle-cgri6uk): every close of a bead that is not a step bead records its time in the tag `closed-at:<ISO>`. */
+async function partH(): Promise<void> {
+  console.error('\n📋 Part H: the closed-at tag (board-days R-3, E-7)');
+  const fx = makePrProject({ prefix: 'kg-close-gate-' });
+  const d = await startTempDaemon(fx.root);
+  try {
+    const make = async (title: string): Promise<string> => (await d.rpc('issue_create', { title }) as { issue_ref: string }).issue_ref;
+    // issue_show hides tags: read the bead as the daemon exports it (the export is queued, so wait for the file of this version)
+    const { readdirSync } = await import('fs');
+    const chunkDir = join(fx.kgDir, 'sync', 'chunks');
+    const stamps = async (ref: string): Promise<string[]> => {
+      const { version } = (await d.rpc('issue_show', { issue_ref: ref }) as { issue: { version: number } }).issue;
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        for (const f of existsSync(chunkDir) ? readdirSync(chunkDir) : []) {
+          const j = JSON.parse(readFileSync(join(chunkDir, f), 'utf-8')) as { issue_ref?: string; version?: number; tags?: string[] };
+          if (j.issue_ref === ref && j.version === version) return (j.tags ?? []).filter(t => t.startsWith('closed-at:')).map(t => t.slice('closed-at:'.length));
+        }
+        if (Date.now() > deadline) return [`(version ${version} of ${ref} not exported)`];
+        await new Promise(res => setTimeout(res, 100));
+      }
+    };
+    const stamped = (list: string[], from: string): boolean => list.length === 1 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(list[0]) && list[0] >= from && list[0] <= new Date().toISOString();
+
+    const child = await make('A child');
+    const ways: [string, string, Record<string, unknown>][] = [
+      ['with a packet', await make('With a packet'), { packet_lint_passed: true, packet_id: 'pk', closed_by: 'Ann' }],
+      ['without a packet', await make('Without'), { no_packet_reason: 'typo fix' }],
+      ['merged elsewhere', await make('Elsewhere'), { merged_change: 'https://github.com/other/repo/pull/1' }],
+      ['as an umbrella', await make('Umbrella'), { umbrella_children: [child] }],
+    ];
+    for (const [name, ref, args] of ways) {
+      const from = new Date().toISOString();
+      await d.rpc('issue_close', { issue_ref: ref, ...args });
+      const got = await stamps(ref);
+      assert(stamped(got, from), `board-days E-7: a close ${name} writes one closed-at tag`, JSON.stringify(got));
+    }
+
+    const ref = ways[0][1];
+    const first = (await stamps(ref))[0];
+    await d.rpc('issue_update', { issue_ref: ref, priority: 'p1' });
+    assert(!!first && (await stamps(ref))[0] === first, 'board-days E-7: a later edit keeps the tag', JSON.stringify(await stamps(ref)));
+    await d.rpc('issue_update', { issue_ref: ref, status: 'open' });
+    assert((await stamps(ref)).length === 0, 'board-days E-7: reopening removes the tag', JSON.stringify(await stamps(ref)));
+    const from = new Date().toISOString();
+    await d.rpc('issue_update', { issue_ref: ref, status: 'closed', packet_lint_passed: true, packet_id: 'pk', closed_by: 'Ann' });
+    const again = await stamps(ref);
+    assert(stamped(again, from), 'board-days E-7: closing again (through issue_update) writes the second time only', JSON.stringify(again));
+
+    const epic = await make('Has a step');
+    await d.rpc('issue_steps_sync', { epic_ref: epic, packet_id: 'pk-h', steps: [{ tid: 'T-1.1', text: 'do it', phase: 1, done: true }] });
+    const step = await stamps(`${epic}/pk-h/T-1.1`);
+    assert(step.length === 0, 'board-days E-7: a step bead that closes gets no tag', JSON.stringify(step));
+  } finally { await d.stop(); fx.cleanup(); }
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
@@ -595,5 +651,6 @@ if (!part || part === 'E') await partE();
 if (!part || part === 'F') await partF();
 if (!part || part === 'F') await partFCoverage();
 if (!part || part === 'G') await partG();
+if (!part || part === 'H') await partH();
 console.error(`\n${failed ? '❌' : '✅'} close-gate-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
