@@ -181,7 +181,7 @@ const STATUS_RANK: Record<ReviewStatus, number> = { fail: 0, needs_review: 1, pa
  * and description, or the title line and the rest of a description that starts with one). Of the matching records the newest
  * `finished_at` counts (none = oldest; equal time: fail, then needs_review, then pass); an error run never matches.
  */
-export function currentEpicRecord(kgDir: string, roles: RolesFile, title: string, description: string): ReviewRecord | null {
+export function currentEpicRecord(kgDir: string, roles: RolesFile, title: string, description: string, records: ReviewRecord[] = listRecords(kgDir)): ReviewRecord | null {
   const hashes = new Set([textHash(epicText(roles, title, description))]);
   if (description.trim()) hashes.add(textHash(description));
   const keys = new Set<string>();
@@ -192,7 +192,7 @@ export function currentEpicRecord(kgDir: string, roles: RolesFile, title: string
   const innerKey = inner.title ? epicKey(inner.title, inner.body) : undefined;
   if (innerKey) keys.add(innerKey);
   let best: ReviewRecord | null = null;
-  for (const r of listRecords(kgDir)) {
+  for (const r of records) {
     if (r.schema !== 'kg-review/1' || r.kind !== 'epic' || r.status === 'error') continue;
     if (!hashes.has(r.sha256) && !(r.epic_key && keys.has(r.epic_key))) continue;
     if (!best) { best = r; continue; }

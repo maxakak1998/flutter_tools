@@ -132,6 +132,7 @@ export function startBoard(opts: StartOptions): Promise<BoardServer> {
     if (path === '/') {
       return send(res, 200, 'text/html; charset=utf-8', page, { 'Content-Security-Policy': PAGE_CSP, 'Cache-Control': 'no-store' });
     }
+    if (path === '/favicon.ico') { res.writeHead(204, { 'X-Content-Type-Options': 'nosniff' }); res.end(); return; } // a browser asks for it: no icon, no error line
     if (path === '/api/board') {
       readBoard({ home: opts.home }).then(
         data => send(res, 200, 'application/json', JSON.stringify({ ...data, board_run: boardRun, code_changed: codeChanged() }), { 'Cache-Control': 'no-store' }),

@@ -12,6 +12,15 @@ import { flowRequired, flowMissingLine } from './setup.js';
 
 export interface SlotState { n: number; name: string; state: string; problems: number }
 
+/** U2: where to go next (a local read of the packet's TODO.md): the line of the first task that can start, or null. */
+export function nextStepLine(kgDir: string, projectDir: string, packet: Pick<PacketJson, 'id' | 'bead'>): string | null {
+  const todo = readPacketTodo(kgDir, projectDir, packet.id);
+  const next = todo ? nextReadyStep(todo) : null;
+  if (!next) return null;
+  const ref = `${packet.bead.ref}/${packet.id}/${next.tid}`;
+  return `Next ready step: ${ref} ${next.text} | anchor it: state_set_context {current_issue: "${ref}"} (kg change todo sync first if the step bead is missing)`;
+}
+
 export function slotStates(o: Pick<Opened, 'set' | 'modeFiles'>, violations: Violation[]): { slots: SlotState[]; other: number } {
   const bead = o.set.set.bead;
   const used = new Set<Violation>();
@@ -102,10 +111,9 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   if (urgent) lines.push(urgent);
   const rl = reviewLine(packet);
   if (rl) lines.push(rl);
-  // U2: where to go next (a local read of the packet's TODO.md); the anchored step's own line replaces it.
-  const todo = o.skipNextStep ? null : readPacketTodo(project.kgDir, dir, packet.id);
-  const next = todo ? nextReadyStep(todo) : null;
-  if (next) { const ref = `${packet.bead.ref}/${packet.id}/${next.tid}`; lines.push(`Next ready step: ${ref} ${next.text} | anchor it: state_set_context {current_issue: "${ref}"} (kg change todo sync first if the step bead is missing)`); }
+  // the anchored step's own line replaces this one
+  const step = o.skipNextStep ? null : nextStepLine(project.kgDir, dir, packet);
+  if (step) lines.push(step);
   // the diff is the edit folder's: lint where the branch is checked out when that folder holds the project (a worktree tracks it)
   const lintRoot = project.workDir !== dir && discoverProject(project.workDir, true) ? project.workDir : dir;
   const lint = await runLint({ root: lintRoot, branch, complete: true, sessionId: '', userFile: o.userFile, env: o.env });

@@ -309,6 +309,28 @@ async function readerMerges(): Promise<void> {
   } finally { delete process.env.KG_GIT; delete process.env.KB_STUCK; }
 }
 
+/** E-6: more commits than the time call lists (5,000), the bead's commit the oldest, and a branch from it merged last. */
+async function readerCutList(): Promise<void> {
+  console.error('board-days E-6: a commit outside the listed history');
+  const w = world();
+  const p = w.project('long');
+  gitAt(p, T(0), 'init', '-q', '-b', 'main');
+  const N = 5100;
+  const start = Date.parse('2026-02-01T00:00:00.000Z') / 1000;
+  const commit = (ref: string, mark: number, time: number, from: number[]): string =>
+    `commit ${ref}\nmark :${mark}\ncommitter t <t@t> ${time} +0000\ndata 2\nc\n${from.map((m, i) => `${i ? 'merge' : 'from'} :${m}\n`).join('')}\n`;
+  let stream = commit('refs/heads/main', 1, Date.parse('2026-01-01T00:00:00.000Z') / 1000, []);
+  for (let i = 2; i <= N; i++) stream += commit('refs/heads/main', i, start + i, [i - 1]);
+  stream += commit('refs/heads/side', N + 1, start + N + 1, [1]);
+  stream += commit('refs/heads/main', N + 2, start + N + 2, [N, N + 1]);
+  execFileSync(REAL_GIT, ['fast-import', '--quiet'], { cwd: p, input: stream });
+  const x = gitAt(p, T(0), 'rev-list', '--max-parents=0', 'main').trim();
+  eq(Number(gitAt(p, T(0), 'rev-list', '--count', 'main').trim()), N + 2, 'board-days E-6: set-up: the history holds more than 5,000 commits');
+  change(w, p, 'z-cut', x);
+  const d = await read(w);
+  eq([bead(d, 'z-cut')?.stage, mv(d, 'z-cut')], ['merged', moved('unknown')], 'board-days E-6: a merged commit that is not listed: unknown, not the time of the later branch\'s merge');
+}
+
 // ---- page ----
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Fn = (...a: any[]) => any;
@@ -347,7 +369,7 @@ function pageChecks(): void {
     ['started', 'building', 'started 2026-12-25 08:41', 'The first sign of work that is on record.'],
     ['started_saved', 'building', 'started 2026-12-25 08:41', 'The last save of its first finished task entry. A later edit of that entry can make it too late.'],
     ['ready', 'change_open', 'ready 2026-12-25 08:41', 'When the change was handed over or its address was recorded, whichever came last.'],
-    ['merged', 'merged', 'merged 2026-12-25 08:41', 'The merge that brought the change into the main code, as git shows it.'],
+    ['merged', 'merged', 'merged 2026-12-25 08:41', 'The merge that took the change in, as git shows it. The change can have reached the main code at another time.'],
     ['last_commit', 'merged', 'last commit 2026-12-25 08:41', 'The change was added without a merge of its own: the time of its last commit.'],
     ['closed', 'closed', 'closed 2026-12-25 08:41', 'When the bead was closed.'],
     ['closed_saved', 'closed', 'closed 2026-12-25 08:41', 'The last save on the day the bead was closed. The exact time was not recorded, and an edit later that day can make it too late.'],
@@ -419,6 +441,7 @@ async function main(): Promise<void> {
   await readerHandOvers();
   await readerStacked();
   await readerMerges();
+  await readerCutList();
   pageChecks();
 }
 

@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { HOOK_KILL_MS, STANDIN_BUDGET_MS, clockLine, clockPath, judgeClock, preloadEnv, readClock, readTimeline, standInEnv, timelineEnv } from './fixtures/hook-clock.js';
+import { HOOK_KILL_MS, STANDIN_BUDGET_MS, clockLine, clockPath, judgeClock, judgeLimits, preloadEnv, readClock, readTimeline, standInEnv, timelineEnv } from './fixtures/hook-clock.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = mkdtempSync(join(tmpdir(), 'kg-hook-clock-'));
@@ -45,18 +45,19 @@ async function standIn(): Promise<void> {
   const file = (n: string): string => { const f = join(TMP, `standin-${n}.txt`); writeFileSync(f, ''); return f; };
   const see = async (n: string, spent: number, code: string): Promise<Record<string, number | string | boolean>> => {
     const f = file(n);
-    const r = await runNode(`const F=${JSON.stringify(f)};const {spawnSync}=require('child_process');const sh=c=>spawnSync('sh',['-c',c],{timeout:20000});const D=performance.timeOrigin+${STANDIN_BUDGET_MS};const o={};${code};console.log(JSON.stringify(o))`, standInEnv(f, spent, { ...process.env, NODE_OPTIONS: '' }), HOOK_KILL_MS);
+    const r = await runNode(`const F=${JSON.stringify(f)};const {spawnSync}=require('child_process');const sh=c=>spawnSync('sh',['-c',c],{timeout:20000});const D=Math.floor(performance.timeOrigin)+${STANDIN_BUDGET_MS};const o={};${code};console.log(JSON.stringify(o))`, standInEnv(f, spent, { ...process.env, NODE_OPTIONS: '' }), HOOK_KILL_MS);
     try { return JSON.parse(r.stdout.trim().split('\n').pop() ?? '{}'); } catch { return { raw: r.stdout, killed: r.killed }; }
   };
 
   // state a: starts `spent` ahead (Date.now and performance.now agree), and `move N` adds N after the child returns
-  const a = await see('a', 5000, `const t0=Date.now();o.ahead=t0-performance.timeOrigin;o.perf=performance.now();sh('echo "move 7000" >> '+F);o.moved=Date.now()-t0;o.vars=[process.env.KG_TEST_STANDIN_CLOCK,process.env.KG_TEST_STANDIN_SPENT_MS].every(v=>v===undefined)`);
+  const a = await see('a', 5000, `const t0=Date.now();o.ahead=t0-performance.timeOrigin;o.perf=performance.now();Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60);o.stood=Date.now()-t0;sh('echo "move 7000" >> '+F);o.moved=Date.now()-t0;o.vars=[process.env.KG_TEST_STANDIN_CLOCK,process.env.KG_TEST_STANDIN_SPENT_MS].every(v=>v===undefined)`);
   assert(Number(a.ahead) >= 5000 && Number(a.ahead) < 8000, 'state a: Date.now starts the time spent before the lookup ahead of the process start', JSON.stringify(a));
   assert(Math.abs(Number(a.perf) - Number(a.ahead)) < 500, 'state a: performance.now agrees with Date.now', JSON.stringify(a));
+  assert(a.stood === 0, 'state a: the clock stands still while real time passes', JSON.stringify(a));
   assert(Number(a.moved) >= 7000 && Number(a.moved) < 10_000 && a.vars === true, 'state a: `move 7000` written by the child moves the clock forward by that much when it returns; the variables are gone from process.env', JSON.stringify(a));
 
   // state b: frozen N ms before the deadline, whatever real time passes
-  const b = await see('b', 0, `sh('echo "freeze 100" >> '+F);o.d1=Date.now()-D;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60);o.d2=Date.now()-D;o.perf=performance.now()-(D-performance.timeOrigin)`);
+  const b = await see('b', 0, `sh('echo "freeze 100" >> '+F);o.d1=Date.now()-D;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60);o.d2=Date.now()-D;o.perf=performance.now()-${STANDIN_BUDGET_MS}`);
   assert(Math.abs(Number(b.d1) + 100) < 0.001 && b.d1 === b.d2, 'state b: after `freeze 100` the clock stands 100 ms before the deadline and does not move while real time passes', JSON.stringify(b));
   assert(Math.abs(Number(b.perf) + 100) < 0.001, 'state b: performance.now stands still too', JSON.stringify(b));
 
@@ -71,7 +72,7 @@ async function standIn(): Promise<void> {
   // a line written before the hook started counts: frozen from the first read, left at the first child
   const fpre = join(TMP, 'standin-pre.txt');
   writeFileSync(fpre, 'freeze 100\n');
-  const pre = await runNode(`const {spawnSync}=require('child_process');const D=performance.timeOrigin+${STANDIN_BUDGET_MS};const o={start:Date.now()-D};spawnSync('true');o.after=Date.now()-D;console.log(JSON.stringify(o))`, standInEnv(fpre, 0, { ...process.env, NODE_OPTIONS: '' }), HOOK_KILL_MS);
+  const pre = await runNode(`const {spawnSync}=require('child_process');const D=Math.floor(performance.timeOrigin)+${STANDIN_BUDGET_MS};const o={start:Date.now()-D};spawnSync('true');o.after=Date.now()-D;console.log(JSON.stringify(o))`, standInEnv(fpre, 0, { ...process.env, NODE_OPTIONS: '' }), HOOK_KILL_MS);
   const preSeen = JSON.parse(pre.stdout.trim().split('\n').pop() ?? '{}') as { start: number; after: number };
   assert(Math.abs(preSeen.start + 100) < 0.001 && preSeen.after >= 0 && preSeen.after < 5000, 'a `freeze 100` written before the start freezes the clock from the first read and ends at the first child process', JSON.stringify(preSeen));
 
@@ -141,6 +142,55 @@ function clockLines(): void {
   assert(clockLine({ spawnedAt: t0, clockMs: 9999, delayMs: 0, timeline: ev }).startsWith('hook clock 9999 |'), 'a 9,999 ms clock reads `hook clock 9999`');
 }
 
+/** R-3, E-2: the limits of a stand-in run: the events a child writes, and one failure line of `judgeLimits` per fault. */
+async function limits(): Promise<void> {
+  console.error('R-3, E-2: the limit and freeze events, judgeLimits');
+  const f = join(TMP, 'limits.log');
+  const clock = join(TMP, 'limits-clock.txt');
+  writeFileSync(f, '');
+  writeFileSync(clock, '');
+  const code = `const cp=require('child_process');
+    cp.spawnSync('sh',['-c','echo "freeze 700" >> ${clock}'],{timeout:4000});
+    AbortSignal.timeout(Math.floor(performance.timeOrigin)+${STANDIN_BUDGET_MS}-Date.now());
+    console.log(String(Number.isInteger(Date.now())))`;
+  const r = await runNode(code, standInEnv(clock, 600, timelineEnv(f, { ...process.env, NODE_OPTIONS: '' })), HOOK_KILL_MS);
+  const seen = readTimeline(f).map(e => `${e.kind} ${e.rest}`).filter(t => /^(limit|freeze) /.test(t));
+  assert(seen.join('|') === 'limit 4000 spawn|freeze 700|limit 700 fetch', 'timeline: the spawnSync timeout, the freeze and the AbortSignal.timeout are logged', seen.join('|'));
+  assert(r.stdout.trim() === 'true', 'the stand-in Date.now returns whole milliseconds, frozen too', r.stdout);
+
+  // a budget counted from the lookup's start, not the hook's: the 600 ms already spent come on top of N, and judgeLimits fails it
+  const late = join(TMP, 'limits-late.log');
+  writeFileSync(late, '');
+  writeFileSync(clock, '');
+  await runNode(`const cp=require('child_process');const D=Date.now()+${STANDIN_BUDGET_MS};
+    cp.spawnSync('sh',['-c','echo "freeze 700" >> ${clock}'],{timeout:D-Date.now()});
+    AbortSignal.timeout(D-Date.now());fetch('http://127.0.0.1:1/x').catch(()=>{})`, standInEnv(clock, 600, timelineEnv(late, { ...process.env, NODE_OPTIONS: '' })), HOOK_KILL_MS);
+  const lateLine = judgeLimits(readTimeline(late), 700);
+  const over = Number(/has a limit of (\d+) ms/.exec(lateLine ?? '')?.[1]);
+  assert(over >= 1300 && over <= 1301, 'a budget counted from the lookup\'s start: a limit of N plus the 600 ms already spent, a failure line', String(lateLine));
+
+  const t = (...lines: string[]) => lines.map(l => { const [kind, ...rest] = l.split(' '); return { at: 0, kind, rest: rest.join(' ') }; });
+  const before = ['spawn start git rev-parse', 'limit 3599400 spawn', 'spawn end git rev-parse', 'spawn start git for-each-ref', 'limit 3599399 spawn', 'spawn end git for-each-ref'];
+  const health = ['limit 1000 fetch', 'fetch start /health', 'fetch end /health'];
+  const cutFetch = ['limit 999 fetch', 'fetch start /rpc', 'fetch error /rpc TimeoutError'];
+  const good = judgeLimits(t(...before, 'freeze 1000', ...health, ...cutFetch), 1000);
+  assert(good === null, 'judgeLimits: git calls with about one hour before the freeze, fetches with N after it: null', String(good));
+  const gitCut = judgeLimits(t('freeze 500', 'spawn start git rev-parse', 'limit 500 spawn', 'spawn end git rev-parse'), 500);
+  assert(gitCut === null, 'judgeLimits: a git call cut at N: null', String(gitCut));
+  const faults: [string, string[], RegExp][] = [
+    ['a limit above N after the freeze', [...before, 'freeze 1000', 'limit 2000 fetch', 'fetch start /health'], /fetch `\/health` has a limit of 2000 ms, not 999 to 1000/],
+    ['a fetch with no limit', [...before, 'freeze 1000', ...health, 'fetch start /rpc'], /fetch `\/rpc` has no limit of its own/],
+    ['a git call with no limit', ['freeze 500', 'spawn start git rev-parse', 'spawn end git rev-parse'], /git call `git rev-parse` has no limit of its own/],
+    ['a git call after the cut fetch', [...before, 'freeze 1000', ...cutFetch, 'spawn start git log', 'limit 1000 spawn'], /git call `git log` starts after the cut one/],
+    ['a fetch after the cut git call', ['freeze 500', 'spawn start git rev-parse', 'limit 500 spawn', 'limit 500 fetch', 'fetch start /health'], /fetch `\/health` starts after the cut one/],
+    ['no freeze event', [...before, ...health], /^no freeze event/],
+  ];
+  for (const [name, lines, want] of faults) {
+    const got = judgeLimits(t(...lines), name === 'a git call with no limit' || name.startsWith('a fetch after') ? 500 : 1000);
+    assert(want.test(got ?? ''), `judgeLimits: ${name}: a failure line`, String(got));
+  }
+}
+
 async function main(): Promise<void> {
   console.error('E-18: the preload');
   const f1 = clockPath(TMP, 'parent');
@@ -179,6 +229,7 @@ async function main(): Promise<void> {
   await standIn();
   await timeline();
   clockLines();
+  await limits();
   assert(HOOK_KILL_MS === 20_000 && readFileSync(f1, 'utf-8').length > 0, 'HOOK_KILL_MS is 20000');
 }
 

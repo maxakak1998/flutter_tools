@@ -4,7 +4,7 @@ import { activeTemplateSet } from '../templates.js';
 import { getSetting } from '../settings.js';
 import { packetDiffHash } from '../diff-hash.js';
 import { runLint, fullTemplateCheck } from '../lint.js';
-import { slotStates, urgentLine, reviewLine, settingsSourceLine } from '../status.js';
+import { slotStates, urgentLine, reviewLine, settingsSourceLine, nextStepLine } from '../status.js';
 import { resumeList, resumeLine, resumeHeader } from '../resume.js';
 import { openPacket } from '../packet-store.js';
 import { readBead } from '../bead.js';
@@ -58,6 +58,8 @@ export const commands: Record<string, Handler> = {
     if (vl) out(vl);
     const next = validatorNextLine(o, sd, beadSha);
     if (next) out(next);
+    const step = nextStepLine(o.project.kgDir, o.project.projectDir, o.packet);
+    if (step) out(step);
     out('Next: kg change lint --complete (lists each problem with its fix).');
     for (const l of r.info) err(l);
     return r.exitCode;

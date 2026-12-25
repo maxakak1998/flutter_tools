@@ -17,7 +17,7 @@ import { splitBeadContent, withoutCloseNotes } from '../pr/bead.js';
 import { diffHashAsync, type GitResult } from '../pr/diff-hash.js';
 import { epicText } from '../pr/render.js';
 import { loadTemplateSet, checkTemplateSet, effectiveModes, fileDeclaring, shippedTemplatesDir, PROJECT_TEMPLATES_REL, type TemplateSet } from '../pr/templates.js';
-import { currentEpicRecord, currentRecord } from '../pr/agent-review.js';
+import { currentEpicRecord, currentRecord, listRecords, type ReviewRecord } from '../pr/agent-review.js';
 import { listPackets } from '../pr/packet-store.js';
 import { repoPath, parseChangeRef } from '../pr/gate-target.js';
 import { gitBin } from '../git-bin.js';
@@ -387,9 +387,10 @@ async function gitProject(s: ProjectState, budgetMs: number | undefined): Promis
 /**
  * When commit `id` reached `tip`, read from the chain of the tip's first parents: on the chain itself, its own time
  * (`last_commit`); else the time of the oldest merge of the chain whose other parent reaches it through first parents
- * (`merged`). Null for every other shape: the history does not say when it was merged.
+ * (`merged`). Null for every other shape, and for a commit that is not listed: the history does not say when it was merged.
  */
 function mergeTime(commits: Map<string, { ms: number; parents: string[] }>, tip: string, id: string): Moved | null {
+  if (!commits.has(id)) return null; // beyond the listed history: a later branch that forked from it would give that branch's merge
   const chain = new Set<string>();
   for (let c: string | undefined = tip; c && commits.has(c); c = commits.get(c)!.parents[0]) chain.add(c);
   if (chain.has(id)) return movedAt('last_commit', commits.get(id)!.ms);
@@ -443,10 +444,10 @@ function questionLabel(q: Item): string {
 
 const refOrder = (a: { ref: string }, b: { ref: string }): number => a.ref.localeCompare(b.ref, 'en', { numeric: true });
 
-function verdictOf(s: ProjectState, kind: 'epic' | 'output', text: string | null, epic?: { title: string; description: string } | null): Verdict {
+function verdictOf(s: ProjectState, reviews: () => ReviewRecord[], kind: 'epic' | 'output', text: string | null, epic?: { title: string; description: string } | null): Verdict {
   if (!s.set || text === null) return 'none';
   const roles = s.set.roles[s.set.set.bead];
-  const status = (kind === 'epic' && epic ? currentEpicRecord(s.kgDir, roles, epic.title, epic.description) : currentRecord(s.kgDir, kind, text))?.status;
+  const status = (kind === 'epic' && epic ? currentEpicRecord(s.kgDir, roles, epic.title, epic.description, reviews()) : currentRecord(s.kgDir, kind, text))?.status;
   return status === 'pass' || status === 'needs_review' || status === 'fail' ? status : 'none';
 }
 
@@ -576,6 +577,9 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     into.push({ ...base, id: null, approval: null, ...r, time, age: ageText(time, now) });
   };
   const who = approvers(s.project.folder);
+  // the Epic verdicts of this answer share one read of the review records, made only when an open bead needs it
+  let reviewList: ReviewRecord[] | undefined;
+  const reviews = (): ReviewRecord[] => (reviewList ??= listRecords(s.kgDir));
   const records = listApprovals(s.kgDir);
   const mine: BoardBead[] = [];
   const starts = new Map<string, Start>(); // every bead's, whatever its stage: a parent needs its parts'
@@ -640,7 +644,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
       k: stage === 'building' && live.length > 0 ? kDone : null, n: stage === 'building' && live.length > 0 ? live.length : null, blocked, marked_blocked: item?.status === 'blocked' && !closed, blocked_by: blockedBy,
       packet: pkt ? { id: pkt.id, branch: pkt.branch, target: pkt.target } : null,
       steps: live.map(x => ({ ref: x.ref, summary: x.summary, closed: x.status === 'closed' })).sort(refOrder),
-      verdicts: { epic: verdictOf(s, 'epic', epic, split), output: verdictOf(s, 'output', outText) },
+      verdicts: { epic: verdictOf(s, reviews, 'epic', epic, split), output: verdictOf(s, reviews, 'output', outText) },
       approvals: { epic: epicApproval, output: outputApproval },
       change: pkt && pkt.change_url ? { url: pkt.change_url, href: /^https?:\/\//.test(pkt.change_url) ? pkt.change_url : null } : null,
       urgent: !!pkt?.urgent, review_state: reviewState, merge_unknown: p.git_timed_out && !!pkt?.change_url, not_in_sync: !item,

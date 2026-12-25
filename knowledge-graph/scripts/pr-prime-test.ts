@@ -77,6 +77,30 @@ console.error('\n📋 Part A2: the next ready step (U2)');
   } finally { g.cleanup(); }
 }
 
+console.error('\n📋 Part A3: kg change status names the next ready step');
+{
+  const g = await makeGoodPacketCopy();
+  try {
+    const todo = join(g.dir, 'TODO.md');
+    const done = readFileSync(todo, 'utf-8');
+    const lines = () => g.kg(['change', 'status']).out.split('\n').filter(Boolean);
+    let out = lines();
+    assert(out.some(l => l.startsWith('Next: kg change lint')) && !out.some(l => l.startsWith('Next ready step')), 'R-10: E-7: every task ticked: kg change status prints no next-ready line', out.join('\n'));
+    const open = done.replace('- [x] [T-3.2]', '- [ ] [T-3.2]').replace('- [x] [T-4.1]', '- [ ] [T-4.1]');
+    writeFileSync(todo, open);
+    const primed = (await block(g)).lines.find(l => l.startsWith('Next ready step: '));
+    out = lines();
+    const at = out.findIndex(l => l.startsWith('Next ready step: '));
+    assert(!!primed && out[at] === primed, 'R-10: kg change status prints the same Next ready step line as kg prime', `${primed}\n---\n${out.join('\n')}`);
+    assert(at >= 0 && at === out.length - 2 && out[at + 1].startsWith('Next: kg change lint --complete'), 'R-10: it stands directly before the last line', out.join('\n'));
+    // two open tasks that wait for each other: none can start
+    writeFileSync(todo, open.replace(/(- \[ \] \[T-3\.2\].*)$/m, '$1 (after T-4.1)').replace(/(- \[ \] \[T-4\.1\].*)$/m, '$1 (after T-3.2)'));
+    assert(!(await block(g)).lines.some(l => l.startsWith('Next ready step')), 'R-10: E-7: set-up: kg prime has no next-ready line when each open task waits');
+    out = lines();
+    assert(out.some(l => l.startsWith('Next: kg change lint')) && !out.some(l => l.startsWith('Next ready step')), 'R-10: E-7: no task can start: no next-ready line', out.join('\n'));
+  } finally { g.cleanup(); }
+}
+
 console.error('\n📋 Part B: kg prime and kg pr status (task C3)');
 {
   const g = await makeGoodPacketCopy();

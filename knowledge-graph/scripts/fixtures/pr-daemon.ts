@@ -8,7 +8,7 @@
  */
 import { readFileSync } from 'fs';
 import { request as httpRequest } from 'http';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { startFakeOllama, type FakeOllamaControl } from '../fake-ollama.js';
 
 export interface TempDaemon { url: string; sessionId: string; rpc(method: string, params: Record<string, unknown>): Promise<unknown>; stop(): Promise<void> }
@@ -53,49 +53,40 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
     url, sessionId,
     rpc: (method, params) => rpcCall(url, method, { client_session_id: sessionId, session_id: sessionId, ...params }),
     stop: async () => {
-      let pid = 0;
-      try { pid = Number(readFileSync(project.daemonPidFile, 'utf-8').trim()); } catch { /* no pid file: nothing to wait for */ }
-      // The daemon that serves the project NOW: under load the one started above can idle out (60 s with no client) and a CLI
-      // child starts a replacement on another port, whose pid is the one in the pid file (knowle-sjc6cup).
-      let target = url;
-      try { const port = Number(readFileSync(project.daemonPortFile, 'utf-8').trim()); if (port > 0) target = `http://127.0.0.1:${port}`; } catch { /* no port file: the address from start */ }
-      let post = 'no answer';
-      const t0 = Date.now();
-      try {
-        post = `HTTP ${await postFresh(`${target}/rpc/shutdown`, JSON.stringify({ force: true }), 1500)} after ${Date.now() - t0} ms`;
-      } catch (e) {
-        const err = e as Error & { code?: string };
-        post = `failed after ${Date.now() - t0} ms: ${err.name} ${err.message} (${err.code ?? 'no code'})`; // gone, or the evidence below
-      }
-      // The shutdown RPC only starts the daemon's drain: it still flushes its exporter into the project folder. Return once the
-      // process is gone, or a test that removes the folder next races the flush (ENOTEMPTY from rmSync).
-      const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
-      const deadline = Date.now() + 30_000;
-      while (pid > 0 && alive() && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
-      if (pid > 0 && alive()) {
-        // Keep the evidence. pr-steps-test Part D failed here in four loaded suite runs on 2026-12-15 (once, then 3 of 3 between
-        // 01:20 and 01:59 while other builders ran) and in none of three later suite runs (two under 6 CPU burners); each time the
-        // daemon.log had no "shutdown requested" or "shutdown refused" line, so the POST never reached the handler, and the error
-        // it got was lost. The POST outcome below is what a next failure needs to name the cause (dogfood item 49).
-        let tail = '';
-        try { tail = readFileSync(join(kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-12).join('\n'); } catch { /* no log */ }
-        throw new Error(`the temp daemon (pid ${pid}) did not exit within 30 s of its shutdown RPC (POST: ${post})\n--- daemon.log (tail) ---\n${tail}`);
-      }
+      await shutdownAndWait(url, project.daemonPidFile);
       await fake.close();
     },
   };
 }
 
 /**
- * Stops a daemon that a test started with `ensureDaemon` (no TempDaemon handle) and waits until its process is gone: the shutdown RPC only
- * starts the stop, and a daemon that is still stopping writes into the project folder, so a test that removes the folder before the process
- * is gone finds the folder again (test-load, leftover of governing-rules-test and links-anchor-test).
+ * Stops a test's daemon and waits until its process is gone: the shutdown RPC only starts the daemon's drain, which still flushes
+ * into the project folder, so a test that removes the folder next would race it (ENOTEMPTY, or the folder is found again).
+ * The POST goes on a fresh connection (`postFresh`) to the daemon that serves the project NOW: the port in `daemon.port` beside the
+ * pid file, else `url` (under load the daemon can idle out and a CLI child starts a replacement on another port, knowle-sjc6cup).
+ * Throws when the process is still alive after `waitMs`.
  */
-export async function shutdownAndWait(url: string, pidFile: string): Promise<void> {
+export async function shutdownAndWait(url: string, pidFile: string, waitMs = 30_000): Promise<void> {
+  const kgDir = dirname(pidFile);
   let pid = 0;
   try { pid = Number(readFileSync(pidFile, 'utf-8').trim()); } catch { /* no pid file: nothing to wait for */ }
-  try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* the daemon may close the socket as it stops */ }
+  let target = url;
+  try { const port = Number(readFileSync(join(kgDir, 'daemon.port'), 'utf-8').trim()); if (port > 0) target = `http://127.0.0.1:${port}`; } catch { /* no port file: the given address */ }
+  let post = 'no answer';
+  const t0 = Date.now();
+  try {
+    post = `HTTP ${await postFresh(`${target}/rpc/shutdown`, JSON.stringify({ force: true }), 1500)} after ${Date.now() - t0} ms`;
+  } catch (e) {
+    const err = e as Error & { code?: string };
+    post = `failed after ${Date.now() - t0} ms: ${err.name} ${err.message} (${err.code ?? 'no code'})`; // gone, or the evidence below
+  }
   const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + waitMs;
   while (pid > 0 && alive() && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+  if (pid > 0 && alive()) {
+    // The POST outcome and the log's tail are what a failure needs to name its cause (dogfood item 49).
+    let tail = '';
+    try { tail = readFileSync(join(kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-12).join('\n'); } catch { /* no log */ }
+    throw new Error(`the temp daemon (pid ${pid}) did not exit within ${waitMs / 1000} s of its shutdown RPC (POST: ${post})\n--- daemon.log (tail) ---\n${tail}`);
+  }
 }

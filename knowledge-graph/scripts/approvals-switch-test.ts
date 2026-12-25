@@ -484,6 +484,18 @@ async function partG(): Promise<void> {
     rmSync(join(nokg, '.knowledge-graph'), { recursive: true, force: true });
     const delRel = pend(deleted, 'release');
 
+    // a working copy whose kg project file does not parse (R-11)
+    const damage = (dir: string): string => { writeFileSync(join(dir, '.knowledge-graph', 'config.json'), '{broken'); return dir; };
+    const dmgOther = add('damaged-other', null);
+    damage(linked(dmgOther, join(tmp, 'dmg-other-wt'), 'feat/m', null));
+    const e8Closed = pend(dmgOther, 'output', packetOf(dmgOther, 'pm', 'main'));
+    const dmgOwn = add('damaged-own', null);
+    const dmgOwnWt = damage(linked(dmgOwn, join(tmp, 'dmg-own-wt'), 'feat/n', { output: 'owner' }));
+    const e8Open = pend(dmgOwn, 'output', packetOf(dmgOwn, 'pn', 'feat/n'));
+    const dmgAny = add('damaged-no-packet', null);
+    const dmgAnyWt = damage(linked(dmgAny, join(tmp, 'dmg-any-wt'), 'feat/q', { release: 'owner' }));
+    const e9 = pend(dmgAny, 'release');
+
     const run = h.run();
     const out = run.out.split('\n');
     const has = (l: string): boolean => out.includes(l);
@@ -517,6 +529,10 @@ async function partG(): Promise<void> {
     assert(isClosed(all, aRel, 'release'), 'R-17: no packet, every working copy says agent: closed', run.all);
     assert(bytes(differ, dRel) === dBefore && has(leftLine(differ, 'release', dRel, `${differWt} says owner`)), 'R-17: E-13: the working copies differ: open, the line names the one that says owner', run.all);
     assert(isClosed(deleted, delRel, 'release'), 'R-17: E-14: a deleted worktree and one with no kg folder are left out', run.all);
+    assert(isClosed(dmgOther, e8Closed, 'output'), 'R-11: E-8: the packet\'s copy is readable and another copy is damaged: closed as before', run.all);
+    const unreadable = (wt: string): string => `the kg project file of ${wt} cannot be read`;
+    assert(readApproval(dmgOwn.kgDir, e8Open)?.status === 'pending' && has(leftLine(dmgOwn, 'output', e8Open, unreadable(dmgOwnWt))), 'R-11: E-8: the packet\'s copy is the damaged one: open, with the line', run.all);
+    assert(readApproval(dmgAny.kgDir, e9)?.status === 'pending' && has(leftLine(dmgAny, 'release', e9, unreadable(dmgAnyWt))), 'R-11: E-9: no packet, the main copy says agent, a linked copy is damaged: open, with the line', run.all);
     const count = out.filter(l => l.startsWith('closed ')).length;
     assert(count > 0 && has(`${count} closed`), 'R-6: the last line counts the closed questions', run.all);
 
