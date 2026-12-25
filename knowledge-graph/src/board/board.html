@@ -602,7 +602,7 @@ function poller(o) {
 
 function mount() {
   var app = document.getElementById('app');
-  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, stopped: false, fresh: false, token: null, tokenRun: null, rejecting: false, reason: '', answerError: '', media: null, mediaAll: false };
+  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, stopped: false, fresh: false, token: null, tokenRun: null, rejecting: false, reason: '', answerError: '', media: null, mediaAll: false, drawnPanel: '' };
   // the token is new at every start of kg board: it is kept with the board_run it was first used with, and dropped when another run answers
   function keep(k, v) { try { if (v === null) window.sessionStorage.removeItem(k); else window.sessionStorage.setItem(k, v); } catch (e) { /* no session storage: the page's own memory holds it */ } }
   function take(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
@@ -627,9 +627,20 @@ function mount() {
     var focusKey = el && el.getAttribute ? el.getAttribute('data-key') : null;
     var oldRow = app.querySelector('.projects');
     var rowLeft = oldRow ? oldRow.scrollLeft : 0;
+    // a redraw of the same panel keeps where the reader is, in the panel and in the text box of a question
+    var key = panelKey(ui.selected);
+    var same = !!key && key === ui.drawnPanel;
+    var oldPanel = same && app.querySelector('.panel');
+    var oldText = same && app.querySelector('.panel .atext');
+    var panelTop = oldPanel ? oldPanel.scrollTop : 0, textTop = oldText ? oldText.scrollTop : 0;
     redrawKeeping(app, el, renderBoard(data, ui));
     ui.fresh = false;
     window.scrollTo(0, y);
+    ui.drawnPanel = key;
+    var panel = same && app.querySelector('.panel');
+    if (panel) panel.scrollTop = panelTop;
+    var text = same && app.querySelector('.panel .atext');
+    if (text) text.scrollTop = textTop;
     var row = app.querySelector('.projects');
     if (row) {
       if (!ui.rowShown) {
