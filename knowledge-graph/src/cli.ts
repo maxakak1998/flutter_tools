@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { join, dirname, resolve, basename, relative } from 'path';
+import { join, dirname, resolve, basename, relative, sep } from 'path';
 import { hookBlock, cutChars, oneLine, type HookItem } from './hook-block.js';
 import { isImportingMessage } from './import-progress.js';
 import { homedir } from 'os';
@@ -427,8 +427,9 @@ function folderBytes(dir: string): number {
 /**
  * One line per linked worktree that holds a database kg does not use there (Epic knowle-jfhfo4o). No line when the data
  * folder is the project's own after links are followed, or when kg in that worktree uses another project (or cannot read
- * its config). A delete command is printed only when no link lies between the worktree's top and the data folder: behind
- * a link, another project may use the folder. Nothing is deleted (Epic knowle-8fcunma R-5).
+ * its config). A delete command is printed only when no link lies between the worktree's top and the data folder (behind
+ * a link, another project may use the folder) and no other working copy of the repository leads to the folder or into it
+ * (flow-faults BR-8). Nothing is deleted (Epic knowle-8fcunma R-5).
  */
 function leftoverWorktreeDatabases(project: ProjectInfo): string[] {
   const git = (cwd: string, ...a: string[]) => spawnSync('git', a, { cwd, encoding: 'utf-8' });
@@ -442,20 +443,26 @@ function leftoverWorktreeDatabases(project: ProjectInfo): string[] {
   const mine = dirname(project.dbPath);
   const myData = existsSync(mine) ? realpathSync(mine) : null;
   const lines: string[] = [];
+  const copies = listed.stdout.split('\n').filter((x) => x.startsWith('worktree ')).map((x) => x.slice('worktree '.length));
+  const dataIn = (copy: string): string => join(copy, rel, '.knowledge-graph', 'data');
   // git lists the main working copy first; it is not a worktree, even when the checked project lives in one.
-  for (const l of listed.stdout.split('\n').filter((x) => x.startsWith('worktree ')).slice(1)) {
-    const wt = l.slice('worktree '.length);
+  for (const wt of copies.slice(1)) {
     if (!existsSync(wt) || realpathSync(wt) === top) continue;
-    const data = join(wt, rel, '.knowledge-graph', 'data');
+    const data = dataIn(wt);
     if (!existsSync(data)) continue;
     const real = realpathSync(data);
     if (real === myData) continue;
     const there = discoverProject(join(wt, rel), true);
     if (there ? realpathSync(there.projectDir) !== projectDir : existsSync(join(wt, rel, '.knowledge-graph', 'config.json'))) continue;
     const mb = Math.round(folderBytes(data) / 1048576);
-    lines.push(real === join(realpathSync(wt), rel, '.knowledge-graph', 'data')
-      ? `leftover database in a worktree: ${real} (${mb} MB) | fix: rm -rf '${real}' (the project uses the main checkout's database; kg deletes nothing)`
-      : `linked database folder in a worktree: ${data} leads to ${real} (${mb} MB) | fix: check who uses that folder before you remove anything; another project may use it (kg deletes nothing)`);
+    if (real !== join(realpathSync(wt), rel, '.knowledge-graph', 'data')) {
+      lines.push(`linked database folder in a worktree: ${data} leads to ${real} (${mb} MB) | fix: check who uses that folder before you remove anything; another project may use it (kg deletes nothing)`);
+      continue;
+    }
+    const user = copies.filter((c) => c !== wt).map(dataIn).find((d) => existsSync(d) && `${realpathSync(d)}${sep}`.startsWith(`${real}${sep}`));
+    lines.push(user
+      ? `database folder in a worktree that another working copy uses: ${real} (${mb} MB), reached from ${user} | fix: check who uses that folder before you remove anything (kg deletes nothing)`
+      : `leftover database in a worktree: ${real} (${mb} MB) | fix: rm -rf '${real}' (the project uses the main checkout's database; kg deletes nothing)`);
   }
   return lines;
 }
