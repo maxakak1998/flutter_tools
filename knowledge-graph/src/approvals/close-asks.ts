@@ -15,12 +15,12 @@ import { approvalsDir, closeApproval, readApproval, type ApprovalRecord } from '
 
 export interface CloseAsksOptions { projects?: string[]; mounts?: string[]; userFile?: string; env?: NodeJS.ProcessEnv }
 
-/** A working copy that git lists: `project` is null when its disk is not attached, so its settings are unknown. */
-interface Copy { dir: string; branch: string; project: ProjectInfo | null }
+/** A working copy that git lists: `project` is null when its settings are unknown, and `unknown` then says why. */
+interface Copy { dir: string; branch: string; project: ProjectInfo | null; unknown?: string }
 
 const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0];
 
-/** The working copies of `project`: those git lists that hold this project, plus those on a disk that is not attached. */
+/** The working copies of `project`: those git lists that hold this project, plus those whose settings are unknown (disk not attached, or a kg project file that cannot be read). */
 function workingCopies(project: ProjectInfo, mounts: string[]): Copy[] {
   const list = git(project.projectDir, ['worktree', 'list', '--porcelain']);
   if (list.status !== 0) throw new Error(list.stderr.trim() || 'git worktree list failed');
@@ -37,9 +37,11 @@ function workingCopies(project: ProjectInfo, mounts: string[]): Copy[] {
     const dir = listedByGitFolder ? project.projectDir : join(path, prefix);
     const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? '';
     const kind = classifyFolder(dir, mounts);
-    if (kind === 'disk_not_attached') { copies.push({ dir, branch, project: null }); continue; }
+    if (kind === 'disk_not_attached') { copies.push({ dir, branch, project: null, unknown: `the disk of ${dir} is not attached` }); continue; }
     const found = kind === 'present' ? discoverProject(dir, true) : null;
     if (found && realpathSync(found.projectDir) === own) copies.push({ dir, branch, project: found });
+    // its own config.json is there and no project is found: the file does not parse, so the copy's settings cannot be told
+    else if (!found && kind === 'present' && existsSync(join(dir, '.knowledge-graph', 'config.json'))) copies.push({ dir, branch, project: null, unknown: `the kg project file of ${dir} cannot be read` });
   }
   return copies;
 }
@@ -61,8 +63,8 @@ function judge(project: ProjectInfo, r: ApprovalRecord, mounts: string[], o: Clo
     copies = copies.filter(c => c.branch === packet.branch);
     if (!copies.length) return { why: `no working copy has branch ${packet.branch}` };
   }
-  const far = copies.find(c => !c.project);
-  if (far) return { why: `the disk of ${far.dir} is not attached` };
+  const unknown = copies.find(c => !c.project);
+  if (unknown) return { why: unknown.unknown! };
   const owners: string[] = [];
   for (const c of copies) {
     try {
