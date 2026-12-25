@@ -359,6 +359,11 @@ fi
 info "Checking the KG projects on this machine (kg projects check)..."
 (cd "$HOME" && node "$KG_HOME/src/dist/cli.js" projects check) || true
 
+# The new version may decide a point itself (pr.approvals): close the open questions that no longer wait for the owner.
+# Never changes the install's exit code.
+info "Closing approval questions the agent now decides (kg projects close-asks)..."
+(cd "$HOME" && node "$KG_HOME/src/dist/cli.js" projects close-asks) || true
+
 # The source of this install, on the last lines.
 if [ "$SRC_FORM" = remote ]; then
   info "Installed from: $KG_REF ($SRC_KIND) @ ${SRC_COMMIT:0:7} of $REPO_URL"
