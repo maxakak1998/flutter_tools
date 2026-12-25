@@ -3,12 +3,11 @@
  * project list (install.sh runs it). A question with a packet is judged by the settings of the working copy that has the
  * packet's branch checked out, one without a packet by every working copy; anything that cannot be told leaves it open.
  */
-import { readdirSync, realpathSync } from 'fs';
-import { join } from 'path';
+import { existsSync, readdirSync, realpathSync } from 'fs';
+import { join, resolve } from 'path';
 import { discoverProject, listProjects, type ProjectInfo } from '../project.js';
 import { classifyFolder, defaultMounts } from '../project-missing.js';
 import { git } from '../pr/diff-hash.js';
-import { checkoutOf } from '../pr/gate-target.js';
 import { packetsDir, readPacket } from '../pr/packet-store.js';
 import { loadSettings, projectSettingsRoots } from '../pr/settings.js';
 import { approvalWho } from './check.js';
@@ -17,7 +16,7 @@ import { approvalsDir, closeApproval, readApproval, type ApprovalRecord } from '
 export interface CloseAsksOptions { projects?: string[]; mounts?: string[]; userFile?: string; env?: NodeJS.ProcessEnv }
 
 /** A working copy that git lists: `project` is null when its disk is not attached, so its settings are unknown. */
-interface Copy { dir: string; project: ProjectInfo | null }
+interface Copy { dir: string; branch: string; project: ProjectInfo | null }
 
 const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0];
 
@@ -27,13 +26,20 @@ function workingCopies(project: ProjectInfo, mounts: string[]): Copy[] {
   if (list.status !== 0) throw new Error(list.stderr.trim() || 'git worktree list failed');
   const prefix = git(project.projectDir, ['rev-parse', '--show-prefix']).stdout.trim();
   const own = realpathSync(project.projectDir);
+  // In a submodule or with --separate-git-dir, git lists the main working copy by its git folder, not by its checkout.
+  const [gitDir, commonDir] = git(project.projectDir, ['rev-parse', '--git-dir', '--git-common-dir']).stdout.trim().split('\n')
+    .map(p => realpathSync(resolve(project.projectDir, p)));
   const copies: Copy[] = [];
-  for (const m of list.stdout.matchAll(/^worktree (.+)$/gm)) {
-    const dir = join(m[1], prefix);
+  for (const block of list.stdout.split(/\n\n+/)) {
+    const path = /^worktree (.+)$/m.exec(block)?.[1];
+    if (!path) continue;
+    const listedByGitFolder = gitDir === commonDir && existsSync(path) && realpathSync(path) === commonDir;
+    const dir = listedByGitFolder ? project.projectDir : join(path, prefix);
+    const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? '';
     const kind = classifyFolder(dir, mounts);
-    if (kind === 'disk_not_attached') { copies.push({ dir, project: null }); continue; }
+    if (kind === 'disk_not_attached') { copies.push({ dir, branch, project: null }); continue; }
     const found = kind === 'present' ? discoverProject(dir, true) : null;
-    if (found && realpathSync(found.projectDir) === own) copies.push({ dir, project: found });
+    if (found && realpathSync(found.projectDir) === own) copies.push({ dir, branch, project: found });
   }
   return copies;
 }
@@ -52,8 +58,7 @@ function judge(project: ProjectInfo, r: ApprovalRecord, mounts: string[], o: Clo
   try { copies = workingCopies(project, mounts); }
   catch (e) { return { why: `the working copies cannot be listed: ${firstLine(e)}` }; }
   if (packet) {
-    const there = checkoutOf(project.projectDir, packet.branch);
-    copies = copies.filter(c => c.dir === there);
+    copies = copies.filter(c => c.branch === packet.branch);
     if (!copies.length) return { why: `no working copy has branch ${packet.branch}` };
   }
   const far = copies.find(c => !c.project);

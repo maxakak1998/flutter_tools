@@ -574,6 +574,29 @@ async function partG(): Promise<void> {
     assert(lines.includes(leftLine(far, 'release', fRel, why)) && readApproval(far.kgDir, fRel)?.status === 'pending', 'R-17: E-16: a working copy on a disk that is not attached keeps a question without a packet open', lines.join('\n'));
     assert(lines.includes(leftLine(far, 'output', fOut, why)) && readApproval(far.kgDir, fOut)?.status === 'pending', 'R-17: E-16 (packet): the packet\'s branch on a disk that is not attached keeps the question open', lines.join('\n'));
 
+    console.error('\n📋 R-17: the main checkout of a submodule, which git lists by its git folder');
+    const h3 = closeAsksHome(tmp, 'home-sub');
+    const source = scratchProject(tmp, 'sub-source', null);
+    const superRoot = join(tmp, 'super');
+    gitc(tmp, 'init', '-q', '-b', 'main', superRoot);
+    const submodule = (name: string): { root: string; kgDir: string } => {
+      gitc(superRoot, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source.root, name);
+      const root = join(superRoot, name);
+      h3.register(root);
+      return { root, kgDir: join(root, '.knowledge-graph') };
+    };
+    const alone = submodule('alone');
+    const sRel = pend(alone, 'release');
+    const sOutP = pend(alone, 'output', packetOf(alone, 'ps', 'main'));
+    const pair = submodule('pair');
+    setShared(pair.kgDir, { release: 'owner' });
+    linked(pair, join(tmp, 'pair-wt'), 'feat/s', null);
+    const sPair = pend(pair, 'release');
+    const sr = h3.run();
+    assert(isClosed(alone, sRel, 'release'), 'R-17: submodule: no packet and the main checkout says agent: closed', sr.all);
+    assert(isClosed(alone, sOutP, 'output'), 'R-17: submodule: the packet\'s branch checked out in the main checkout is found', sr.all);
+    assert(readApproval(pair.kgDir, sPair)?.status === 'pending' && sr.out.split('\n').includes(`${pair.root}: release ${sPair}: ${pair.root} says owner, left open`), 'R-17: submodule: the main checkout says owner, a worktree says agent: open, with the line', sr.all);
+
     console.error('\n📋 E-6: the user file of this computer');
     const h2 = closeAsksHome(tmp, 'home-owner');
     writeFileSync(join(h2.home, '.knowledge-graph', 'knowledge.json'), JSON.stringify({ pr: { approvals: { output: 'owner' } } }));
