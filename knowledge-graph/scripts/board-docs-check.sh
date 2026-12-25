@@ -39,4 +39,10 @@ grep -q '/media?folder=' docs/cli.md
 grep -q 'waits for your approval' docs/cli.md
 grep -q 'media.ts' docs/key-files.md
 grep -q 'media.ts' docs/architect/M11-board/module.yaml
+# the day groups and the time of a move (packet board-day-groups)
+grep -q 'No date' docs/cli.md
+grep -q 'time not recorded' docs/cli.md
+grep -q 'closed-at:' docs/tools.md
+grep -q 'moved' docs/key-files.md
+grep -q -- '--parents --timestamp' docs/architecture.md
 npx tsx scripts/change-flow-words-test.ts

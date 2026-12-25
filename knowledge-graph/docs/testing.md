@@ -167,9 +167,10 @@ npx tsx scripts/pr-sync-after-merge-test.ts
 npx tsx scripts/all-items-read-test.ts
 npx tsx scripts/list-limit-scan-test.ts
 
-# kg board (Epic knowle-79m9b55; board-family Epic knowle-vib4568): reader (parents, last_work/active over every packet of a bead), git step (the remote-tracking merged rule; at most 3 git calls for 12 open changes, 1 for none), server and command (code_changed; needs npm run build), the saved port in `board.json` (fresh HOME per case), page logic in vm (project row, family marks, panel close rules, the two-line panel entries, the parts line, the stopped line and the token per board run through mount())
+# kg board (Epic knowle-79m9b55; board-family Epic knowle-vib4568): reader (parents, last_work/active over every packet of a bead), git step (the remote-tracking merged rule; at most 3 git calls for 12 open changes with none merged and one more per target with a merged bead, 1 for no open change), server and command (code_changed; needs npm run build), the saved port in `board.json` (fresh HOME per case), page logic in vm (project row, family marks, panel close rules, the two-line panel entries, the parts line, the stopped line and the token per board run through mount())
 npx tsx scripts/board-reader-test.ts
 npx tsx scripts/board-git-test.ts
+npx tsx scripts/board-days-test.ts       # when each card moved into its column (reader, merge times from real git, parents, close record) and the page's day groups, time line and Done window; fixed times and zones
 npm run proof:board-server   # build + scripts/board-server-test.ts (each `kg change wait` it starts ends by a 30 s SIGTERM deadline, named in its output)
 npx tsx scripts/board-page-test.ts
 npx tsx scripts/board-view-test.ts       # board files list and the /view page: refusals, headers, review records, the entries of each approval row and the account page, no-write snapshot
