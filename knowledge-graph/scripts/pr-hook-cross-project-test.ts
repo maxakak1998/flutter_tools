@@ -117,7 +117,7 @@ async function workingCopies(): Promise<void> {
     const c = await copies('kg-wc1-');
     points(c.g.root, main); points(c.wt, copy);
     const inside = await c.at('git commit -m x', c.wt);
-    assert(copy === 'agent' ? inside.code === 0 : inside.code === 2 && inside.lines.some(l => l.includes(APPROVAL_LINE)), `${label}: baseline from inside the worktree (${copy})`, show(inside));
+    assert(main === 'agent' ? inside.code === 0 : inside.code === 2 && inside.lines.some(l => l.includes(APPROVAL_LINE)), `${label}: baseline from inside the worktree: main says ${main}`, show(inside));
     const dash = await c.at(`git -C ${c.wt} commit -m x`);
     assert(same(dash, inside), `${label}: main says ${main}, worktree ${copy}: git -C from main answers as inside`, `${show(dash)} want ${show(inside)}`);
     const cd = await c.at(`cd ${c.wt} && git commit -m x`);
@@ -129,13 +129,13 @@ async function workingCopies(): Promise<void> {
     const other = c.addWorktree('wt-s', 'feat/session');
     points(other, main);
     const fromOther = await c.at(`git -C ${c.wt} commit -m x`, other);
-    assert(same(fromOther, inside), 'E-1: from another linked worktree the target worktree\'s settings decide', `${show(fromOther)} want ${show(inside)}`);
+    assert(same(fromOther, inside), 'E-1: from another linked worktree the answer is the one from inside', `${show(fromOther)} want ${show(inside)}`);
   }
 
   console.error('\n📋 R-2: the personal settings raise a point and never lower it');
   for (const [shared, local] of [['agent', 'owner'], ['owner', 'agent']] as const) {
     const c = await copies('kg-wc2-');
-    points(c.g.root, 'agent'); points(c.wt, shared);
+    points(c.g.root, shared); points(c.wt, shared === 'agent' ? 'owner' : 'agent');
     writeFileSync(join(c.g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { approvals: { epic: local, output: local } } }));
     for (const [r, from] of [[await c.at(`git -C ${c.wt} commit -m x`), 'the main copy'], [await c.at('git commit -m x', c.wt), 'the worktree']] as const) {
       assert(r.code === 2 && r.lines.some(l => l.includes(APPROVAL_LINE)), `R-2 / AC-10: shared ${shared}, personal ${local}: refused from ${from}`, show(r));
@@ -163,13 +163,14 @@ async function workingCopies(): Promise<void> {
     assert(r.code === 0 && r.lines.length === 1 && r.lines[0].includes('no branch is checked out in'), `R-15 / E-26: main ${main}, detached worktree ${copy}: passes with the note, as before`, show(r));
   }
 
-  console.error('\n📋 E-3, E-4: the worktree\'s settings without a pr section, and ones that do not parse');
+  console.error('\n📋 E-3, E-4: a copy without a pr section, and one that does not parse, are not read');
   for (const [edit, label] of [[(s: any) => { delete s.pr; }, 'E-3: no pr section'], [null, 'E-4: not JSON']] as const) {
     const c = await copies('kg-wc4-');
     if (edit) editShared(c.wt, edit); else writeFileSync(join(c.wt, '.knowledge-graph', 'settings.json'), '{ broken');
+    points(c.g.root, 'owner');
     const inside = await c.at('git commit -m x', c.wt);
     const viaMain = await c.at(`git -C ${c.wt} commit -m x`);
-    assert(inside.lines.length > 0 && same(viaMain, inside), `${label}: the same line as from inside the worktree`, `${show(viaMain)} want ${show(inside)}`);
+    assert(inside.code === 2 && inside.lines.some(l => l.includes(APPROVAL_LINE)) && same(viaMain, inside), `${label}: main's settings decide, the same answer as from inside`, `${show(viaMain)} want ${show(inside)}`);
   }
 
   console.error('\n📋 E-2: the project in a subfolder of the repository');
@@ -189,7 +190,7 @@ async function workingCopies(): Promise<void> {
     const at = (command: string, cwd: string) => hookDecision({ command, cwd, sessionId: '' }, { userFile: join(home, 'none.json'), env: {}, handoff: false });
     const inside = await at('git commit -m x', join(wt, 'proj'));
     const viaMain = await at(`git -C ${join(wt, 'proj')} commit -m x`, proj);
-    assert(inside.lines.some(l => l.includes('change flow missing')) && same(viaMain, inside), 'E-2: the worktree\'s proj/ settings decide', `${show(viaMain)} want ${show(inside)}`);
+    assert(inside.lines.some(l => l.includes('has no packet')) && !inside.lines.some(l => l.includes('change flow missing')) && same(viaMain, inside), 'E-2: the main checkout\'s proj/ settings decide', `${show(viaMain)} want ${show(inside)}`);
   }
 
   console.error('\n📋 R-6: the parts of one line in two working copies');
@@ -212,24 +213,24 @@ async function workingCopies(): Promise<void> {
     assert(!later.lines.some(l => l.includes('never pushed')), 'E-6: a push before mark-ready gives no never-pushed line', show(later));
   }
   {
-    const c = await copies('kg-wc17-'); // the switch is off in the main copy: the mark-draft that frees the push still withdraws the record
+    const c = await copies('kg-wc17-'); // the switch is off in the worktree's copy, which does not count: the mark-draft frees the push and withdraws the record
     const p = readPacket(c.g.dir);
     p.change.url = 'https://github.com/acme/app/pull/1';
     p.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' };
     writePacket(c.g.dir, p);
     gitc(c.g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
     gitc(c.g.root, 'config', 'remote.origin.pushurl', c.g.repo.origin);
-    editShared(c.g.root, s => { s.pr.enabled = false; });
+    editShared(c.wt, s => { s.pr.enabled = false; });
     gitc(c.wt, 'commit', '-q', '-m', 'z');
     const r = await c.at(`gh pr ready --undo 1 && git -C ${c.wt} push`);
     assert(r.code === 0 && readPacket(c.g.dir).handed_over.ready.at === '' && r.lines.filter(l => l.includes('back to draft')).length === 1, 'R-6: a push freed by a mark-draft withdraws the ready record, said once', `${show(r)} ${readPacket(c.g.dir).handed_over.ready.at}`);
   }
   {
-    const c = await copies('kg-wc7-'); // E-7: only the worktree says owner
-    points(c.g.root, 'agent'); points(c.wt, 'owner');
+    const c = await copies('kg-wc7-'); // E-7: main says owner, the worktree's copy agent
+    points(c.g.root, 'owner'); points(c.wt, 'agent');
     const inside = await c.at('git commit -m x', c.wt);
     const r = await c.at(`git commit -m a && git -C ${c.wt} commit -m b`);
-    assert(inside.code === 2 && same(r, inside), 'E-7 / AC-4: refused with the worktree\'s lines', `${show(r)} want ${show(inside)}`);
+    assert(inside.code === 2 && same(r, inside), 'E-7 / AC-4: refused with the lines of the commit in the worktree', `${show(r)} want ${show(inside)}`);
   }
   {
     const c = await copies('kg-wc8-'); // E-8: a skip in two working copies
@@ -243,7 +244,7 @@ async function workingCopies(): Promise<void> {
   }
   {
     const c = await copies('kg-wc9-'); // E-23: each working copy causes a refusal
-    points(c.g.root, 'agent'); points(c.wt, 'owner');
+    points(c.g.root, 'owner'); points(c.wt, 'agent');
     stage(c.g.root, 'm.dart');
     const r = await c.at(`git commit -m a && git -C ${c.wt} commit -m b`);
     assert(r.code === 2 && r.lines.some(l => l.includes('main is the target branch')) && r.lines.some(l => l.includes(APPROVAL_LINE)) && !r.lines.some(l => l.includes('newer build')), 'E-23: the block lines of both working copies, no newer build', show(r));
@@ -254,10 +255,10 @@ async function workingCopies(): Promise<void> {
     const c = await copies('kg-wc10-');
     const up = join(c.g.repo.tmp, 'upstream.git'); gitc(c.g.repo.tmp, 'init', '-q', '--bare', up);
     gitc(c.g.root, 'remote', 'add', 'upstream', up);
-    editShared(c.wt, s => { s.pr.remote = 'upstream'; });
+    editShared(c.g.root, s => { s.pr.remote = 'upstream'; });
     const inside = await c.at('gh pr ready', c.wt);
     const viaMain = await c.at(`cd ${c.wt} && gh pr ready`);
-    assert(inside.lines.some(l => l.includes('git push -u upstream')) && same(viaMain, inside), 'R-13 / E-19: the never-pushed line names the worktree\'s remote', `${show(viaMain)} want ${show(inside)}`);
+    assert(inside.lines.some(l => l.includes('git push -u upstream')) && same(viaMain, inside), 'R-13 / E-19: the never-pushed line names the main copy\'s remote', `${show(viaMain)} want ${show(inside)}`);
   }
   {
     const c = await copies('kg-wc11-'); // E-20: the worktree switches the check off
@@ -284,7 +285,7 @@ async function workingCopies(): Promise<void> {
     const c = await numbered('kg-wc12-');
     points(c.g.root, main); points(c.wt, copy);
     const r = await c.at('gh pr ready 1');
-    assert(r.lines.some(l => l.startsWith('A1')) === (copy === 'owner'), `R-4 / AC-11: main ${main}, the branch's worktree ${copy}: the worktree's hand-over setting decides`, show(r));
+    assert(r.lines.some(l => l.startsWith('A1')) === (main === 'owner'), `R-4 / AC-11: main ${main}, the branch's worktree ${copy}: the main copy's hand-over setting decides`, show(r));
   }
   {
     const c = await numbered('kg-wc13-'); // E-21

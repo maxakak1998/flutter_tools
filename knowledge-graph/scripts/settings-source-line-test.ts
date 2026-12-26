@@ -1,6 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
- * The settings line of kg change status and kg doctor in a linked worktree (Epic knowle-gmk6t27, item ay; R-4, E-4).
+ * The settings line of kg change status and kg doctor in a linked worktree (Epic knowle-n11vnk6, BR-6): the main checkout's
+ * shared file counts, and a copy with other values is named.
  * A temp git repository with a linked worktree; status runs in-process (runPrCli), doctor as a child process of dist/cli.js
  * (async spawn, so the event loop is never blocked). Needs `npm run build` first.
  */
@@ -62,7 +63,6 @@ function doctorOut(cwd: string): Promise<string> {
 }
 const lineOf = (out: string): string[] => out.split('\n').filter(l => /settings: |Settings file/.test(l) && /settings\.json|defaults/.test(l));
 
-const l0 = (m: string): string => join(m, '..', 'wt');
 const SAME = '{"pr":{"version":1}}\n';
 const OTHER = '{"pr":{"version":1,"target_branch":"develop"}}\n';
 
@@ -80,14 +80,15 @@ async function check(name: string, mainS: string | null, wtS: string | null, exp
 }
 
 if (!existsSync(CLI)) { console.error(`dist/cli.js missing: run npm run build first`); process.exit(2); }
-const LOCAL = (m: string) => `local from ${join(m, '.knowledge-graph', 'settings.local.json')}`;
-const GONE = "this worktree's copy is not read";
+const shared = (dir: string): string => join(dir, '.knowledge-graph', 'settings.json');
+const DIFFERS = (m: string): string => `from ${shared(m)}; this worktree's own copy differs and does not count`;
+const NOFILE = (m: string): string => `no shared file in ${join(m, '.knowledge-graph')} (defaults used); this worktree's own copy does not count`;
 await check('worktree with its own settings file (equal to main): nothing to say', SAME, SAME, () => true, true);
 await check('both settings files missing: nothing to say', null, null, () => true, true);
-await check('only the worktree has a settings file', null, SAME, (m, ls) => ls[0].includes(`shared from ${join(l0(m), '.knowledge-graph', 'settings.json')}`) && ls[0].includes(LOCAL(m)) && !ls[0].includes(GONE));
-await check('the two files differ only in spaces (E-8)', SAME, SAME.replace('{', '{ '), (m, ls) => ls[0].includes(`shared from ${join(l0(m), '.knowledge-graph', 'settings.json')}`) && ls[0].includes(LOCAL(m)));
-await check('worktree with a differing settings file', SAME, OTHER, (m, ls) => ls[0].includes(`shared from ${join(l0(m), '.knowledge-graph', 'settings.json')}`) && ls[0].includes(LOCAL(m)) && !ls[0].includes(GONE));
-await check('main has a settings file, the worktree has none', SAME, null, (m, ls) => ls[0].includes(`no shared file in ${join(l0(m), '.knowledge-graph')} (defaults used)`) && ls[0].includes(LOCAL(m)));
+await check('only the worktree has a settings file', null, SAME, (m, ls) => ls[0].endsWith(NOFILE(m)));
+await check('the two files differ only in spaces (E-8): equal values, nothing to say', SAME, SAME.replace('{', '{ '), () => true, true);
+await check('worktree with a differing settings file', SAME, OTHER, (m, ls) => ls[0].endsWith(DIFFERS(m)));
+await check('main has a settings file, the worktree has none: nothing to say', SAME, null, () => true, true);
 await check('the main checkout with a settings file prints nothing new', SAME, null, () => true, true, l => l.main);
 await check('the main checkout without one prints nothing new', null, null, () => true, true, l => l.main);
 console.error(`\n${failed ? '❌' : '✅'} settings-source-line-test: ${passed} passed, ${failed} failed`);

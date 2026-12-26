@@ -259,9 +259,9 @@ try {
   } finally { r.cleanup(); }
 }
 
-// Item 7 (Epic knowle-99jqzd4): in a linked worktree the shared layer is the worktree's file, the local layer the main checkout's.
+// Epic knowle-n11vnk6: in a linked worktree both the shared and the local layer are the main checkout's files.
 {
-  console.error('\n[worktree] shared layer from the worktree, local layer from the main checkout');
+  console.error('\n[worktree] shared and local layer from the main checkout');
   const wr = makeRepo('kg-pr-settings-wt-');
   try {
     const mainKg = join(wr.root, '.knowledge-graph');
@@ -279,15 +279,16 @@ try {
     writeFileSync(join(mainKg, 'settings.local.json'), JSON.stringify({ pr: { evidence: { tail_lines: 7 } } }));
     const f5w = (x: ReturnType<typeof load>) => x.findings.filter(f => f.rule === 'F5');
 
-    const roots = { projectRoot: wr.root, sharedRoot: wt };
+    const { projectSettingsRoots } = await import('../src/pr/settings.js');
+    const roots = projectSettingsRoots({ projectDir: wr.root, mainCheckout: wr.root });
     s = loadSettings({ ...roots, userFile, env: {} });
-    assert(f5w(s).length === 0, 'E-7: the worktree file has the new key: no F5 from the main checkout key', f5w(s)[0]?.message);
+    assert(f5w(s).length === 1 && f5w(s)[0].message.startsWith(`F5 ${join(mainKg, 'settings.json')}: `), 'E-7: the old key in the main checkout file is read, not the copy\'s new one', f5w(s)[0]?.message);
     assert(getSetting(s, 'pr.evidence.tail_lines') === 7 && s.layerOf['pr.evidence.tail_lines'] === 'local', 'local layer is read from the main checkout');
 
     rmSync(join(wt, '.knowledge-graph', 'settings.json'));
     writeFileSync(join(mainKg, 'settings.json'), JSON.stringify({ pr: { version: 1, remote: 'upstream' } }));
     s = loadSettings({ ...roots, userFile, env: {} });
-    assert(getSetting(s, 'pr.remote') === 'origin' && getSetting(s, 'pr.evidence.tail_lines') === 7, 'E-8: no worktree file: the shared layer is empty, the local layer still reads the main checkout');
+    assert(getSetting(s, 'pr.remote') === 'upstream' && getSetting(s, 'pr.evidence.tail_lines') === 7, 'E-8: no worktree file: the shared and the local layer are the main checkout\'s');
     writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify(NEW));
     writeFileSync(join(mainKg, 'settings.json'), JSON.stringify(OLD));
 
@@ -295,44 +296,45 @@ try {
     delete env.CLAUDE_PROJECT_DIR;
     const run = (cwd: string) => spawnSync('node', [join(process.cwd(), 'dist', 'cli.js'), 'settings', 'show'], { cwd, env, encoding: 'utf-8' });
     const wtRun = run(wt);
-    assert(!/F5 /.test(wtRun.stdout + wtRun.stderr), 'E-13: kg settings show in the worktree (the path of kg change status that loads settings) prints no F5 for the key held only in the main checkout', (wtRun.stdout + wtRun.stderr).slice(0, 400));
+    assert((wtRun.stdout + wtRun.stderr).includes(`F5 ${join(mainKg, 'settings.json')}: `), 'E-13: kg settings show in the worktree names the main checkout file that holds the old key', (wtRun.stdout + wtRun.stderr).slice(0, 400));
     const mainRun = run(wr.root);
     assert(/F5 /.test(mainRun.stdout + mainRun.stderr), 'E-15: in the main checkout the main file is still read (F5 shows)', (mainRun.stdout + mainRun.stderr).slice(0, 400));
 
-    // E-17: the owner's release gate set in the worktree's tracked settings holds when a release is checked from that worktree.
+    // E-17: the owner's release gate is the main checkout's; a copy in a worktree neither adds nor removes it.
     {
       const sha = 'a'.repeat(40);
       const approved = (cwd: string) => spawnSync('node', [join(process.cwd(), 'dist', 'cli.js'), 'change', 'approved', 'release', '--subject', `dev:${sha}`], { cwd, env, encoding: 'utf-8' });
-      writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: { version: 1, approvals: { release: 'owner' } } }));
-      const inWt = approved(wt);
-      assert(inWt.status === 1 && !(inWt.stdout + inWt.stderr).includes('the agent decides here'), 'E-17: release: owner in the worktree settings refuses `change approved release` from the worktree (no approval yet)', `${inWt.status} ${inWt.stdout}${inWt.stderr}`.slice(0, 300));
-      const inMain = approved(wr.root);
-      assert(inMain.status === 0 && inMain.stdout.includes('the agent decides here'), 'E-17: the main checkout without that setting still lets the agent decide', `${inMain.status} ${inMain.stdout}${inMain.stderr}`.slice(0, 300));
+      const OWNER = { pr: { version: 1, approvals: { release: 'owner' } } };
+      writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify(OWNER));
+      const copyOnly = approved(wt);
+      assert(copyOnly.status === 0 && copyOnly.stdout.includes('the agent decides here'), 'E-17: release: owner in the worktree copy alone is not read', `${copyOnly.status} ${copyOnly.stdout}${copyOnly.stderr}`.slice(0, 300));
       writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify(NEW));
+      writeFileSync(join(mainKg, 'settings.json'), JSON.stringify(OWNER));
+      for (const [cwd, from] of [[wt, 'the worktree'], [wr.root, 'the main checkout']]) {
+        const r = approved(cwd);
+        assert(r.status === 1 && !(r.stdout + r.stderr).includes('the agent decides here'), `E-17: release: owner in the main checkout refuses \`change approved release\` from ${from} (no approval yet)`, `${r.status} ${r.stdout}${r.stderr}`.slice(0, 300));
+      }
     }
 
-    const { projectSettingsRoots } = await import('../src/pr/settings.js') as { projectSettingsRoots?: (p: { projectDir: string; workDir: string }) => { projectRoot: string; sharedRoot: string } };
-    if (typeof projectSettingsRoots !== 'function') throw new Error('projectSettingsRoots is not exported by src/pr/settings.ts');
-    const mainRoots = projectSettingsRoots({ projectDir: wr.root, workDir: wr.root });
-    assert(mainRoots.sharedRoot === mainRoots.projectRoot && mainRoots.projectRoot === wr.root, 'E-15: projectSettingsRoots in the main checkout: sharedRoot equals projectRoot');
-    const wtRoots = projectSettingsRoots({ projectDir: wr.root, workDir: wt });
-    assert(wtRoots.projectRoot === wr.root && wtRoots.sharedRoot === wt, 'projectSettingsRoots in a worktree: local from projectDir, shared from workDir');
+    const mainRoots = projectSettingsRoots({ projectDir: wr.root });
+    assert(mainRoots.projectRoot === wr.root && !mainRoots.fullPaths, 'E-15: projectSettingsRoots in the main checkout: the project folder, short names');
+    const wtRoots = projectSettingsRoots({ projectDir: wr.root, mainCheckout: wr.root });
+    assert(wtRoots.projectRoot === wr.root && wtRoots.fullPaths, 'projectSettingsRoots in a worktree: the main checkout folder, full paths');
   } catch (e) { assert(false, 'worktree block ran to the end', String(e)); } finally { wr.cleanup(); }
 }
 
-// E-14: every loadSettings call under src/ that passes a ProjectInfo's projectDir also passes the shared root.
+// R-4 (Epic knowle-n11vnk6): no settings are read from the work folder, and the second folder for the shared layer stays gone.
 {
-  console.error('\n[source check] loadSettings callers');
+  console.error('\n[source check] loadSettings and linksSettings callers');
   const { readdirSync, statSync } = await import('fs');
   const walk = (d: string): string[] => readdirSync(d).flatMap(n => { const f = join(d, n); return statSync(f).isDirectory() ? walk(f) : f.endsWith('.ts') ? [f] : []; });
   const bad: string[] = [];
   for (const f of walk(join(process.cwd(), 'src'))) {
     readFileSync(f, 'utf-8').split('\n').forEach((line, i) => {
-      if (!line.includes('loadSettings(') || line.includes('export function')) return;
-      if (/projectRoot:\s*[^,}]*projectDir/.test(line) && !/sharedRoot|projectSettingsRoots\(/.test(line)) bad.push(`${f.replace(process.cwd() + '/', '')}:${i + 1}`);
+      if (/sharedRoot/.test(line) || /(loadSettings|linksSettings)\([^;]*workDir/.test(line)) bad.push(`${f.replace(process.cwd() + '/', '')}:${i + 1}`);
     });
   }
-  assert(bad.length === 0, 'E-14: no loadSettings call passes a projectDir without sharedRoot', bad.join(', '));
+  assert(bad.length === 0, 'E-14: no loadSettings or linksSettings call names workDir, and there is no sharedRoot', bad.join(', '));
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

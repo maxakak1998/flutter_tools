@@ -235,7 +235,6 @@ async function partF(): Promise<void> {
     gitc(fx.root, 'worktree', 'add', '-q', '-b', 'feat/old', wt);
     writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), '{}\n'); // the branch was made before the change-flow section existed
     mkdirSync(join(wt, 'lib'), { recursive: true }); writeFileSync(join(wt, 'lib', 'z.dart'), 'void z() {}\n'); gitc(wt, 'add', 'lib/z.dart');
-    const fork = 'change flow missing on feat/old: the branch was made before .knowledge-graph/settings.json held the change-flow section | fix: merge or rebase main into it';
     const plain = 'change flow missing: run kg init';
     const all = async (want: string, label: string): Promise<void> => {
       for (const c of ['git commit -m x', 'git push', 'gh pr ready feat/old']) {
@@ -245,7 +244,13 @@ async function partF(): Promise<void> {
       const b = await primeBlock(wt, deps);
       check(b.lines.includes(want), `R-11: ${label}: kg prime`, b.lines.join(' | '));
     };
-    await all(fork, 'the main folder has the section');
+    // the branch's copy is not read: the old branch is judged like any other
+    for (const [c, code, line] of [['git commit -m x', 2, 'commit: feat/old has no packet'], ['git push', 0, ''], ['gh pr ready feat/old', 2, 'S0 packet: branch feat/old has no packet']] as const) {
+      const r = await hookDecision({ command: c, cwd: wt, sessionId: '' }, deps);
+      check(r.code === code && !r.lines.some(l => l.includes('change flow missing')) && (line ? r.lines.some(l => l.startsWith(line)) : r.lines.length === 0), `R-11: the main folder has the section: ${c}`, `${r.code} ${r.lines.join(' | ')}`);
+    }
+    const old = await primeBlock(wt, deps);
+    check(!old.lines.some(l => l.includes('change flow missing')) && old.lines.some(l => l.startsWith('no packet: open one')), 'R-11: the main folder has the section: kg prime', old.lines.join(' | '));
     const shared = join(fx.kgDir, 'settings.json');
     const keep = readFileSync(shared, 'utf-8');
     writeFileSync(shared, '{}\n');
