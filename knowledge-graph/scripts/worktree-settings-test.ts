@@ -28,6 +28,8 @@ const { setupSettings } = await import('../src/pr/setup.js');
 const { primeBlock } = await import('../src/pr/status.js');
 const { primeModulesLine } = await import('../src/module-awareness.js');
 const { withBeadFiles } = await import('../src/client.js');
+const { resolveRunnerCommand, runnerNameFor } = await import('../src/pr/runner.js');
+const { runLint } = await import('../src/pr/lint.js');
 const { branchBaseFor } = await import('../src/links/related.js');
 const { closeAsks } = await import('../src/approvals/close-asks.js');
 const { createApproval, readApproval } = await import('../src/approvals/store.js');
@@ -295,6 +297,50 @@ async function r9(): Promise<void> {
   assert(e.status === 2 && e.all.includes(`${sharedFile(parse.main)}: does not parse`), 'R-9: the parse error names the full path', e.all);
 }
 
+/** The four messages outside the F lines that ask a person to edit a settings file: the full path in a worktree, today's text in main. */
+async function r9Messages(): Promise<void> {
+  console.error('\n📋 R-9: the other messages that ask to edit a settings file');
+  const SHORT = '.knowledge-graph/settings.json';
+  const l = layout({ main: pr({ handover: { dir: 'docs/out' }, epic_reviewer: { runner: '' } }), copy: pr() });
+  put(localFile(l.main), {});
+  for (const [root, name, where] of [[l.wt, sharedFile(l.main), 'worktree'], [l.main, SHORT, 'main']] as const) {
+    const doctor = kg(root, 'doctor').all;
+    assert(doctor.includes(`then set modules.coverage on in ${name}`), `R-9: ${where}: doctor's Module map line`, doctor.split('\n').find(x => x.includes('Module map')) ?? doctor);
+    const check = kg(root, 'change', 'setup', '--check').out;
+    assert(check.includes(`fix: remove it from ${name}`), `R-9: ${where}: the pr.handover.dir line of setup --check`, check.split('\n').find(x => x.includes('handover.dir')) ?? check);
+    const said = (f: () => unknown): string => { try { f(); return 'no error'; } catch (e) { return (e as Error).message; } };
+    const undefinedRunner = said(() => resolveRunnerCommand('nope', load(root)));
+    assert(undefinedRunner.endsWith(`add pr.runners.nope to ${name}`), `R-9: ${where}: a runner that is not defined`, undefinedRunner);
+    const noRunner = said(() => runnerNameFor('epic_reviewer', load(root)));
+    assert(noRunner.endsWith(`set pr.epic_reviewer.runner in ${name}`), `R-9: ${where}: a role with no runner`, noRunner);
+  }
+
+  const g = await makeGoodPacketCopy({ prefix: 'kg-wts-o0-' });
+  try {
+    const map = (root: string): void => {
+      mkdirSync(join(root, 'docs', 'architect', 'M01-a'), { recursive: true });
+      writeFileSync(join(root, 'docs', 'architect', 'arch-kit.yaml'), 'name: x\n');
+      writeFileSync(join(root, 'docs', 'architect', 'M01-a', 'module.yaml'), 'id: M01\nname: "A"\nowns:\n  - "src/**"\n');
+    };
+    const shared = sharedFile(g.root);
+    put(shared, { ...JSON.parse(read(shared)), modules: { coverage: 'on' } });
+    const o0 = async (root: string): Promise<string> => {
+      const r = await runLint({ root, complete: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+      return [...r.lines, ...r.info].find(x => x.includes('O0')) ?? r.lines.join(' / ');
+    };
+    map(g.root);
+    const inMain = await o0(g.root);
+    assert(inMain.endsWith(`or set modules.coverage off in ${SHORT}`), 'R-9: main: the O0 fix', inMain);
+    rmSync(join(g.root, 'docs', 'architect'), { recursive: true, force: true });
+    gitc(g.root, 'checkout', '-q', 'main');
+    const wt = join(g.repo.tmp, 'wt');
+    gitc(g.root, 'worktree', 'add', '-q', wt, g.branch);
+    map(wt);
+    const inWt = await o0(wt);
+    assert(inWt.endsWith(`or set modules.coverage off in ${shared}`), 'R-9: worktree: the O0 fix', inWt);
+  } finally { g.cleanup(); }
+}
+
 async function r11(): Promise<void> {
   console.error('\n📋 R-11: close-asks decides by the settings of main');
   const run = (root: string): string => closeAsks({ projects: [root], mounts: [], userFile, env: {} }).join('\n');
@@ -435,7 +481,7 @@ function r18(): void {
   assert(doc('.claude/rules/artifacts-install.md').includes('`config.json` alone is enough'), 'R-18: artifacts-install.md says "`config.json` alone is enough"');
 }
 
-const CASES: Array<[string, () => void | Promise<void>]> = [['R-1', r1], ['R-2', r2], ['R-3', r3], ['R-5', r5], ['R-6', r6], ['R-7', r7r8], ['R-9', r9], ['R-11', r11], ['R-12', r12], ['R-13', r13], ['R-15', r15], ['R-18', r18]];
+const CASES: Array<[string, () => void | Promise<void>]> = [['R-1', r1], ['R-2', r2], ['R-3', r3], ['R-5', r5], ['R-6', r6], ['R-7', r7r8], ['R-9', async () => { await r9(); await r9Messages(); }], ['R-11', r11], ['R-12', r12], ['R-13', r13], ['R-15', r15], ['R-18', r18]];
 const asked = process.argv.slice(2);
 try {
   for (const [id, run] of CASES) {
