@@ -320,6 +320,10 @@ async function partA(): Promise<void> {
       const head = writeCandidate(wt, { mark: s.mark });
       const r = await decide(s, { ownPackageDir: writeOwn(s.g.repo.tmp, { remote: s.installed }) }, `git -C ${wt} push`);
       assert(r.code === 0 && marked(s) && r.lines.includes(handOffLine(head, s.installed, 'S3')), 'E-22 / R-6: the newer build in the worktree judges the whole line and lifts the block', `${r.code} ${r.lines.join(' | ')}`);
+      // the session stands in main, the block is in the worktree: the record measures the blocked branch's folder
+      const record = readPacket(s.g.dir).gate_bypass.filter(b => b.kind === 'newer-build')[0];
+      const [there, here] = [diffHash(wt, 'origin', 'main').hash, diffHash(s.g.root, 'origin', 'main').hash];
+      assert(there !== here && record?.diff_hash === there, 'R-10: the newer-build record holds the diff hash of the worktree\'s branch, not of the session\'s folder', `${record?.diff_hash} want ${there} (session folder ${here})`);
     } finally { s.g.cleanup(); }
   }
 
