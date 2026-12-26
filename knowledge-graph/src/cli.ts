@@ -726,7 +726,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     if (project) {
       const map = moduleMapSummary(project.workDir, getPrSetting(ps, 'pr.grounding.architect_docs'));
       checks.push(map.modules === 0
-        ? { name: 'Module map', status: 'warn', detail: 'none | start one with the architect-docs skill (docs/<map>/arch-kit.yaml with check.ownership, one M<nn>-<name>/module.yaml with owns per module), then set modules.coverage on in .knowledge-graph/settings.json' }
+        ? { name: 'Module map', status: 'warn', detail: 'none | start one with the architect-docs skill (docs/<map>/arch-kit.yaml with check.ownership, one M<nn>-<name>/module.yaml with owns per module), then set modules.coverage on in ' + ps.names.shared }
         : { name: 'Module map', status: 'ok', detail: `${map.modules} modules in ${map.folders.join(', ')}, coverage ${coverageOn(ps) ? 'on' : 'off'}` });
     }
   } catch (e) {

@@ -297,7 +297,7 @@ async function r9(): Promise<void> {
   assert(e.status === 2 && e.all.includes(`${sharedFile(parse.main)}: does not parse`), 'R-9: the parse error names the full path', e.all);
 }
 
-/** The four messages outside the F lines that ask a person to edit a settings file: the full path in a worktree, today's text in main. */
+/** The five messages outside the F lines that ask a person to edit a settings file: the full path in a worktree, today's text in main. */
 async function r9Messages(): Promise<void> {
   console.error('\n📋 R-9: the other messages that ask to edit a settings file');
   const SHORT = '.knowledge-graph/settings.json';

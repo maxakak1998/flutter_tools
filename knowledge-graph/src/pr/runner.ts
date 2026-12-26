@@ -140,7 +140,7 @@ export function resolveRunnerCommand(name: string, settings: LoadedSettings, o: 
   const env = o.env ?? process.env;
   const cwd = o.cwd ?? process.cwd();
   const r = runnerConfig(name, settings);
-  if (!r) throw new RunnerError(`runner "${name}" is not defined | fix: use a built-in runner (${Object.keys(BUILTIN_RUNNERS).join(', ')}) or add pr.runners.${name} to .knowledge-graph/settings.json`);
+  if (!r) throw new RunnerError(`runner "${name}" is not defined | fix: use a built-in runner (${Object.keys(BUILTIN_RUNNERS).join(', ')}) or add pr.runners.${name} to ${settings.names.shared}`);
   if (!!r.agent === !!r.command) throw new RunnerError(`runner "${name}" must name exactly one of agent and command`);
   if (!Array.isArray(r.args) || !r.args.every(a => typeof a === 'string')) throw new RunnerError(`runner "${name}": args must be an array of strings`);
   if (r.review_args !== undefined && (!Array.isArray(r.review_args) || !r.review_args.every(a => typeof a === 'string'))) throw new RunnerError(`runner "${name}": review_args must be an array of strings`);
@@ -242,7 +242,7 @@ export function sealedRunnerRefusal(role: CheckerRole, settings: LoadedSettings,
 /** The runner of a role: --runner, else pr.<role>.runner (spec 5.1). */
 export function runnerNameFor(role: CheckerRole, settings: LoadedSettings, flag?: string): string {
   const n = flag ?? getSetting(settings, roleKey(role, 'runner'));
-  if (typeof n !== 'string' || !n) throw new RunnerError(`no runner for ${role} | fix: set ${roleKey(role, 'runner')} in .knowledge-graph/settings.json`);
+  if (typeof n !== 'string' || !n) throw new RunnerError(`no runner for ${role} | fix: set ${roleKey(role, 'runner')} in ${settings.names.shared}`);
   return n;
 }
 

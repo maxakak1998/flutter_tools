@@ -29,6 +29,8 @@ export interface LoadedSettings {
   layerOf: Record<string, Layer>;
   /** The shared file has a `pr` object (spec 5 "Adoption"). */
   adopted: boolean;
+  /** What a message that asks someone to edit a layer calls it: the full path in a linked worktree (`fullPaths`). */
+  names: Record<Layer, string>;
   findings: SettingsFinding[];
   overrides: { key: string; layer: Layer }[];
 }
@@ -310,7 +312,7 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
       }
     }
   }
-  return { values: unflatten(effective), layerOf, adopted: isObj(raw.shared.pr) && raw.shared.pr.enabled !== false, findings, overrides };
+  return { values: unflatten(effective), layerOf, adopted: isObj(raw.shared.pr) && raw.shared.pr.enabled !== false, names, findings, overrides };
 }
 
 /** Read an effective value by dotted key (`pr.code_validator.required`). */
