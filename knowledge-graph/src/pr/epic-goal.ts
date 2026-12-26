@@ -127,7 +127,7 @@ export function freshGoal(project: { kgDir: string; projectDir: string; workDir?
   try {
     const bead = readBeadFromSync(project.kgDir, rec.issue_ref);
     if (!bead || bead.contentSha256 === origin.content_sha256) return rec;
-    const settings = loadSettings({ ...projectSettingsRoots({ projectDir: project.projectDir, workDir: project.workDir ?? project.projectDir }) });
+    const settings = loadSettings({ ...projectSettingsRoots(project) });
     const active = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'));
     if (!active.set) return rec;
     let scope: string[] = [];

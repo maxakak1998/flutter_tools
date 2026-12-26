@@ -29,6 +29,8 @@ export interface LoadedSettings {
   layerOf: Record<string, Layer>;
   /** The shared file has a `pr` object (spec 5 "Adoption"). */
   adopted: boolean;
+  /** What a message that asks someone to edit a layer calls it: the full path in a linked worktree (`fullPaths`). */
+  names: Record<Layer, string>;
   findings: SettingsFinding[];
   overrides: { key: string; layer: Layer }[];
 }
@@ -36,11 +38,8 @@ export interface LoadedSettings {
 export interface LoadOptions {
   /** Folder holding `.knowledge-graph/`; null outside a project (user and default layers only). */
   projectRoot: string | null;
-  /**
-   * Folder whose `.knowledge-graph/settings.json` is the shared layer; default: `projectRoot`. A linked worktree passes its
-   * own folder (the shared file is tracked: a branch's), while the local layer stays at `projectRoot` (ignored: a machine's).
-   */
-  sharedRoot?: string | null;
+  /** Messages name the shared and the local file with their full path (a linked worktree: the short name would lead to its own copy). */
+  fullPaths?: boolean;
   /** Defaults to ~/.knowledge-graph/knowledge.json, resolved at call time. */
   userFile?: string;
   env?: NodeJS.ProcessEnv;
@@ -92,14 +91,23 @@ function unflatten(leaves: Map<string, unknown>): Obj {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** What a message calls each layer. */
+type Names = Record<Layer, string>;
+
+function namesOf(opts: LoadOptions): Names {
+  if (!opts.fullPaths || !opts.projectRoot) return SOURCE_OF;
+  return { ...SOURCE_OF, shared: join(opts.projectRoot, SOURCE_OF.shared), local: join(opts.projectRoot, SOURCE_OF.local) };
+}
+
 function readLayers(opts: LoadOptions): { maps: Record<Layer, Map<string, unknown>>; raw: Record<Layer, Obj> } {
   const userFile = opts.userFile ?? join(homedir(), '.knowledge-graph', 'knowledge.json');
   const env = opts.env ?? process.env;
+  const names = namesOf(opts);
   const raw: Record<Layer, Obj> = {
     default: { pr: PR_DEFAULTS },
     user: sections(readLayerFile(userFile, SOURCE_OF.user)),
-    shared: (opts.sharedRoot ?? opts.projectRoot) ? sections(readLayerFile(join((opts.sharedRoot ?? opts.projectRoot)!, '.knowledge-graph', 'settings.json'), SOURCE_OF.shared)) : {},
-    local: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.local.json'), SOURCE_OF.local)) : {},
+    shared: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.json'), names.shared)) : {},
+    local: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.local.json'), names.local)) : {},
     env: {},
     flag: sections(opts.flags ?? null),
   };
@@ -123,7 +131,7 @@ const USER_FIX = (where: string): string => `in ${where} give each old key's val
  * when the layer does not set it, and is dropped otherwise. The old key leaves the map, so no later step sees it. One F5
  * finding per layer that held an old key.
  */
-function renameOldNames(layer: Layer, map: Map<string, unknown>, findings: SettingsFinding[]): Renamed {
+function renameOldNames(layer: Layer, map: Map<string, unknown>, findings: SettingsFinding[], names: Names): Renamed {
   const renamed: Renamed = new Map();
   if (layer === 'default' || layer === 'flag') return renamed;
   const own = new Set(map.keys());
@@ -140,15 +148,15 @@ function renameOldNames(layer: Layer, map: Map<string, unknown>, findings: Setti
   }
   if (parts.length) {
     const fix = layer === 'shared' || layer === 'local' ? 'kg init (renames them in the project files)' : USER_FIX(layer === 'user' ? SOURCE_OF.user : 'KG_SETTINGS');
-    findings.push({ rule: 'F5', source: SOURCE_OF[layer], key: [...renamed.values()][0] ?? '', fatal: false, message: `F5 ${SOURCE_OF[layer]}: old names read as new: ${parts.join(', ')} | fix: ${fix}` });
+    findings.push({ rule: 'F5', source: SOURCE_OF[layer], key: [...renamed.values()][0] ?? '', fatal: false, message: `F5 ${names[layer]}: old names read as new: ${parts.join(', ')} | fix: ${fix}` });
   }
   return renamed;
 }
 
-function f2Ignored(layer: Layer, key: string, v: unknown, team: unknown, held: string = key): SettingsFinding {
+function f2Ignored(layer: Layer, key: string, v: unknown, team: unknown, names: Names, held: string = key): SettingsFinding {
   return {
     rule: 'F2', source: SOURCE_OF[layer], key, fatal: false,
-    message: `F2 ${SOURCE_OF[layer]}: ${held} ${JSON.stringify(v)} differs from the team's ${team === undefined ? 'unset' : JSON.stringify(team)}; ignored | fix: remove ${held} from ${SOURCE_OF[layer]}`,
+    message: `F2 ${names[layer]}: ${held} ${JSON.stringify(v)} differs from the team's ${team === undefined ? 'unset' : JSON.stringify(team)}; ignored | fix: remove ${held} from ${names[layer]}`,
   };
 }
 
@@ -169,13 +177,13 @@ function* walk(o: unknown, path: string, keyName: string): Generator<[string, st
 }
 
 /** F1, F3 and F4 (all fatal). Every layer but the built-in one. */
-function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
+function checkFatal(raw: Record<Layer, Obj>, names: Names): SettingsFinding[] {
   const found: SettingsFinding[] = [];
   const sharedAgents = raw.shared.agents;
   if (isObj(sharedAgents) && 'launchers' in sharedAgents) {
     found.push({
       rule: 'F1', source: SOURCE_OF.shared, key: 'agents.launchers', fatal: true,
-      message: `F1 ${SOURCE_OF.shared}: agents.launchers is a per-machine setting | fix: move agents.launchers to ${SOURCE_OF.user} (or ${SOURCE_OF.local})`,
+      message: `F1 ${names.shared}: agents.launchers is a per-machine setting | fix: move agents.launchers to ${names.user} (or ${names.local})`,
     });
   }
   for (const layer of ORDER) {
@@ -187,12 +195,12 @@ function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
       if (badKey || badValue) {
         found.push({
           rule: 'F3', source: SOURCE_OF[layer], key: path, fatal: true,
-          message: `F3 ${SOURCE_OF[layer]}: ${path} looks like a secret; settings name environment variables, never hold keys | fix: put it in an environment variable and name it in credential_env`,
+          message: `F3 ${names[layer]}: ${path} looks like a secret; settings name environment variables, never hold keys | fix: put it in an environment variable and name it in credential_env`,
         });
       } else if (keyName === 'credential_env' && (typeof value !== 'string' || !ENV_NAME.test(value))) {
         found.push({
           rule: 'F3', source: SOURCE_OF[layer], key: path, fatal: true,
-          message: `F3 ${SOURCE_OF[layer]}: ${path} must be an environment variable name (^[A-Z][A-Z0-9_]*$) | fix: name the variable that holds the credential`,
+          message: `F3 ${names[layer]}: ${path} must be an environment variable name (^[A-Z][A-Z0-9_]*$) | fix: name the variable that holds the credential`,
         });
       }
     }
@@ -210,7 +218,7 @@ function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
       if (typeof prog !== 'string' || basename(prog) !== 'ccs') continue;
       found.push({
         rule: 'F4', source: SOURCE_OF[layer], key: `agents.launchers.${fam}`, fatal: true,
-        message: `F4 ${SOURCE_OF[layer]}: agents.launchers.${fam} starts ccs, which runs Claude Code | fix: remove agents.launchers.${fam} from ${SOURCE_OF[layer]}; add a runner with "command": ["ccs","${fam}"] and the claude runner's args`,
+        message: `F4 ${names[layer]}: agents.launchers.${fam} starts ccs, which runs Claude Code | fix: remove agents.launchers.${fam} from ${names[layer]}; add a runner with "command": ["ccs","${fam}"] and the claude runner's args`,
       });
     }
   }
@@ -222,9 +230,9 @@ function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
     if (!isObj(approvals)) continue;
     for (const [point, v] of Object.entries(approvals)) {
       if (!(APPROVAL_POINTS as readonly string[]).includes(point)) {
-        found.push({ rule: 'F6', source: SOURCE_OF[layer], key: `pr.approvals.${point}`, fatal: true, message: `F6 ${SOURCE_OF[layer]}: pr.approvals.${point} is not an approval point (${APPROVAL_POINTS.join(', ')}) | fix: remove pr.approvals.${point} from ${SOURCE_OF[layer]}` });
+        found.push({ rule: 'F6', source: SOURCE_OF[layer], key: `pr.approvals.${point}`, fatal: true, message: `F6 ${names[layer]}: pr.approvals.${point} is not an approval point (${APPROVAL_POINTS.join(', ')}) | fix: remove pr.approvals.${point} from ${names[layer]}` });
       } else if (v !== 'agent' && v !== 'owner') {
-        found.push({ rule: 'F6', source: SOURCE_OF[layer], key: `pr.approvals.${point}`, fatal: true, message: `F6 ${SOURCE_OF[layer]}: pr.approvals.${point} must be "agent" or "owner" | fix: set pr.approvals.${point} to "agent" or "owner" in ${SOURCE_OF[layer]}` });
+        found.push({ rule: 'F6', source: SOURCE_OF[layer], key: `pr.approvals.${point}`, fatal: true, message: `F6 ${names[layer]}: pr.approvals.${point} must be "agent" or "owner" | fix: set pr.approvals.${point} to "agent" or "owner" in ${names[layer]}` });
       }
     }
   }
@@ -238,21 +246,22 @@ function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
 export function fatalFindings(opts: LoadOptions, replace?: { layer: Layer; obj: Record<string, unknown> }): SettingsFinding[] {
   const { raw } = readLayers(opts);
   if (replace) raw[replace.layer] = sections(replace.obj);
-  return checkFatal(raw);
+  return checkFatal(raw, namesOf(opts));
 }
 
-/** The two folders a project's settings come from: local at the project's folder, shared at the checkout the command runs in. */
-export interface SettingsRoots { projectRoot: string; sharedRoot: string }
+/** How a project's settings are loaded: both files lie in the main checkout. */
+export interface SettingsRoots { projectRoot: string; fullPaths: boolean }
 
-/** Equal in the main checkout; in a linked worktree the shared file is the worktree's own. */
-export function projectSettingsRoots(project: { projectDir: string; workDir: string }): SettingsRoots {
-  return { projectRoot: project.projectDir, sharedRoot: project.workDir };
+/** The one way from a project to its settings: a linked worktree reads the files of the main checkout, never its own copy. */
+export function projectSettingsRoots(project: { projectDir: string; mainCheckout?: string }): SettingsRoots {
+  return { projectRoot: project.projectDir, fullPaths: !!project.mainCheckout };
 }
 
 export function loadSettings(opts: LoadOptions): LoadedSettings {
   const { maps, raw } = readLayers(opts);
-  const findings: SettingsFinding[] = checkFatal(raw);
-  const renamedBy = Object.fromEntries(ORDER.map(l => [l, renameOldNames(l, maps[l], findings)])) as Record<Layer, Renamed>;
+  const names = namesOf(opts);
+  const findings: SettingsFinding[] = checkFatal(raw, names);
+  const renamedBy = Object.fromEntries(ORDER.map(l => [l, renameOldNames(l, maps[l], findings, names)])) as Record<Layer, Renamed>;
   const held = (l: Layer, key: string): string => renamedBy[l].get(key) ?? key;
   const overrides: { key: string; layer: Layer }[] = [];
   const effective = new Map<string, unknown>();
@@ -279,12 +288,12 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
         continue;
       }
       if (policy === 'locked') {
-        if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue, held(l, key)));
+        if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue, names, held(l, key)));
         continue;
       }
       if (policy === 'stricter_only' || policy === 'owner_only') {
         if (v === strictest) { winner = l; value = v; }
-        else if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue, held(l, key)));
+        else if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue, names, held(l, key)));
         continue;
       }
       winner = l; value = v;
@@ -298,12 +307,12 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
         overrides.push({ key: okey, layer: winner });
         findings.push({
           rule: 'F2', source: SOURCE_OF[winner], key: okey, fatal: false,
-          message: `F2 ${SOURCE_OF[winner]}: ${key} = ${JSON.stringify(value)} (not the team's ${teamValue === undefined ? 'unset' : JSON.stringify(teamValue)}); used, and recorded in the verdict`,
+          message: `F2 ${names[winner]}: ${key} = ${JSON.stringify(value)} (not the team's ${teamValue === undefined ? 'unset' : JSON.stringify(teamValue)}); used, and recorded in the verdict`,
         });
       }
     }
   }
-  return { values: unflatten(effective), layerOf, adopted: isObj(raw.shared.pr) && raw.shared.pr.enabled !== false, findings, overrides };
+  return { values: unflatten(effective), layerOf, adopted: isObj(raw.shared.pr) && raw.shared.pr.enabled !== false, names, findings, overrides };
 }
 
 /** Read an effective value by dotted key (`pr.code_validator.required`). */

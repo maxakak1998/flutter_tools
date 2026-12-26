@@ -461,23 +461,22 @@ async function partG(): Promise<void> {
     const noGit = add('no-git', null, false);
     const gOut = pend(noGit, 'output');
 
-    // linked worktrees: the packet's branch decides
+    // linked worktrees: the main folder's settings decide
     const main = add('wt-main-agent', null);
     linked(main, join(tmp, 'wt-owner'), 'feat/x', { output: 'owner' });
     const xOut = pend(main, 'output', packetOf(main, 'px', 'feat/x'));
     const goneOut = pend(main, 'output', packetOf(main, 'pg', 'feat/gone'));
-    const xBefore = bytes(main, xOut);
     const main2 = add('wt-main-owner', { output: 'owner' });
     linked(main2, join(tmp, 'wt-agent'), 'feat/y', { output: 'agent' });
     const yOut = pend(main2, 'output', packetOf(main2, 'py', 'feat/y'));
+    const yBefore = bytes(main2, yOut);
     // no packet: every working copy
     const all = add('all-agent', null);
     linked(all, join(tmp, 'all-wt'), 'feat/a', null);
     const aRel = pend(all, 'release');
     const differ = add('differ', null);
-    const differWt = linked(differ, join(tmp, 'differ-wt'), 'feat/d', { release: 'owner' });
+    linked(differ, join(tmp, 'differ-wt'), 'feat/d', { release: 'owner' });
     const dRel = pend(differ, 'release');
-    const dBefore = bytes(differ, dRel);
     const deleted = add('deleted-wt', null);
     rmSync(linked(deleted, join(tmp, 'deleted-wt-copy'), 'feat/r', { release: 'owner' }), { recursive: true, force: true });
     const nokg = linked(deleted, join(tmp, 'nokg-wt'), 'feat/k', { release: 'owner' });
@@ -490,10 +489,10 @@ async function partG(): Promise<void> {
     damage(linked(dmgOther, join(tmp, 'dmg-other-wt'), 'feat/m', null));
     const e8Closed = pend(dmgOther, 'output', packetOf(dmgOther, 'pm', 'main'));
     const dmgOwn = add('damaged-own', null);
-    const dmgOwnWt = damage(linked(dmgOwn, join(tmp, 'dmg-own-wt'), 'feat/n', { output: 'owner' }));
+    damage(linked(dmgOwn, join(tmp, 'dmg-own-wt'), 'feat/n', { output: 'owner' }));
     const e8Open = pend(dmgOwn, 'output', packetOf(dmgOwn, 'pn', 'feat/n'));
     const dmgAny = add('damaged-no-packet', null);
-    const dmgAnyWt = damage(linked(dmgAny, join(tmp, 'dmg-any-wt'), 'feat/q', { release: 'owner' }));
+    damage(linked(dmgAny, join(tmp, 'dmg-any-wt'), 'feat/q', { release: 'owner' }));
     const e9 = pend(dmgAny, 'release');
 
     const run = h.run();
@@ -521,18 +520,17 @@ async function partG(): Promise<void> {
     assert(has(`${badRec.root}: ${rOut}.json: cannot be read, left open`), 'R-12: an unreadable record: the line', run.all);
     assert(has(leftLine(badPacket, 'output', pOut, 'packet p404 cannot be read')) && readApproval(badPacket.kgDir, pOut)?.status === 'pending', 'R-19: a packet that cannot be read: the line, the question left open', run.all);
     assert(out.some(l => l.startsWith(`${ro.root}: output ${roOut}: cannot be closed, left open: `)) && readApproval(ro.kgDir, roOut)?.status === 'pending', 'R-12: E-10: a record that cannot be written: the line, the question left open', run.all);
-    assert(out.some(l => l.startsWith(`${noGit.root}: output ${gOut}: the working copies cannot be listed: `)) && readApproval(noGit.kgDir, gOut)?.status === 'pending', 'R-12: E-15: a folder outside git: the question stays open with the line', run.all);
+    assert(isClosed(noGit, gOut, 'output'), 'R-12: E-15: a folder outside git: closed by its settings', run.all);
 
-    assert(bytes(main, xOut) === xBefore && !run.out.includes(xOut), 'R-16: E-12: the packet\'s working copy says owner: open, although the main folder says agent', run.all);
-    assert(isClosed(main2, yOut, 'output'), 'R-16: the packet\'s working copy says agent: closed, although the main folder says owner', run.all);
-    assert(has(leftLine(main, 'output', goneOut, 'no working copy has branch feat/gone')) && readApproval(main.kgDir, goneOut)?.status === 'pending', 'R-18: no working copy has the branch: open, with the line', run.all);
+    assert(isClosed(main, xOut, 'output'), 'R-16: E-12: a copy that says owner is not read: closed, because the main folder says agent', run.all);
+    assert(bytes(main2, yOut) === yBefore && !run.out.includes(yOut), 'R-16: a copy that says agent is not read: open with no line, because the main folder says owner', run.all);
+    assert(isClosed(main, goneOut, 'output'), 'R-18: no working copy has the branch: closed by the main folder\'s settings', run.all);
     assert(isClosed(all, aRel, 'release'), 'R-17: no packet, every working copy says agent: closed', run.all);
-    assert(bytes(differ, dRel) === dBefore && has(leftLine(differ, 'release', dRel, `${differWt} says owner`)), 'R-17: E-13: the working copies differ: open, the line names the one that says owner', run.all);
+    assert(isClosed(differ, dRel, 'release'), 'R-17: E-13: a working copy differs: closed by the main folder\'s settings', run.all);
     assert(isClosed(deleted, delRel, 'release'), 'R-17: E-14: a deleted worktree and one with no kg folder are left out', run.all);
     assert(isClosed(dmgOther, e8Closed, 'output'), 'R-11: E-8: the packet\'s copy is readable and another copy is damaged: closed as before', run.all);
-    const unreadable = (wt: string): string => `the kg project file of ${wt} cannot be read`;
-    assert(readApproval(dmgOwn.kgDir, e8Open)?.status === 'pending' && has(leftLine(dmgOwn, 'output', e8Open, unreadable(dmgOwnWt))), 'R-11: E-8: the packet\'s copy is the damaged one: open, with the line', run.all);
-    assert(readApproval(dmgAny.kgDir, e9)?.status === 'pending' && has(leftLine(dmgAny, 'release', e9, unreadable(dmgAnyWt))), 'R-11: E-9: no packet, the main copy says agent, a linked copy is damaged: open, with the line', run.all);
+    assert(isClosed(dmgOwn, e8Open, 'output'), 'R-11: E-8: the packet\'s copy is the damaged one: closed by the main folder\'s settings', run.all);
+    assert(isClosed(dmgAny, e9, 'release'), 'R-11: E-9: no packet, a linked copy is damaged: closed by the main folder\'s settings', run.all);
     const count = out.filter(l => l.startsWith('closed ')).length;
     assert(count > 0 && has(`${count} closed`), 'R-6: the last line counts the closed questions', run.all);
 
@@ -580,15 +578,14 @@ async function partG(): Promise<void> {
     const mounts = join(tmp, 'mounts');
     mkdirSync(join(mounts, 'disk'), { recursive: true });
     const far = scratchProject(tmp, 'far', null);
-    const farWt = linked(far, join(mounts, 'disk', 'wt'), 'feat/f', null);
+    linked(far, join(mounts, 'disk', 'wt'), 'feat/f', null);
     const fRel = pend(far, 'release');
     const fOut = pend(far, 'output', packetOf(far, 'pf', 'feat/f'));
     rmSync(join(mounts, 'disk'), { recursive: true, force: true });
     const mod = await import('../src/approvals/close-asks.js').catch(() => null) as { closeAsks(o: Record<string, unknown>): string[] } | null;
     const lines = mod?.closeAsks({ projects: [far.root], mounts: [mounts], userFile: join(tmp, 'no-user-file.json'), env: {} }) ?? [];
-    const why = `the disk of ${farWt} is not attached`;
-    assert(lines.includes(leftLine(far, 'release', fRel, why)) && readApproval(far.kgDir, fRel)?.status === 'pending', 'R-17: E-16: a working copy on a disk that is not attached keeps a question without a packet open', lines.join('\n'));
-    assert(lines.includes(leftLine(far, 'output', fOut, why)) && readApproval(far.kgDir, fOut)?.status === 'pending', 'R-17: E-16 (packet): the packet\'s branch on a disk that is not attached keeps the question open', lines.join('\n'));
+    assert(readApproval(far.kgDir, fRel)?.status !== 'pending', 'R-17: E-16: a working copy on a disk that is not attached plays no part: a question without a packet is closed', lines.join('\n'));
+    assert(readApproval(far.kgDir, fOut)?.status !== 'pending', 'R-17: E-16 (packet): the packet\'s branch on such a disk: closed by the main folder\'s settings', lines.join('\n'));
 
     console.error('\n📋 R-17: the main checkout of a submodule, which git lists by its git folder');
     const h3 = closeAsksHome(tmp, 'home-sub');
@@ -611,7 +608,7 @@ async function partG(): Promise<void> {
     const sr = h3.run();
     assert(isClosed(alone, sRel, 'release'), 'R-17: submodule: no packet and the main checkout says agent: closed', sr.all);
     assert(isClosed(alone, sOutP, 'output'), 'R-17: submodule: the packet\'s branch checked out in the main checkout is found', sr.all);
-    assert(readApproval(pair.kgDir, sPair)?.status === 'pending' && sr.out.split('\n').includes(`${pair.root}: release ${sPair}: ${pair.root} says owner, left open`), 'R-17: submodule: the main checkout says owner, a worktree says agent: open, with the line', sr.all);
+    assert(readApproval(pair.kgDir, sPair)?.status === 'pending' && !sr.out.includes(sPair), 'R-17: submodule: the main checkout says owner, a worktree says agent: open, with no line', sr.all);
 
     console.error('\n📋 E-6: the user file of this computer');
     const h2 = closeAsksHome(tmp, 'home-owner');

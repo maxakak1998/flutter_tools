@@ -1040,7 +1040,7 @@ function rulesO(ctx: Ctx): void {
     const r = coverageLint({
       root, folders: architectDocFolders(root, Array.isArray(configured) ? configured.map(String) : []),
       range: ctx.planning || !ctx.diff ? null : { base: ctx.diff.range.base, head: ctx.diff.range.head },
-      bead: ctx.model.bead ? { ref: ctx.model.bead.ref, modules: ctx.model.bead.modules } : null, complete: ctx.complete,
+      bead: ctx.model.bead ? { ref: ctx.model.bead.ref, modules: ctx.model.bead.modules } : null, complete: ctx.complete, sharedName: o.settings.names.shared,
     });
     ctx.v.push(...r.faults);
     ctx.info.push(...r.info);

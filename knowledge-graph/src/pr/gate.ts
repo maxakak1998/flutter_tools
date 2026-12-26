@@ -14,7 +14,7 @@ import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type Loa
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
 import { analyzeCommand, answerAddressRefusal, type CommitInfo, type HookAction } from './hook-commands.js';
-import { repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, gitPath, type FolderTarget } from './gate-target.js';
+import { repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
@@ -22,7 +22,7 @@ import { folderOfBranch } from '../close-gate.js';
 import { defaultOwnPackageDir, ownCommit, qualify } from '../build-stamp.js';
 import { blockIds, noAnswerText, recordLift, runChild, short7, splitLines } from '../newer-build.js';
 import { readBead } from './bead.js';
-import { flowRequired, flowMissingLine } from './setup.js';
+import { flowRequired, FLOW_MISSING_LINE } from './setup.js';
 import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
 export { packetHash, rulesV, rulesAgentReview, modelFamily, repoPath };
 import { currentRecord, currentEpicRecord, staleReviewLine, REVIEW_FIX } from './agent-review.js';
@@ -265,7 +265,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (prefix.status !== 0) return open('git could not read the project folder');
   const pre = prefix.stdout.trim();
   if (paths.every(p => kgOwnedPath(p.startsWith(pre) ? p.slice(pre.length) : null))) return []; // nothing, or KG data only
-  if (c.missing) return [{ kind: 'block', lines: [flowMissingLine(c.project, current, { userFile: c.deps.userFile, env: c.deps.env })] }];
+  if (c.missing) return [{ kind: 'block', lines: [FLOW_MISSING_LINE] }];
   const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines, branch: current ?? undefined }];
   if (!current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
   // D2 (review MED 1): the target branch itself takes no code commit, whatever the packet lookup would say below
@@ -404,7 +404,6 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
  */
 /** What `hookDecision` takes besides the input. `handoff: false`, `ownPackageDir` and `handoffTimeoutMs` are parameters, never environment: nothing a command can set picks the judge. */
 export interface HookDeps { userFile?: string; env?: NodeJS.ProcessEnv; handoff?: boolean; ownPackageDir?: string; handoffTimeoutMs?: number }
-interface Group { project: ProjectInfo; actions: HookAction[] }
 /** A judged project's result; `branches` names the branch of every block when each block has one (the hand-off asks about those). */
 type Judged = HookResult & { branches?: string[] };
 
@@ -415,33 +414,27 @@ export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promi
   if (a.actions.length === 0) return { code: 0, lines: [] };
   const project = discoverProject(input.cwd);
   if (!project) return { code: 0, lines: [] };
-  // this repository's actions, one group per working copy they act on (its shared settings judge them; a copy with no branch
-  // checked out stays with the session's project); other repositories apart
-  const mine = new Map<string, Group>();
-  const others = new Map<string, Group>();
-  const add = (groups: Map<string, Group>, p: ProjectInfo, act: HookAction): void => {
-    const group = groups.get(p.workDir) ?? { project: p, actions: [] };
-    group.actions.push(act);
-    groups.set(p.workDir, group);
-  };
+  const mine: HookAction[] = [];
+  const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
   for (const act of a.actions) {
-    const f = act.dir ? resolveFolder(project.workDir, input.cwd, act.dir) : null;
-    const other = f?.kind === 'other-repo' ? discoverProject(f.dir, true) : null;
-    if (other) add(others, other, act);
-    else add(mine, (f?.kind === 'ok' && !f.sameCheckout && f.branch ? projectInCopy(project, f.toplevel) : null) ?? project, act);
+    const other = act.dir ? otherProjectOf(project, input.cwd, act.dir) : null;
+    if (!other) { mine.push(act); continue; }
+    const group = others.get(other.workDir) ?? { project: other, actions: [] };
+    group.actions.push(act);
+    others.set(other.workDir, group);
   }
   const judged: Array<{ result: Judged; head: string | null }> = [];
   const edits: RecordEdit[] = [];
-  const here = [...mine.values()].flatMap(g => g.actions).sort((x, y) => x.index - y.index); // the parts of one line see each other across working copies
-  const ofMine: Array<Judged & { project: ProjectInfo }> = [];
-  for (const g of mine.values()) ofMine.push({ ...await judgeProject(g.project, g.actions, here, a.skipReason, input, deps, edits), project: g.project });
-  if (ofMine.length) judged.push({ result: joined(ofMine), head: null });
-  for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, g.actions, a.skipReason, input, deps, edits), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
+  if (mine.length) {
+    const result = await judgeProject(project, mine, a.skipReason, input, deps, edits);
+    judged.push({ result: { ...result, lines: [...new Set(result.lines)] }, head: null }); // several commands of one line can draw the same line: said once
+  }
+  for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, edits), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
   const blocked = judged.some(j => j.result.code === 2);
   const lines = judged.filter(j => !blocked || j.result.code === 2).flatMap(j => (j.result.lines.length ? [...(j.head ? [j.head] : []), ...j.result.lines] : []));
   if (!blocked) lines.push(...applyEdits(edits, input.sessionId));
   if (blocked && others.size === 0 && deps.handoff !== false) {
-    const lifted = handOff(ofMine.find(j => j.code === 2)!.project, judged[0].result, input, deps);
+    const lifted = handOff(project, judged[0].result, input, deps);
     if (lifted) {
       // the newer build judged the whole line and applied its ready-record changes itself, in command order: applying the installed build's share again could undo them
       return lifted;
@@ -479,7 +472,7 @@ function handOff(project: ProjectInfo, res: Judged, input: HookInput, deps: Hook
   try { remote = String(getSetting(loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }), 'pr.remote')); } catch { /* the default remote */ }
   const packetDirs: string[] = [];
   try { packetDirs.push(findPacket(project.kgDir, project.workDir, { branch: branches[0] }).dir); } catch { /* no packet for that branch: the activity line still records it */ }
-  recordLift({ kgDir: project.kgDir, packetDirs, remote, command: input.command, session: input.sessionId ?? '', installed, newer: q.commit, ids, workDir: project.workDir });
+  recordLift({ kgDir: project.kgDir, packetDirs, remote, command: input.command, session: input.sessionId ?? '', installed, newer: q.commit, ids, workDir: folder });
   return { code: 0, lines: [...out, `kg-pr-gate: judged by the newer build ${short7(q.commit)} (the installed kg ${short7(installed)} blocked with ${ids}); recorded in the packet and in .knowledge-graph/activity.log`] };
 }
 
@@ -507,25 +500,14 @@ function applyEdits(list: RecordEdit[], sessionId: string | undefined): string[]
   return out;
 }
 
-/** This project as the working copy at `toplevel` holds it (its `workDir`, so its shared settings); null when that copy has no readable KG folder of this project at the same place. */
-function projectInCopy(project: ProjectInfo, toplevel: string): ProjectInfo | null {
-  const top = gitPath(project.workDir, '--show-toplevel');
-  if (!top) return null;
-  const there = discoverProject(join(toplevel, relative(top, realpathSync(project.workDir))), true);
-  return there && realpathSync(there.projectDir) === realpathSync(project.projectDir) ? there : null;
+/** The KG project of another git repository that `dir` (a command's target folder, relative to `cwd`) lies in; null when `dir` is in this project's repository, unreadable, or holds no KG project. */
+function otherProjectOf(project: ProjectInfo, cwd: string, dir: string): ProjectInfo | null {
+  const f = resolveFolder(project.workDir, cwd, dir);
+  return f.kind === 'other-repo' ? discoverProject(f.dir, true) : null;
 }
 
-/** The judgements of this repository's working copies as one result: blocked when any is, with the lines of the blocked ones only; the same line is said once. */
-function joined(results: Judged[]): Judged {
-  const blocked = results.filter(r => r.code === 2);
-  const lines = [...new Set((blocked.length ? blocked : results).flatMap(r => r.lines))];
-  if (!blocked.length) return { code: 0, lines };
-  const named = blocked.every(r => r.branches);
-  return { code: 2, lines, branches: named ? [...new Set(blocked.flatMap(r => r.branches as string[]))] : undefined };
-}
-
-/** The judgement of `actions` (the ones on one project's working copy) by that copy's rules; `line` holds every action of the repository, for the parts that depend on each other. */
-async function judgeProject(project: ProjectInfo, actions: HookAction[], line: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[]): Promise<Judged> {
+/** The judgement of `actions` (the ones on one project's repository) by that project's own rules; every project, this one or another, goes through here. */
+async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[]): Promise<Judged> {
   const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }); }
@@ -625,7 +607,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], line: H
     }
     if (missing) {
       if (act.kind === 'open' && act.draft) continue; // a draft opens ungated, as when adopted
-      if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: [flowMissingLine(project, folder.kind === 'ok' ? folder.branch : null, { userFile: deps.userFile, env: deps.env })] });
+      if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: [FLOW_MISSING_LINE] });
       continue;
     }
     if (act.kind === 'push') {
@@ -637,9 +619,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], line: H
         const ready = found.packet.handed_over?.ready;
         if (!ready?.at) continue; // never handed over as ready: pushes are free (S3)
         // a mark-draft command of this packet, joined to the push by an unbroken `&&`: the ready record goes with it, so the push is free
-        const draft = line.find(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.index) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir);
-        // the record is dropped by the group that frees the push too: the mark-draft's own working copy may not judge (switch off there)
-        if (draft) { edits.push({ kind: 'withdraw', at: draft.index, kgDir: project.kgDir, dir: found.dir, id: found.packet.id, command: draft.text }); continue; }
+        if (actions.some(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.index) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir)) continue;
         // the commit the push sends is read in the folder the push acts on (a linked worktree has its own HEAD); never root's HEAD instead
         const commit = git(folder.dir, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]);
         if (commit.status !== 0 || !commit.stdout.trim()) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${t.src} names no commit in ${folder.dir}` }); continue; }
@@ -686,7 +666,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], line: H
     if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg change templates check` }); continue; }
     const lines = g.exitCode === 0 ? [] : [...g.lines];
     // S2: the change must show the content the evidence describes
-    const pushedEarlier = act.pushes || line.some(x => x.index < act.index && x.pushes && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
+    const pushedEarlier = act.pushes || actions.some(x => x.index < act.index && x.pushes && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
     if (!pushedEarlier) {
       const pushed = git(root, ['rev-parse', '--verify', '-q', `${branch}@{push}`]);
       if (pushed.status !== 0) lines.push(`S2 branch ${branch}: never pushed | fix: push first (git push -u ${remote} ${branch}), then run the command again`);

@@ -113,7 +113,7 @@ try {
   assert(r.status === 2 && !/deferred/.test(text(r)), 'no message says deferred any more', text(r));
   assert(!/deferred/.test(fx.kg(['settings', '--help']).errOut), 'usage has no deferred word');
 
-  console.error('\n📋 in a linked worktree --shared writes the worktree file, --local the main checkout file (item 7, E-9)');
+  console.error('\n📋 in a linked worktree --shared and --local write the main checkout files (E-9)');
   {
     const wt = join(fx.repo.tmp, 'wt9');
     gitc(fx.root, 'worktree', 'add', '-q', '-b', 'fix/w9', wt);
@@ -121,12 +121,14 @@ try {
     const inWt = (args: string[]) => { const x = spawnSync(TSX, [CLI, ...args], { cwd: wt, env: fx.env, encoding: 'utf-8' }); return { status: x.status, out: x.stdout, errOut: x.stderr }; };
     const mainSharedBytes = read(shared);
     const mainLocalBefore = read(local);
+    const copyBytes = read(wtShared);
     let w = inWt(['settings', 'set', 'pr.remote', '"upstream"', '--shared']);
-    assert(w.status === 0 && existsSync(wtShared) && json(wtShared).pr.remote === 'upstream', 'E-9: --shared in the worktree writes the worktree file', text(w));
-    assert(read(shared) === mainSharedBytes, 'E-9: the main checkout shared file keeps its bytes');
-    rmSync(wtShared, { force: true });
+    assert(w.status === 0 && json(shared).pr.remote === 'upstream', 'E-9: --shared in the worktree writes the main checkout file', text(w));
+    assert(read(wtShared) === copyBytes, 'E-9: the worktree copy keeps its bytes');
+    rmSync(shared, { force: true });
     w = inWt(['settings', 'set', 'pr.remote', '"upstream"', '--shared']);
-    assert(w.status === 0 && json(wtShared).pr.remote === 'upstream' && read(shared) === mainSharedBytes, 'E-9: with no worktree file --shared creates it and leaves the main file alone', text(w));
+    assert(w.status === 0 && json(shared).pr.remote === 'upstream' && read(wtShared) === copyBytes, 'E-9: with no main file --shared creates it there and leaves the copy alone', text(w));
+    if (mainSharedBytes !== null) writeFileSync(shared, mainSharedBytes);
     w = inWt(['settings', 'set', 'pr.evidence.tail_lines', '9', '--local']);
     assert(w.status === 0 && json(local).pr.evidence.tail_lines === 9 && !existsSync(join(wt, '.knowledge-graph', 'settings.local.json')), 'E-9: --local in the worktree writes the main checkout local file', text(w));
     writeFileSync(local, mainLocalBefore ?? '{}');

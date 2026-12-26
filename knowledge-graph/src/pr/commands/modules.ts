@@ -56,7 +56,7 @@ export const commands: Record<string, Handler> = {
       const j = judgePaths(root, folders, judgedPaths(root, range.base, range.head));
       for (const l of j.info) err(l);
       for (const l of boundaries?.info ?? []) err(l);
-      const lines = [...(j.declared === 0 ? [o0Line(true)] : j.faults), ...(boundaries?.faults ?? []).map(f => ({ rule: f.rule, file: f.file, line: f.line, reason: f.reason, fix: f.fix }))];
+      const lines = [...(j.declared === 0 ? [o0Line(true, ctx.settings.names.shared)] : j.faults), ...(boundaries?.faults ?? []).map(f => ({ rule: f.rule, file: f.file, line: f.line, reason: f.reason, fix: f.fix }))];
       for (const l of lines) out(formatViolation(l));
       if (lines.length) return EXIT.NEGATIVE;
       out(`ok: ${j.judged} changed source files, each owned by one module${boundaries ? '; module dependencies match the docs' : ''}`);

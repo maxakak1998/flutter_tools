@@ -150,10 +150,10 @@ export function judgePaths(root: string, folders: string[], paths: string[]): Ju
 const O0_FIX_CHECK = 'write a module map (architect-docs skill: docs/<name>/arch-kit.yaml with check: ownership: {include: [...]}, and a module.yaml with owns per module), or remove the check-mode step from the CI job';
 
 /** O0: the rule is on and no folder says which files need a module. `checkMode` has its own text, because the setting plays no part there. */
-export function o0Line(checkMode: boolean): CoverageLine {
+export function o0Line(checkMode: boolean, sharedName: string): CoverageLine {
   return checkMode
     ? { rule: 'O0', file: 'change', reason: 'no arch-kit.yaml declares check.ownership, so check mode has nothing to judge', fix: O0_FIX_CHECK }
-    : { rule: 'O0', file: 'change', reason: 'modules.coverage is on but no arch-kit.yaml declares check.ownership', fix: 'add check: ownership: {include: [<patterns of the files that need a module>], exclude: []} to docs/<map>/arch-kit.yaml, or set modules.coverage off in .knowledge-graph/settings.json' };
+    : { rule: 'O0', file: 'change', reason: 'modules.coverage is on but no arch-kit.yaml declares check.ownership', fix: `add check: ownership: {include: [<patterns of the files that need a module>], exclude: []} to docs/<map>/arch-kit.yaml, or set modules.coverage off in ${sharedName}` };
 }
 
 /** O3: one line per touched module the bead does not name (module ids are compared upper case; one id counts once across folders). */
@@ -176,6 +176,8 @@ export interface CoverageInput {
   /** The bead of the packet; null when it cannot be read (B1 says so). */
   bead: { ref: string; modules: string[] } | null;
   complete: boolean;
+  /** What the O0 fix calls the shared settings file (`LoadedSettings.names.shared`). */
+  sharedName: string;
 }
 
 /** The O0, O2 and O3 lines of a lint run with `modules.coverage` on. */
@@ -186,7 +188,7 @@ export function coverageLint(i: CoverageInput): { faults: CoverageLine[]; info: 
   const j = judgePaths(i.root, i.folders, i.range ? judgedPaths(i.root, i.range.base, i.range.head) : []);
   info.push(...j.info);
   if (j.declared === 0) {
-    const l = o0Line(false);
+    const l = o0Line(false, i.sharedName);
     if (i.range) faults.push(l); else info.push(`info: ${l.rule} ${l.reason} | fix: ${l.fix}`);
     return { faults, info };
   }

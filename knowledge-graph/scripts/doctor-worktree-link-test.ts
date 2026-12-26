@@ -205,7 +205,7 @@ try {
 
   console.error('\n📋 R-5: the no-project line and the supported way');
   const bare = join(tmp, 'bare'); mkdirSync(bare);
-  const noProject = 'no project here — run kg init in the project root; in a linked git worktree do not run kg init: make a real .knowledge-graph folder at the same place as in the main checkout and copy config.json, and settings.json when there is one, from the main checkout\'s .knowledge-graph into it';
+  const noProject = 'no project here — run kg init in the project root; in a linked git worktree do not run kg init: make a real .knowledge-graph folder at the same place as in the main checkout and copy config.json from the main checkout\'s .knowledge-graph into it';
   const b = await run(bare, 'doctor');
   assert(b.out.includes(noProject), 'the no-project line', b.out.split('\n').filter(l => l.includes('no project')).join('|'));
   const r9 = makeRepo('r5'); project(r9, 'r5');
