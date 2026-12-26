@@ -160,6 +160,8 @@ npx tsx scripts/decision-work-test.ts
 # knowle-gmk6t27 part C: the import relink note and the removal check past 10,000 chunks (Part B takes about 4 minutes), the settings line of a linked worktree (needs npm run build), kg issue show (temp daemon, needs npm run build), the prompt hook's goal cut (needs npm run build); --help on every kg change subcommand is in pr-cli-test
 npx tsx scripts/import-relink-note-test.ts
 npx tsx scripts/settings-source-line-test.ts
+# Bead knowle-n11vnk6: every linked worktree uses the shared settings of the main checkout: reads, writes, the line about a differing copy, full paths, close-asks, change flow, layouts kg does not map, the docs (temp repos with real worktrees, own HOME, no daemon)
+npx tsx scripts/worktree-settings-test.ts
 npx tsx scripts/issue-show-cli-test.ts
 npx tsx scripts/prompt-goal-cut-test.ts
 npx tsx scripts/promises-test.ts
@@ -294,7 +296,7 @@ TMPDIR=/tmp npx tsx scripts/pr-hook-cross-project-test.ts
 npx tsx scripts/pr-handover-cycle-test.ts
 # Worktree hook folder (Epic knowle-rh8cloq): pre-edit and prime judge the folder an edit happens in (temp git repo, real `git worktree add` under .claude/worktrees, no daemon; run `npm run build` first); the commit-gate worktree cases live in pr-hook-test.
 # Gate hook substitutions (bead knowle-zfh9nz8): npx tsx scripts/pr-hook-parse-test.ts = Part A the parser reads $(...), backticks, <(...) and >(...) (pure), Part B a push from a real linked worktree is hashed from that worktree's commit (temp git repos, no daemon), Part C the docs text; every check line starts with its E id.
-# Gate hook holes (bead knowle-ykedcho): npx tsx scripts/pr-gate-hook-holes-test.ts = Part A brackets in the parser (pure), Part B S3 on a bracketed push in a real linked worktree, Part C the skip record of a gated command, Part D the ready record written by a mark-ready the hook lets through (never by an export), Part E the S3 line and the two skills name the way out, Part F an old branch without the change-flow section gets the forked-branch line; every check line starts with its R or E id.
+# Gate hook holes (bead knowle-ykedcho): npx tsx scripts/pr-gate-hook-holes-test.ts = Part A brackets in the parser (pure), Part B S3 on a bracketed push in a real linked worktree, Part C the skip record of a gated command, Part D the ready record written by a mark-ready the hook lets through (never by an export), Part E the S3 line and the two skills name the way out, Part F an old branch without the change-flow section is judged like any other branch; every check line starts with its R or E id.
 # Parts D and E (knowle-el5whql): the same for a submodule (`git -c protocol.file.allow=always submodule add`) and separate-git-dir repositories, and editFolder through symbolic links.
 npx tsx scripts/worktree-hook-test.ts
 npx tsx scripts/registry-test.ts
@@ -508,7 +510,7 @@ npx tsx scripts/exe-helper-test.ts && npx tsx scripts/pr-citation-outside-test.t
 # Tests that start a daemon never block the event loop for more than 5 s between two daemon calls (spawnSync, a run of git commits): the daemon closes an idle keep-alive socket after 5 s and the next fetch fails with ECONNRESET (dogfood items 36, 38, 40; use an async spawn). consult-push-test prints its hook runs and the daemon log when a check fails.
 # A teammate's first kg commands (Epic knowle-8fcunma): list/query/sync start the daemon, a failed start names its cause, kg context starts none, status with no packet exits 0, doctor warns about leftover worktree databases (temp HOME, scratch repos with real linked worktrees, real daemon; run `npm run build` first)
 npx tsx scripts/newcomer-cli-test.ts
-# kg doctor and worktrees behind links (Epic knowle-jfhfo4o): the delete command only for an unused database inside the worktree, the linked line, no line for the project's own or another project's database, the no-project text and the copy-two-files way, the docs (temp HOME, scratch repos with real linked worktrees, no daemon; run `npm run build` first)
+# kg doctor and worktrees behind links (Epic knowle-jfhfo4o): the delete command only for an unused database inside the worktree, the linked line, no line for the project's own or another project's database, the no-project text and the worktree kg folder, the docs (temp HOME, scratch repos with real linked worktrees, no daemon; run `npm run build` first)
 npx tsx scripts/doctor-worktree-link-test.ts
 # CLAUDE.md size guard (knowle-mnfpi7c): the package CLAUDE.md stays at or under 30000 characters; detail goes to docs/ or .claude/rules/. Pure.
 npx tsx scripts/claude-md-size-test.ts

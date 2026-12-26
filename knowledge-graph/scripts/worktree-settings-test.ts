@@ -10,6 +10,7 @@ import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { TSX, CLI, makeGoodPacketCopy } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'kg-wts-')));
 const HOME = join(tmp, 'home');
@@ -187,7 +188,7 @@ async function r5(): Promise<void> {
   assert(e14.status === 1 && e14.out.startsWith('nothing to change') && read(sharedFile(l.wt)) === before, 'E-14: a key only the copy holds: nothing to change, the copy untouched', e14.all);
   const mainBefore = read(sharedFile(l.main));
   const e12 = kg(l.wt, 'settings', 'set', 'pr.approvals.epic', '"nobody"', '--shared');
-  assert(e12.status === 2 && e12.all.includes('F6') && read(sharedFile(l.main)) === mainBefore && read(sharedFile(l.wt)) === before, 'E-12: a write that adds a fatal finding writes nothing', e12.all);
+  assert(e12.status === 2 && hasRule(e12.all, 'F6') && read(sharedFile(l.main)) === mainBefore && read(sharedFile(l.wt)) === before, 'E-12: a write that adds a fatal finding writes nothing', e12.all);
   const inMain = kg(l.main, 'settings', 'set', 'pr.remote', '"up"', '--shared');
   assert(inMain.out.trim() === `set pr.remote = "up" in .knowledge-graph/settings.json (shared): ${sharedFile(l.main)}`, 'R-5: in main the answer is the one of today', inMain.all);
   const own = kg(l.wt, 'settings', 'set', 'links.sweep_files', '7');
