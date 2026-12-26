@@ -62,6 +62,8 @@ npx tsx scripts/sync-defer-test.ts
 npx tsx scripts/team-sync-visible-test.ts
 # Daemon end to end: forced export failure -> hook + kg sync status, shutdown record, re-queue at next start. Temp daemon + fake Ollama; run `npm run build` first.
 npx tsx scripts/sync-visible-daemon-test.ts
+# knowle-9599g1l: `daemon.port` and `daemon.pid` appear whole: a preload (scripts/fixtures/slow-write.cjs) holds the daemon's plain writes empty for 400 ms (temp daemon + fake Ollama; run `npm run build` first).
+npx tsx scripts/daemon-port-file-test.ts
 # TR6 P1: no idle shutdown during the startup import (temp daemon, import stretched by KG_TEST_STARTUP_IMPORT_DELAY_MS; run `npm run build` first).
 npx tsx scripts/sync-idle-daemon-test.ts
 # Dogfood 10 item 66: the idle countdown restarts at the end of every call and never fires during one (temp daemon, 2 s limit, fake Ollama delay; run `npm run build` first; about 1 min).

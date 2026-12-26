@@ -8,7 +8,7 @@
  */
 
 import { createServer, IncomingMessage, ServerResponse } from 'http';
-import { writeFileSync, unlinkSync, existsSync, readFileSync, readdirSync, statSync } from 'fs';
+import { unlinkSync, existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { join, basename, dirname } from 'path';
 import { createCore, CoreComponents } from './core.js';
 import { parseRpcRequest, formatResult, formatError } from './rpc.js';
@@ -63,6 +63,7 @@ import { exportAll } from './sync/export.js';
 import { formatConflictReport } from './sync/merge.js';
 import { raiseProjectFormat, writeGuardFor } from './sync/kg-format.js';
 import { KG_FORMAT } from './version.js';
+import { writeFileWhole } from './sync/write-file.js';
 import { MISSING_CLIENT_SESSION_ID_MESSAGE } from './session-store.js';
 import { resolveChunkIdParams } from './tools/chunk-id.js';
 import { showRelated } from './links/show-related.js';
@@ -1516,8 +1517,8 @@ async function daemonMain(): Promise<void> {
   server.listen(portRangeStart, '127.0.0.1', () => {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : portRangeStart;
-    writeFileSync(portFile, String(actualPort));
-    writeFileSync(pidFile, String(process.pid));
+    writeFileWhole(portFile, String(actualPort));
+    writeFileWhole(pidFile, String(process.pid));
     log(`Daemon: listening on http://127.0.0.1:${actualPort} (project: ${projectId})`);
   });
 
