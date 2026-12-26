@@ -42,7 +42,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/near-replay.ts` | Replays recorded stores and counts how often `near` holds the replaced note (data folder on the command line; real Ollama) |
 | `src/tools/delete.ts` | Delete handler — remove chunk + all edges |
 | `src/sync/self-writes.ts` | Self-write ledger (mtimes of sync files this daemon wrote) so the import gate ignores its own exports |
-| `src/sync/write-file.ts` | `writeFileWhole`: save a file under `sync/` through `.write-<pid>.tmp` and a rename, so a reader never gets a cut file (test `scripts/sync-whole-write-test.ts`) |
+| `src/sync/write-file.ts` | `writeFileWhole`: save a file under `sync/` through `.write-<pid>.tmp` and a rename, so a reader never gets a cut file; the daemon's two files, `daemon.port` and `daemon.pid`, are saved through it too (tests `scripts/sync-whole-write-test.ts`, `scripts/daemon-port-file-test.ts`) |
 | `src/sync/sync-base.ts` | Per-database base map `<dbPath>.synced.json` (projection hashes, bead `blocked_by`), `decide`, `diffFields`, `chunkFromSyncFile`, `loadSyncBase` |
 | `src/sync/status.ts` | `sync/.status.json` (`git_conflict`, `export_refused`, `export_failed`, `import_deferred`, `import_failed`; atomic write, deleted when clear), `deferredIds`, `formatStatusLines` (`kg sync status`), doctor's tracked-manifest line |
 | `src/sync/conflict-text.ts` | `syncConflictText(syncDir)`: the git-conflict, held-conflict and sync-problem text `kg context` prints in front of its block; files only, no daemon |
