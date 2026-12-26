@@ -273,16 +273,17 @@ async function r9(): Promise<void> {
   const main: Obj = { pr: { version: 1, code_validator: { required: true }, approvals: { epic: 'nobody' } } };
   const l = layout({ main, copy: main });
   put(localFile(l.main), pr({ code_validator: { required: false } }));
-  const want = [`F6 ${sharedFile(l.main)}: `, `from ${sharedFile(l.main)}`, `F2 ${localFile(l.main)}: `, `from ${localFile(l.main)}`];
+  const want = [`F6 ${sharedFile(l.main)}: `, `in ${sharedFile(l.main)}`, `F2 ${localFile(l.main)}: `, `from ${localFile(l.main)}`];
   for (const [name, args] of [['kg settings show', ['settings', 'show']], ['kg change status', ['change', 'status']], ['kg change setup --check', ['change', 'setup', '--check']], ['kg doctor', ['doctor']]] as const) {
     const out = kg(l.wt, ...args).all;
-    const gone = want.filter(w => !out.includes(w));
+    // status stops on the fatal finding and prints that one only, as it does in main
+    const gone = (name === 'kg change status' ? want.slice(0, 2) : want).filter(w => !out.includes(w));
     assert(gone.length === 0, `R-9: ${name}: full paths in the finding and in its fix`, `missing ${gone.join(' ; ')} in ${out}`);
   }
   const inMain = kg(l.main, 'change', 'setup', '--check').out;
-  assert(inMain.includes('F6 .knowledge-graph/settings.json: ') && inMain.includes('from .knowledge-graph/settings.json') && !inMain.includes(sharedFile(l.main)), 'R-9: in main the texts are as today', inMain);
+  assert(inMain.includes('F6 .knowledge-graph/settings.json: ') && inMain.includes('in .knowledge-graph/settings.json') && inMain.includes('from .knowledge-graph/settings.local.json') && !inMain.includes(sharedFile(l.main)), 'R-9: in main the texts are as today', inMain);
 
-  const old = layout({ main: pr({ reviewer: { model: 'm' } }), copy: pr() });
+  const old = layout({ main: pr({ validator: { timeout_seconds: 5 } }), copy: pr() });
   const f5 = kg(old.wt, 'settings', 'show').all;
   assert(f5.includes(`F5 ${sharedFile(old.main)}: `), 'R-9: F5 names the full path', f5);
   const secret = layout({ main: { ...pr(), agents: { launchers: { codex: ['ccs', 'codex'] } }, links: { api_token: 'x' } }, copy: pr() });

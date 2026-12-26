@@ -4,7 +4,7 @@ import { setupSettings, setupCheck, setupInstructionFiles, formatCheckLine } fro
 import { cpSync, existsSync, renameSync } from 'fs';
 import { join, resolve, relative } from 'path';
 import { activeTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from '../templates.js';
-import { getSetting } from '../settings.js';
+import { getSetting, projectSettingsRoots } from '../settings.js';
 import { fullTemplateCheck, shortCheckProblems } from '../lint.js';
 import { EXIT, out, err, startDir, UsageError, parseFlags, requireAdopted, type Handler } from './shared.js';
 
@@ -14,7 +14,7 @@ export const commands: Record<string, Handler> = {
     const project = discoverProject(startDir());
     if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init first');
     if (flags.check) {
-      const lines = setupCheck(project.projectDir);
+      const lines = setupCheck(project.projectDir, { fullPaths: projectSettingsRoots(project).fullPaths });
       for (const l of lines) out(formatCheckLine(l));
       return lines.some(l => l.status === 'fail') ? EXIT.NEGATIVE : EXIT.OK;
     }

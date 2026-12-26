@@ -1,14 +1,16 @@
 /** `kg pr status` (spec 4.1, 4.3): the packet's state slot by slot, folded from lint --complete. */
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { isDeepStrictEqual } from 'util';
+import { policyOf } from './config.js';
 import type { Opened, PacketJson } from './packet-store.js';
 import { currentBranch, findPacket, openPacket, PacketLookupError } from './packet-store.js';
 import { runLint, fullTemplateCheck, type Violation } from './lint.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
-import { loadSettings, getSetting, projectSettingsRoots, type LoadedSettings } from './settings.js';
+import { loadSettings, getSetting, projectSettingsRoots, flatten, SOURCE_OF, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type TemplateSet } from './templates.js';
 import { readPacketTodo, nextReadyStep } from './steps.js';
-import { flowRequired, flowMissingLine } from './setup.js';
+import { flowRequired, FLOW_MISSING_LINE } from './setup.js';
 
 export interface SlotState { n: number; name: string; state: string; problems: number }
 
@@ -35,22 +37,38 @@ export function slotStates(o: Pick<Opened, 'set' | 'modeFiles'>, violations: Vio
 }
 
 /**
- * The one line `kg change status` and `kg doctor` print in a linked worktree: the shared settings file is the worktree's own
- * (a branch's), the local one is the main checkout's (a machine's). Null in the main checkout, and when the worktree's and the main checkout's shared files are both missing or byte-equal.
+ * The one line `kg change status` and `kg doctor` print in a linked worktree whose own settings.json holds other values than
+ * the main checkout's, which is the one in force. Null in the main checkout, without a copy, with equal values (spaces and
+ * the order of keys do not count), and when the main checkout's file does not parse (the command itself reports that).
  */
-export function settingsSourceLine(project: Pick<ProjectInfo, 'projectDir' | 'workDir'>): string | null {
+export function settingsSourceLine(project: ProjectInfo): string | null {
   if (project.workDir === project.projectDir) return null;
-  const sharedDir = join(project.workDir, '.knowledge-graph');
-  const shared = join(sharedDir, 'settings.json');
-  const local = join(project.projectDir, '.knowledge-graph', 'settings.local.json');
-  // a line only when the worktree reads something other than the main checkout would: both files missing or byte-equal say nothing
-  const mainShared = join(project.projectDir, '.knowledge-graph', 'settings.json');
-  const bytes = (f: string): Buffer | null => { try { return readFileSync(f); } catch { return null; } };
-  const a = bytes(shared), b = bytes(mainShared);
-  if ((a === null && b === null) || (a !== null && b !== null && a.equals(b))) return null;
-  return existsSync(shared)
-    ? `settings: shared from ${shared}, local from ${local}`
-    : `settings: no shared file in ${sharedDir} (defaults used), local from ${local}`;
+  const copyFile = join(project.workDir, SOURCE_OF.shared);
+  if (!existsSync(copyFile)) return null;
+  const mainFile = join(project.projectDir, SOURCE_OF.shared);
+  const parsed = (f: string): Record<string, unknown> | null => {
+    try { const v: unknown = JSON.parse(readFileSync(f, 'utf-8')); return typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null; } catch { return null; }
+  };
+  const copy = parsed(copyFile);
+  let line = `settings: no shared file in ${join(project.projectDir, '.knowledge-graph')} (defaults used); this worktree's own copy does not count`;
+  if (existsSync(mainFile)) {
+    const main = parsed(mainFile);
+    if (!main || (copy && isDeepStrictEqual(main, copy))) return null;
+    line = `settings: from ${mainFile}; this worktree's own copy differs and does not count`;
+  }
+  const only = copy ? stricterOnlyIn(copy, project) : [];
+  return only.length ? `${line}; only the copy says: ${only.join(', ')}` : line;
+}
+
+/** `key value` for each key that only ever gets stricter, where the copy holds the strictest value and the value in force does not. */
+function stricterOnlyIn(copy: Record<string, unknown>, project: ProjectInfo): string[] {
+  let inForce: LoadedSettings;
+  try { inForce = loadSettings(projectSettingsRoots(project)); } catch { return []; }
+  return [...flatten(copy)].flatMap(([key, value]) => {
+    const policy = policyOf(key);
+    const strictest = policy === 'owner_only' ? 'owner' : policy === 'stricter_only' ? true : undefined;
+    return strictest !== undefined && value === strictest && getSetting(inForce, key) !== strictest ? [`${key} ${JSON.stringify(value)}`] : [];
+  }).sort();
 }
 
 export const WORK_HEADING = '## Work packet';
@@ -88,7 +106,7 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env: o.env }); }
   catch { return { lines: [], beadRef: null }; }
   const required = flowRequired(project.projectDir); // U5a [H1]: the new prime lines only where kg-work is recorded
-  if (!settings.adopted) return required ? { lines: [WORK_HEADING, flowMissingLine(project, currentBranch(project.workDir), { userFile: o.userFile, env: o.env })], beadRef: null } : { lines: [PR_FLOW_OFF_LINE], beadRef: null };
+  if (!settings.adopted) return required ? { lines: [WORK_HEADING, FLOW_MISSING_LINE], beadRef: null } : { lines: [PR_FLOW_OFF_LINE], beadRef: null };
   const lines = [required ? WORK_HEADING : PRIME_HEADING];
   if (settings.findings.some(f => f.fatal)) { lines.push('settings refused | fix: kg change setup --check'); return { lines, beadRef: null }; }
   const dir = project.projectDir;

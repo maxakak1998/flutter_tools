@@ -10,6 +10,10 @@ function valueAt(values: Record<string, unknown>, key: string): unknown {
   return cur;
 }
 
+/** What a shared write made in a linked worktree adds to its answer. */
+const mainFileNote = (layer: WriteLayer, project: ProjectInfo | null): string =>
+  layer === 'shared' && project?.mainCheckout ? " (the main checkout's file: every worktree uses it; commit it there if git tracks it)" : '';
+
 /** The layer flag (default --local), the project (null outside one) and the positional words of `kg settings set|unset`. */
 function settingsTarget(args: string[]): { layer: WriteLayer; project: ProjectInfo | null; positional: string[] } {
   const { flags, positional } = parseFlags(args, { local: 'bool', shared: 'bool', user: 'bool' });
@@ -35,7 +39,7 @@ export const commands: Record<string, Handler> = {
     try { value = JSON.parse(raw); } catch { throw new UsageError(`${raw} is not JSON | fix: quote a string, like kg settings set ${key} '"text"'`); }
     try {
       const { file } = setSetting({ ...(project ? projectSettingsRoots(project) : { projectRoot: null }), layer, key }, value);
-      out(`set ${key} = ${JSON.stringify(value)} in ${SOURCE_OF[layer]} (${layer}): ${file}`);
+      out(`set ${key} = ${JSON.stringify(value)} in ${SOURCE_OF[layer]} (${layer}): ${file}${mainFileNote(layer, project)}`);
     } catch (e) { if (e instanceof SettingsWriteError || e instanceof SettingsError) throw new UsageError(e.message); throw e; }
     return EXIT.OK;
   },
@@ -46,7 +50,7 @@ export const commands: Record<string, Handler> = {
     try {
       const r = unsetSetting({ ...(project ? projectSettingsRoots(project) : { projectRoot: null }), layer, key });
       if (!r.changed) { out(`nothing to change: ${key} is not set in ${SOURCE_OF[layer]} (${layer})`); return EXIT.NEGATIVE; }
-      out(`unset ${key} in ${SOURCE_OF[layer]} (${layer}): ${r.file}`);
+      out(`unset ${key} in ${SOURCE_OF[layer]} (${layer}): ${r.file}${mainFileNote(layer, project)}`);
     } catch (e) { if (e instanceof SettingsWriteError || e instanceof SettingsError) throw new UsageError(e.message); throw e; }
     return EXIT.OK;
   },

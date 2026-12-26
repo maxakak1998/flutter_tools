@@ -496,7 +496,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'Config file', status: 'warn', detail: `not found — run: knowledge-graph setup` });
   }
 
-  // 2a. A linked worktree reads its own shared settings file and the main checkout's local one (Epic knowle-99jqzd4)
+  // 2a. A linked worktree reads the main checkout's settings files; say so when its own copy differs (knowle-n11vnk6)
   const sourceLine = project ? settingsSourceLine(project) : null;
   if (sourceLine) checks.push({ name: 'Settings file', status: 'ok', detail: sourceLine.replace(/^settings: /, '') });
 
@@ -606,7 +606,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       checks.push({ name: 'Artifacts', status: 'warn', detail: `not checked: ${e instanceof Error ? e.message : String(e)}` });
     }
   } else {
-    checks.push({ name: 'Artifacts', status: 'warn', detail: 'no project here — run kg init in the project root; in a linked git worktree do not run kg init: make a real .knowledge-graph folder at the same place as in the main checkout and copy config.json, and settings.json when there is one, from the main checkout\'s .knowledge-graph into it' });
+    checks.push({ name: 'Artifacts', status: 'warn', detail: 'no project here — run kg init in the project root; in a linked git worktree do not run kg init: make a real .knowledge-graph folder at the same place as in the main checkout and copy config.json from the main checkout\'s .knowledge-graph into it' });
   }
 
   // 6b and 6c read the hooks of BOTH settings files (TR4: shared since kg init, local on older setups),
@@ -708,7 +708,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   // 6e. Settings and launchers (PR spec 4.1, 5.2): the F lines, the settings not at their built-in default with
   // their layer, each launcher and whether its program is on PATH, and each step's runner in an adopted project.
   try {
-    const ps = loadPrSettings({ projectRoot: project?.projectDir ?? null });
+    const ps = loadPrSettings(project ? projectSettingsRoots(project) : { projectRoot: null });
     for (const f of ps.findings) checks.push({ name: `Settings ${f.rule}`, status: f.fatal ? 'fail' : 'warn', detail: f.message });
     const own = Object.keys(ps.layerOf).filter(k => ps.layerOf[k] !== 'default').sort();
     const defaults = Object.keys(ps.layerOf).length - own.length;

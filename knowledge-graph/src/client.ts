@@ -15,7 +15,7 @@ import { log, DAEMON_SHUTTING_DOWN_MESSAGE, DAEMON_STARTUP_TIMEOUT_MESSAGE } fro
 import { getRuntimeVersion } from './version.js';
 import { createStaleNotice, relayProtocolLine, staleCloseRefusal, withNotice } from './stale-client.js';
 import { ensureDaemon } from './daemon-manager.js';
-import type { ProjectInfo } from './project.js';
+import { discoverProject, type ProjectInfo } from './project.js';
 import type { KnowledgeConfig } from './config.js';
 import {
   fillSession,
@@ -36,6 +36,7 @@ import { mergeCode } from './links/show-related.js';
 import { cacheable, writeLinksCache } from './links/cache.js';
 import { beadEvidence } from './pr/evidence-view.js';
 import { linksSettings } from './links/config.js';
+import { projectSettingsRoots } from './pr/settings.js';
 import { isImportingMessage } from './import-progress.js';
 
 export { ISSUE_DESCRIPTION_MAX };
@@ -251,7 +252,8 @@ export function assertOneSubject(p: { issue_ref?: string; paths?: string[]; text
 
 /** Workflow-tools 6.2 (W2): issue_show's answer plus the bead's files from local git (never in the daemon). */
 export function withBeadFiles(base: Record<string, unknown>, projectRoot: string, ref: string): Record<string, unknown> {
-  const f = beadFiles(projectRoot, ref, linksSettings(projectRoot));
+  const project = discoverProject(projectRoot, true); // the folder may be a linked worktree: its settings are the main checkout's
+  const f = beadFiles(projectRoot, ref, linksSettings(project ? projectSettingsRoots(project) : projectRoot));
   return { ...base, files: f.files, ...(f.missing.length ? { missing: f.missing } : {}) };
 }
 
@@ -1037,7 +1039,7 @@ export async function clientMain(
   // issue_show {with_code}: the code kind (local git, never the daemon) merged into the daemon's `related`.
   async function withRelatedCode(shown: Record<string, unknown>, ref: string): Promise<Record<string, unknown>> {
     const base = await callRpc('issue_related', { issue_ref: ref, with_meaning: false, session_id: currentRoot(), client_session_id: sessionId }) as RelatedBase;
-    const code = computeRelated({ subject: { issue_ref: ref }, base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(project.workDir), kinds: ['code'] });
+    const code = computeRelated({ subject: { issue_ref: ref }, base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(projectSettingsRoots(project)), kinds: ['code'] });
     const m = mergeCode((shown.related as RelatedLink[] | undefined) ?? [], code);
     const missing = [...((shown.related_missing as string[] | undefined) ?? []), ...m.missing];
     return { ...shown, related: m.related, ...(missing.length ? { related_missing: missing } : {}) };
@@ -1105,7 +1107,7 @@ export async function clientMain(
       }) as RelatedBase;
       const result = computeRelated({
         subject: p.issue_ref ? { issue_ref: p.issue_ref } : p.text !== undefined ? { text: p.text } : p.chunk_id ? { chunk_id: p.chunk_id } : { paths: p.paths },
-        base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(project.workDir),
+        base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(projectSettingsRoots(project)),
         kinds: p.kinds, limit: p.limit, all: p.all,
       });
       if (p.issue_ref && cacheable({ kinds: p.kinds, limit: p.limit, all: p.all })) writeLinksCache(project.kgDir, p.issue_ref, result);

@@ -4,7 +4,7 @@
  * never in the daemon. Prints nothing.
  */
 import type { VerdictView } from '../verdicts.js';
-import { join, posix } from 'path';
+import { dirname, join, posix } from 'path';
 import { globMatch } from '../pr/modules.js';
 import { storedLinksFor, type BeadBrief, type BeadRelation } from './bead-links.js';
 import { findPacket } from '../pr/packet-store.js';
@@ -287,7 +287,7 @@ export function branchBaseFor(root: string, kgDir: string, ref: string, currentI
   if (bead !== ref) return null;
   let remote = 'origin';
   try {
-    const s = loadSettings({ projectRoot: root, userFile: o.userFile, env: o.env });
+    const s = loadSettings({ projectRoot: dirname(kgDir), userFile: o.userFile, env: o.env }); // kgDir lies in the main checkout, `root` may be a worktree
     remote = String(getSetting(s, 'pr.remote') ?? 'origin');
     target ??= String(getSetting(s, 'pr.target_branch') ?? 'main');
   } catch { target ??= 'main'; }
