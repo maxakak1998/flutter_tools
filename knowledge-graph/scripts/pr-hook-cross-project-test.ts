@@ -469,7 +469,7 @@ async function main(): Promise<void> {
     assert(r.code === 2 && r.lines.join('\n') === [HEAD(wt), NOPKT('fix/bw')].join('\n'), 'E-15: a linked worktree of B is judged by B and named by its own folder', r.code + '|' + r.lines.join('\n'));
   }
 
-  console.error('\n📋 flow-faults: the shared settings of the working copy a command acts on decide, not the session folder\'s');
+  console.error('\n📋 flow-faults: the main checkout\'s shared settings judge a command in any working copy, not the session folder\'s');
   await workingCopies();
 
   console.error('\n📋 R-8: the docs name the rule');

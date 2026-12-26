@@ -267,13 +267,13 @@ const table = (...r: string[]): string => `# Module impact\n\nOne row per module
 {
   const g = await prep(false);
   try {
-    // the branch's own commit: M02 also owns extra/**, a file of that folder changes, the switch is on in the branch's shared file
+    // the branch's own commit: M02 also owns extra/**, a file of that folder changes; the switch is on in the main checkout's shared file only
     writeFileSync(join(g.root, 'docs', 'architect', 'M02-tools', 'module.yaml'), 'id: M02\nname: "Tools"\nowns:\n  - "src/**"\n  - "extra/**"\n');
     mkdirSync(join(g.root, 'extra'), { recursive: true });
     writeFileSync(join(g.root, 'extra', 'x.txt'), 'x\n');
-    setShared(g, 'on');
     commitAll(g.root, 'extra owned by M02 in the branch map');
     gitc(g.root, 'checkout', '-q', 'main');
+    setShared(g, 'on');
     const wt = join(g.repo.tmp, 'wt');
     gitc(g.root, 'worktree', 'add', '-q', wt, g.branch);
     const r = spawnSync(TSX, [CLI, 'change', 'modules', '--diff', '--write'], { cwd: wt, env: g.env, encoding: 'utf-8' });

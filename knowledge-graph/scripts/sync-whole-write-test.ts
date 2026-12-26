@@ -129,7 +129,7 @@ async function main(): Promise<void> {
     console.error('\n📋 R-12: the docs');
     const doc = (p: string): string => (existsSync(join(ROOT, p)) ? readFileSync(join(ROOT, p), 'utf-8') : '');
     const flow = doc('.claude/rules/pr-flow.md');
-    assert(flow.includes('shared settings of the working copy') && flow.includes('--prefix') && flow.includes('--cwd'), 'R-12: pr-flow.md: settings per action and the X4 folder options');
+    assert(flow.includes("judged by the main checkout's settings") && flow.includes('--prefix') && flow.includes('--cwd'), 'R-12: pr-flow.md: settings per action and the X4 folder options');
     assert(doc('.claude/rules/sync.md').includes('.write-') && doc('.claude/rules/artifacts-install.md').includes('.write-'), 'R-12: sync.md and artifacts-install.md: whole files and the ignore line');
     assert(doc('.claude/rules/artifacts-install.md').includes('another working copy uses') && (doc('docs/cli.md').split('\n').find(l => l.startsWith('| `doctor`')) ?? '').includes('another working copy uses'), 'R-12: artifacts-install.md and the doctor row of docs/cli.md: the new doctor line');
     assert(doc('docs/testing.md').includes('sync-whole-write-test') && doc('docs/key-files.md').includes('write-file.ts'), 'R-12: testing.md and key-files.md');
