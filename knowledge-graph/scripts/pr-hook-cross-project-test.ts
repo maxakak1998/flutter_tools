@@ -250,6 +250,51 @@ async function workingCopies(): Promise<void> {
     assert(r.code === 2 && r.lines.some(l => l.includes('main is the target branch')) && r.lines.some(l => l.includes(APPROVAL_LINE)) && !r.lines.some(l => l.includes('newer build')), 'E-23: the block lines of both working copies, no newer build', show(r));
   }
 
+  console.error('\n📋 R-10: equal lines are said once');
+  {
+    const c = await copies('kg-wc18-'); // refused: the main checkout lacks the change flow
+    const wt2 = c.addWorktree('wt2', 'feat/second');
+    stage(wt2, 'y.dart');
+    editShared(c.g.root, s => { delete s.pr; });
+    const r = await c.at(`git -C ${c.wt} commit -m a && git -C ${wt2} commit -m b`);
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'change flow missing: run kg init', 'R-10: two refused commits say the change-flow line once', show(r));
+  }
+  {
+    const c = await copies('kg-wc19-'); // refused: two commits in a branch with no packet
+    const wt2 = c.addWorktree('wt2', 'feat/second');
+    stage(wt2, 'y.dart');
+    const r = await c.at(`git -C ${wt2} commit -m a && git -C ${wt2} commit -m b`);
+    assert(r.code === 2 && r.lines.filter(l => l === NOPKT('feat/second')).length === 1, 'R-10: the "has no packet" line is said once', show(r));
+  }
+  {
+    const c = await copies('kg-wc20-'); // passing: the same note twice
+    gitc(c.wt, 'checkout', '-q', '--detach');
+    const r = await c.at(`git -C ${c.wt} commit -m a && git -C ${c.wt} commit -m b`);
+    assert(r.code === 0 && r.lines.length === 1 && r.lines[0].includes('no branch is checked out in'), 'R-10: a note of a passing line is said once', show(r));
+  }
+
+  console.error('\n📋 E-6, E-18: two worktrees on one line; the target branch decides');
+  {
+    const c = await copies('kg-wc21-'); // E-6: one copy says owner, main says agent, both branches have a complete packet
+    const wt2 = c.addWorktree('wt2', 'feat/second');
+    stage(wt2, 'y.dart');
+    secondPacket(c.g, 'feat/second');
+    points(c.g.root, 'agent'); points(c.wt, 'owner'); points(wt2, 'agent');
+    const r = await c.at(`git -C ${c.wt} commit -m a && git -C ${wt2} commit -m b`);
+    assert(r.code === 0 && !r.lines.some(l => l.includes(APPROVAL_LINE)), 'E-6: neither commit waits for the owner', show(r));
+  }
+  {
+    const c = await copies('kg-wc22-'); // E-18 refused: the target's branch has no plan, the session's own branch has a complete one
+    const target = c.addWorktree('wt2', 'feat/second');
+    stage(target, 'y.dart');
+    const inside = await c.at('git commit -m x', target);
+    assert(inside.code === 2 && inside.lines.includes(NOPKT('feat/second')), 'E-18: refused from inside, naming the target\'s branch', show(inside));
+    for (const [command, from, label] of [[`git -C ${target} commit -m x`, c.g.root, 'git -C from main'], [`cd ${target} && git commit -m x`, c.g.root, 'cd from main'], [`git -C ${target} commit -m x`, c.wt, 'from the worktree of the complete plan']] as const) {
+      const r = await c.at(command, from);
+      assert(same(r, inside), `E-18: ${label}: the same answer`, `${show(r)} want ${show(inside)}`);
+    }
+  }
+
   console.error('\n📋 R-13, E-19, E-20: push, ready and merge with no number from the main copy into the worktree');
   {
     const c = await copies('kg-wc10-');
