@@ -7,8 +7,9 @@
  *   Part D (T-4.1): the autonomy mode: `kg pr new --review agent`, validation required, V4 (another model) and V5 (records pass).
  *   Part E (T-5.1): `Review: agent` in `kg pr status`, `kg prime` and `kg pr export`.
  *   Part F (AC-6): `kg pr lint --complete` reports the same V1 to V5 for an autonomy packet, once, and the validator's prompt does not.
+ *   Part G (knowle-k48w6ey): an issue that cannot be read starts the review once more.
  * Fixture packets and the fake runner (scripts/fixtures/fake-runner.mjs); no model is ever started.
- * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E|F]
+ * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E|F|G]
  */
 import { writeExe } from './fixtures/exe.js';
 import { spawnSync } from 'child_process';
@@ -612,6 +613,36 @@ async function partF(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** Epic knowle-k48w6ey R-8: a text review whose answer holds an issue that cannot be read is started once more. */
+async function partG(): Promise<void> {
+  console.error('\n📋 Part G: an issue that cannot be read (R-8)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-rev-g-' });
+  const log = join(g.repo.tmp, 'fake.log');
+  const answers = join(g.repo.tmp, 'answers.json');
+  const asked = join(g.repo.tmp, 'asked.md');
+  const P = fakeClaudePath(g);
+  const set = g.set();
+  const bead = (await readBead(g.project(), g.beadRef, '')).bead;
+  if (!bead) throw new Error('fixture bead missing');
+  const epic = epicText(set.roles[set.set.bead], bead.title, bead.description);
+  const starts = () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
+  const review = async (texts: string[]) => {
+    writeFileSync(answers, JSON.stringify(texts));
+    for (const f of [log, asked]) rmSync(f, { force: true });
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    return runReview({ kgDir: g.kgDir, settings: g.settings(), set, kind: 'epic', text: epic, epic, source: 'x', env: { PATH: P, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_PROMPT_OUT: asked } });
+  };
+  try {
+    const bad = reviewAnswer({ issues: ['HIGH: The goal cannot be proven'] });
+    let r = await review([bad, reviewAnswer({ issues: ['* [HIGH] The goal cannot be proven'] })]);
+    const q = existsSync(asked) ? readFileSync(asked, 'utf-8') : '';
+    assert(starts() === 2 && q.includes('Your previous answer could not be read:') && q.includes('the first is "HIGH: The goal cannot be proven"'), 'R-8: a review answer with a sign is started twice and the second question holds the problem', `${starts()} start(s)`);
+    assert(r.exitCode === 1 && r.record?.status === 'fail' && r.record.findings.length === 1, 'R-8: a readable second answer gives its result', r.lines.join('; '));
+    r = await review([bad, bad]);
+    assert(r.exitCode === 4 && starts() === 2 && r.record?.status === 'error' && r.record.error?.code === 'malformed_output' && currentRecord(g.kgDir, 'epic', epic) === null, 'R-8: a sign twice: malformed_output, exit 4, no pass', `exit ${r.exitCode}, ${starts()} start(s)`);
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
@@ -622,6 +653,7 @@ const only = process.argv[2];
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') await partE();
   if (!only || only === 'F') await partF();
+  if (!only || only === 'G') await partG();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   rmSync(NODE_BIN, { recursive: true, force: true });

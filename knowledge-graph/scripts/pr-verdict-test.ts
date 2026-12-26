@@ -105,5 +105,103 @@ assert(tight(withEarlier(['P1 WITHDRAWN: no', 'P2 FIXED'])) === 'pass', 'withdra
 assert(tight(withEarlier(['P1 OPEN']), [{ id: 'P1', severity: 'blocker' }]) === 'fail', 'an earlier BLOCKER OPEN fails');
 assert(tighten(rv(answerlessReview()), reviewOut) === 'pass' && tighten(rv(answerlessReview()), reviewOut, []) === 'pass', 'without earlier findings tighten is as before');
 
+// An issue line counts however it begins, or the reader says that it could not read it (Epic knowle-k48w6ey)
+const section = (lines: string[], o = out) => parseValidation(answer({ issues: ['HOLE'] }).replace('HOLE', () => lines.join('\n')), o, IDS);
+const FORM = 'write each issue with its severity as "* [BLOCKER/HIGH/MEDIUM/LOW] <issue>"';
+const unreadable = (n: number, first: string) => `${n} line(s) under "### Issues Found" belong to an issue that cannot be read, the first is ${JSON.stringify(first.slice(0, 80))}; ${FORM}`;
+const NEITHER = `"### Issues Found" holds neither an issue nor "None."; ${FORM}`;
+const only = (r: ReturnType<typeof section>, problem: string) => r.problems.length === 1 && r.problems[0] === problem;
+const sevs = (r: ReturnType<typeof section>) => r.issues.map(i => i.severity).join();
+const note = (name: string, lines: string[]) => { const r = section(lines); assert(r.ok && r.issues.length === 0, name, JSON.stringify([r.problems, r.issues])); };
+
+for (const line of ['1. [HIGH] x', '1) [HIGH] x', '(1) [HIGH] x', '1. **[HIGH]** x', '**1. [HIGH] x**', '[HIGH] x', '### [HIGH] x', '`[HIGH]` x']) {
+  p = section([line]);
+  assert(p.ok && p.issues.length === 1 && p.issues[0].severity === 'high' && p.issues[0].title === 'x', `R-1: "${line}" is one HIGH issue titled "x"`, JSON.stringify([p.problems, p.issues]));
+}
+for (const line of ['| [HIGH] x |', '[x] [HIGH] y']) {
+  p = section([line]);
+  assert(p.issues.length === 0 && only(p, unreadable(1, line)), `R-1, R-3: "${line}" is no issue line, and a sign`, JSON.stringify([p.problems, p.issues]));
+}
+for (const sev of ['HIGH', 'BLOCKER']) {
+  p = section([`1. [${sev}] Boundary not tested`, '* Evidence: no test at 500', '* Expected: a test at 500', '* Actual: none']);
+  assert(p.model_status === 'pass' && p.issues[0]?.evidence === 'no test at 500' && p.issues[0].expected === 'a test at 500' && p.issues[0].actual === 'none' && tighten(p, out) === 'fail', `R-2: a numbered ${sev} issue has its parts and turns a PASS into fail`, JSON.stringify(p.issues));
+}
+for (const line of ['Issue 2: [HIGH] x', 'Issue 2: [High] x', 'Boundary not tested [high]', '1. HIGH: x', '**HIGH** x', 'High: x', 'High - x', '1. [High] x', '`[High]` x', '[HIGH/MEDIUM] x', '* [R-1] holds', '* [CRITICAL] x']) {
+  p = section([line]);
+  assert(only(p, unreadable(1, line)), `R-3: "${line}" is a sign of an issue that cannot be read`, JSON.stringify(p.problems));
+}
+p = section(['#### HIGH', 'Boundary not tested']);
+assert(only(p, unreadable(1, '#### HIGH')), 'E-4: a heading over a group of issues without brackets is a sign', JSON.stringify(p.problems));
+p = section(['Boundary not tested', '* Evidence: no test at 500']);
+assert(only(p, unreadable(1, '* Evidence: no test at 500')), 'R-3: a part before the first issue is a sign', JSON.stringify(p.problems));
+p = section(['None.', '* Evidence: no test']);
+assert(only(p, unreadable(1, '* Evidence: no test')), 'E-6: the none word and a part below it is a sign', JSON.stringify(p.problems));
+p = section(['* [LOW] a', '* Evidence: e', 'Issue 2: [HIGH] b']);
+assert(only(p, unreadable(1, 'Issue 2: [HIGH] b')), 'E-2: a sign is seen inside a part too', JSON.stringify(p.problems));
+p = section(['* [LOW] a', '* Evidence: e', '2. [HIGH] b']);
+assert(p.ok && sevs(p) === 'low,high' && p.issues[0].evidence === 'e', 'E-1: a numbered issue line under a part is a second issue, not more evidence', JSON.stringify(p.issues));
+p = section(['* [LOW] a', '* Evidence: two places:', '1. the first', '2) the second']);
+assert(p.ok && p.issues.length === 1 && p.issues[0].evidence === 'two places:\n1. the first\n2) the second', 'E-3: numbered lines without a severity stay evidence', JSON.stringify(p.issues));
+p = section(['* [LOW] a', '* Evidence: the log holds', '```', '1. [HIGH] x', '```']);
+assert(sevs(p) === 'low,high', 'E-12: an issue line in a fenced block begins a new issue', JSON.stringify([p.problems, p.issues]));
+p = section(['### Issue 1', '* [HIGH] b', '* Evidence: e']);
+assert(p.ok && p.issues.length === 1 && p.issues[0].evidence === 'e', 'E-5: a heading above an issue is a note', JSON.stringify([p.problems, p.issues]));
+p = section(['None.', '* [HIGH] b']);
+assert(p.ok && sevs(p) === 'high', 'E-7: the none word and an issue: the issue counts', JSON.stringify([p.problems, p.issues]));
+p = section(['* [LOW] a', '* Expected: the form `* [HIGH] x` and [HIGH] in the title']);
+assert(p.ok && p.issues.length === 1, 'E-8: the first line of a part that names a severity in brackets is no sign', JSON.stringify(p.problems));
+
+for (const lines of [[], ['The boundary is not tested.'], ['None of the tests covers the boundary.']]) {
+  p = section(lines);
+  assert(only(p, NEITHER), `R-4, R-7: ${JSON.stringify(lines)} holds neither an issue nor the none word`, JSON.stringify(p.problems));
+}
+for (const none of ['None.', '- None', '**None.**', 'None. All rows hold.']) note(`R-4: "${none}" is the none word`, [none]);
+p = section(['HIGH: Boundary not tested']);
+assert(only(p, unreadable(1, 'HIGH: Boundary not tested')), 'R-4, R-7: a section with a sign and no none word gives one problem, that of the sign', JSON.stringify(p.problems));
+const noNone = { ...out, issues: { ...out.issues!, none_text: undefined } };
+assert(section([], noNone).ok, 'R-4: a template set without a none word has no problem for an empty section');
+p = parse(answer().replace('### Issues Found', '### Gaps'));
+assert(only(p, 'heading "### Issues Found" is missing'), 'E-10: a missing issues heading gives that problem only', JSON.stringify(p.problems));
+p = parse(answer().replace('### Issues Found\nNone.', '### Issues Found\n### Issues Found'));
+assert(only(p, 'heading "### Issues Found" occurs 2 times'), 'E-10: a repeated issues heading gives that problem only', JSON.stringify(p.problems));
+
+for (const line of ['I found no BLOCKER or HIGH defect', 'Low risk overall.', 'High-level summary: no defects', '[R-1] holds', '1. [R-1] holds', '### [R-1] holds', 'the line `1. [HIGH] x` is read', 'the line "1. [HIGH] x" is read', '`1. [HIGH] x`', '"1. [HIGH] x"']) {
+  note(`R-5: "${line}" stays a note`, ['None.', line]);
+}
+
+p = section(['1. [High] a', 'HIGH: b']);
+assert(only(p, unreadable(2, '1. [High] a')), 'E-13, R-7: two signs give one problem with both counted', JSON.stringify(p.problems));
+const long = `HIGH: ${'y'.repeat(200)}`;
+p = section([long]);
+assert(only(p, unreadable(1, long)) && !p.problems[0].includes('y'.repeat(75)), 'E-11, R-7: the problem shows the first 80 characters of the line', JSON.stringify(p.problems));
+const other = { ...out, issues: { ...out.issues!, severities: [{ word: 'SEV1', key: 'high', blocking: true }, { word: 'SEV2', key: 'low', blocking: false }] } };
+p = section(['1. [SEV1] x'], other);
+assert(p.ok && sevs(p) === 'high' && tighten(p, other) === 'fail', 'E-9: other severity words make issue lines', JSON.stringify([p.problems, p.issues]));
+p = section(['SEV1: x'], other);
+assert(p.problems.length === 1 && p.problems[0].endsWith('write each issue with its severity as "* [SEV1/SEV2] <issue>"'), 'E-9: other severity words make signs and the form', JSON.stringify(p.problems));
+p = section(['None.', 'HIGH: x'], other);
+assert(p.ok, 'E-9: a word the set does not declare is no sign', JSON.stringify(p.problems));
+
+const missingAs = (line: string) => parse(answer().replace('### Missing Evidence\nNone.', () => `### Missing Evidence\n${line}`));
+for (const mark of ['1.', '1)', '(1)']) {
+  p = missingAs(`${mark} R-4 has no test`);
+  assert(p.missing_evidence.join('|') === 'R-4 has no test' && tighten(p, out) === 'needs_review', `R-6: "${mark}" starts an item of the missing evidence`, JSON.stringify(p.missing_evidence));
+  p = missingAs(`${mark} None.`);
+  assert(p.missing_evidence.length === 0, `R-6: "${mark} None." is no item`, JSON.stringify(p.missing_evidence));
+}
+
+const stored = JSON.parse(readFileSync(new URL('./fixtures/check-answers-2026-12-25.json', import.meta.url), 'utf8')) as Array<{ record: string; text: string }>;
+const WANT = ['high,high,medium,medium,medium,low,low,low', 'high,high,medium,low'];
+assert(stored.length === 2, 'R-10: the fixture holds the two stored answers');
+stored.forEach((a, i) => {
+  const r = parseValidation(a.text, out, []);
+  assert(r.ok && sevs(r) === WANT[i] && r.issues.every(x => x.title && x.evidence && x.expected && x.actual), `R-10: ${a.record}: ${WANT[i].split(',').length} issues with their parts`, JSON.stringify([r.problems, sevs(r)]));
+});
+
+// R-12: the docs say what the reader does
+const doc = (path: string): string[] => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').split('\n');
+assert(doc('.claude/rules/pr-flow.md').filter(l => l.startsWith('- ') && ['issue line', 'asks again', 'note'].every(w => l.includes(w))).length === 1, 'R-12: one bullet of .claude/rules/pr-flow.md names the issue line, when kg asks again and the note');
+assert(doc('docs/key-files.md').some(l => l.includes('src/pr/verdict.ts') && l.includes('issue line')), 'R-12: the row of src/pr/verdict.ts in docs/key-files.md names the issue line');
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

@@ -5,7 +5,8 @@
  *   Part B (task C3): the run: verdicts, retries, timeout, setup errors, provenance, the status line.
  *   Part C (T-2.1): the sealed start lines, pinned flag by flag.
  *   Part E (evidence-flow): the proof lines of the question: log, file, manual, missing and changed.
- * Usage: npx tsx scripts/pr-validate-test.ts [A|B|C|D|E]
+ *   Part G (knowle-k48w6ey): an issue that cannot be read starts the check once more.
+ * Usage: npx tsx scripts/pr-validate-test.ts [A|B|C|D|E|F|G]
  */
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, symlinkSync } from 'fs';
 import { join } from 'path';
@@ -307,6 +308,39 @@ async function partF(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** Epic knowle-k48w6ey R-8: an answer whose issues cannot be read starts the code check once more. */
+async function partG(): Promise<void> {
+  console.error('\n📋 Part G: an issue that cannot be read (R-8)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-g-', shared: { code_validator: { timeout_seconds: 120 } } });
+  const log = join(g.repo.tmp, 'fake.log');
+  const answers = join(g.repo.tmp, 'answers.json');
+  const asked = join(g.repo.tmp, 'asked.md');
+  const bin = join(g.repo.tmp, 'bin');
+  writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  const starts = () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
+  const verdict = () => JSON.parse(readFileSync(join(g.dir, 'verdict.json'), 'utf-8'));
+  const run = async (texts: string[]) => {
+    writeFileSync(answers, JSON.stringify(texts));
+    rmSync(log, { force: true });
+    rmSync(asked, { force: true });
+    return runValidate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: { PATH: `${bin}:${NODE_PATH}`, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_PROMPT_OUT: asked } });
+  };
+  try {
+    const cases: Array<[string, string, string]> = [
+      ['"HIGH: Boundary not tested"', answer({ issues: ['HIGH: Boundary not tested'] }), 'the first is "HIGH: Boundary not tested"'],
+      ['an empty issues section', answer().replace('### Issues Found\nNone.', '### Issues Found'), '"### Issues Found" holds neither an issue nor "None."'],
+    ];
+    for (const [name, bad, problem] of cases) {
+      let r = await run([bad, answer({ issues: ['* [HIGH] Boundary not tested'] })]);
+      const q = existsSync(asked) ? readFileSync(asked, 'utf-8') : '';
+      assert(starts() === 2 && q.includes('Your previous answer could not be read:') && q.includes(problem), `R-8: status PASS with ${name}: the check starts again and the question holds the problem`, `${starts()} start(s)`);
+      assert(r.exitCode === 1 && verdict().status === 'fail' && verdict().issues.length === 1, `R-8: after ${name} a readable second answer gives its result`, r.lines.join('; '));
+      r = await run([bad, bad]);
+      assert(r.exitCode === 4 && starts() === 2 && verdict().status === 'error' && verdict().error.code === 'malformed_output' && !existsSync(join(g.dir, 'VALIDATION.md')), `R-8: ${name} twice: malformed_output, exit 4, no pass`, `exit ${r.exitCode}, ${starts()} start(s), ${verdict().status}`);
+    }
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
@@ -315,6 +349,7 @@ const only = process.argv[2];
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') await partE();
   if (!only || only === 'F') await partF();
+  if (!only || only === 'G') await partG();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

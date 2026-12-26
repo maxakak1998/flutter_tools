@@ -5,7 +5,8 @@
  *   Part B (task A2): runFeedback: copy, listing, marks, JSON, a file that does not parse.
  *   Part C (task A3): the CLI dispatch.
  *   Part D (task A4): the printed calls, stored through a temp daemon, are what the next Output step retrieves (needs npm run build).
- * Usage: npx tsx scripts/pr-feedback-test.ts [A|B|C|D]
+ *   Part E (knowle-k48w6ey): a returned file whose issues cannot be read is refused.
+ * Usage: npx tsx scripts/pr-feedback-test.ts [A|B|C|D|E]
  */
 import { createHash } from 'crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
@@ -179,12 +180,31 @@ async function partD(): Promise<void> {
   } finally { await d.stop(); g.cleanup(); }
 }
 
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: a returned file with an issue that cannot be read (knowle-k48w6ey)');
+  const g = await makeGoodPacketCopy();
+  try {
+    const cases: Array<[string, string, string]> = [
+      ['a sign', answer({ issues: ['HIGH: Boundary not tested'] }), 'the first is "HIGH: Boundary not tested"'],
+      ['an empty issues section', answer().replace('### Issues Found\nNone.', '### Issues Found'), '"### Issues Found" holds neither an issue nor "None."'],
+    ];
+    for (const [name, text, problem] of cases) {
+      const file = join(g.repo.tmp, 'unread.md');
+      writeFileSync(file, text);
+      const r = await runFeedback({ root: g.root, file, sessionId: '', userFile: userFileOf(g), env: {} });
+      console.error(r.lines.map(l => `     ${l}`).join('\n'));
+      assert(r.exitCode === 4 && r.lines.join('\n').includes(problem) && copies(g).length === 0 && readPacket(g.dir).feedback_marked.length === 0, `R-9: a file with ${name} is refused with exit 4, the problem is printed, nothing is copied or stored`, `exit ${r.exitCode}, ${copies(g).length} copies`);
+    }
+  } finally { g.cleanup(); }
+}
+
 async function main(): Promise<void> {
   const only = process.argv[2];
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
   if (!only || only === 'D') await partD();
+  if (!only || only === 'E') await partE();
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
 }
