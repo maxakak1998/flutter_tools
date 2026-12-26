@@ -425,7 +425,10 @@ export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promi
   }
   const judged: Array<{ result: Judged; head: string | null }> = [];
   const edits: RecordEdit[] = [];
-  if (mine.length) judged.push({ result: await judgeProject(project, mine, a.skipReason, input, deps, edits), head: null });
+  if (mine.length) {
+    const result = await judgeProject(project, mine, a.skipReason, input, deps, edits);
+    judged.push({ result: { ...result, lines: [...new Set(result.lines)] }, head: null }); // several commands of one line can draw the same line: said once
+  }
   for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, edits), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
   const blocked = judged.some(j => j.result.code === 2);
   const lines = judged.filter(j => !blocked || j.result.code === 2).flatMap(j => (j.result.lines.length ? [...(j.head ? [j.head] : []), ...j.result.lines] : []));

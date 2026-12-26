@@ -470,7 +470,7 @@ function r18(): void {
   const moduleDocs = readdirSync(join(root, 'docs', 'architect'), { recursive: true }).map(String).filter(f => f.startsWith('M10-') && f.endsWith('.md')).map(f => join('docs/architect', f));
   const files = ['docs/cli.md', '.claude/rules/pr-flow.md', '.claude/rules/artifacts-install.md', 'docs/key-files.md', 'docs/testing.md', ...moduleDocs];
   for (const f of files) {
-    const hits = ['sharedRoot', 'projectInCopy', "the worktree's own `.knowledge-graph/settings.json`", 'says owner'].filter(w => doc(f).includes(w));
+    const hits = ['sharedRoot', 'projectInCopy', "the worktree's own `.knowledge-graph/settings.json`", 'says owner', 'judged by that working copy'].filter(w => doc(f).includes(w));
     assert(hits.length === 0, `R-18: ${f} no longer states the old rule`, hits.join(', '));
   }
   const cli = doc('docs/cli.md');
