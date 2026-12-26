@@ -256,7 +256,7 @@ function instructions(): void {
   for (const [name, want] of TEXTS) assert(text.includes(want), `R-2: ${name} holds the text of the contract word for word`);
   for (let n = 1; n <= 10; n++) assert(new RegExp(`^${n}\\. `, 'm').test(text), `R-2: rule ${n} is under its number`);
   assert(text.indexOf('\n10. ') > text.indexOf('\n9. ') && text.indexOf('\n10. ') < text.indexOf('## Required Output'), 'R-2: rule 10 follows rule 9');
-  assert([...text].length <= 7527, 'R-2: at most 7,527 characters', `${[...text].length}`);
+  assert([...text].length <= 8969, 'R-2: at most 8,969 characters (7,527, and the 1,442 of rule 11)', `${[...text].length}`);
   const roles = JSON.parse(read('assets/pr/templates/VALIDATION_PROMPT.roles.json'));
   assert(roles.output?.requirement_table?.places?.capture_words === WORDS, 'R-15: the shipped set declares the places key');
 }

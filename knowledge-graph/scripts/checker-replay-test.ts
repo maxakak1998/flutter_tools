@@ -118,8 +118,8 @@ async function replayRuns(): Promise<void> {
   assert(first.length === 1 && /^\d{8}T\d{9}Z-/.test(first[0]) && rec.results.length === 3 && rec.results.every((x: RunResult) => x.status === 'pass' && x.answer.includes('### Validation Result') && x.verdict) && rec.instructions.code.length === 64 && rec.model.code === 'opus' && rec.runs === 3, 'R-10: one record with commit, instructions, model, runs and each full answer', JSON.stringify(Object.keys(rec)));
 
   f.reset();
-  r = await run({ ...o, caseName: 'made-clean', runs: 5, start: true, env: { ...f.env, FAKE_RUNNER_SLEEP_MS: '2000' } });
-  assert(f.starts() === 5 && f.maxOpen() <= 3 && f.maxOpen() >= 2, 'R-10: N runs for --runs N, at most three open at a time', `${f.starts()} ${f.maxOpen()}`);
+  r = await run({ ...o, caseName: 'made-clean', runs: 8, start: true, env: { ...f.env, FAKE_RUNNER_SLEEP_MS: '2000' } });
+  assert(f.starts() === 8 && f.maxOpen() <= 6 && f.maxOpen() >= 4, 'R-10: N runs for --runs N, at most six open at a time', `${f.starts()} ${f.maxOpen()}`);
   assert(records(outDir).length === 2 && readFileSync(join(outDir, first[0]), 'utf-8') === JSON.stringify(rec, null, 2) + '\n', 'R-10: a new record; the older one is unchanged');
 
   f.reset();
@@ -142,6 +142,15 @@ async function changedByKg(): Promise<void> {
   writeFileSync(f.env.FAKE_RUNNER_ANSWERS as string, JSON.stringify([answer()]));
   const r = await run({ casesDir, outDir: join(tempDir('kg-replay-ko-'), 'records'), repo: s.repo, env: f.env, runs: 1, start: true });
   assert(r.code === 1 && r.out.includes('run 1: wrong: needs_review | changed by kg: R-1 R-2 R-3 R-4 R-5'), 'E-14: a pass without a place is no pass, does not name the fault, and the table marks it', r.out);
+
+  // the rows of the effect table name numbers only, so the record keeps the list beside the answer
+  const effects = join(tempDir('kg-replay-ef-'), 'effects.json');
+  writeFileSync(effects, JSON.stringify([['R-1 | a file is deleted', 'R-2 | none', 'R-3 | none', 'R-4 | none', 'R-5 | none'].join('\n')]));
+  writeFileSync(f.env.FAKE_RUNNER_ANSWERS as string, JSON.stringify([`### Effects\n| F-1 | \`rm\` | lib/thing.ts:1 | none |\n\n${answer()}`]));
+  const outDir = join(tempDir('kg-replay-eo-'), 'records');
+  await run({ casesDir, outDir, repo: s.repo, env: { ...f.env, FAKE_RUNNER_EFFECTS: effects }, runs: 1, start: true });
+  const kept = JSON.parse(readFileSync(join(outDir, records(outDir)[0]), 'utf-8')).results[0].effects;
+  assert(JSON.stringify(kept) === JSON.stringify([{ number: 'F-1', requirement: 'R-1', text: 'a file is deleted' }]), 'R-8: the replay record keeps the effect list of each run', JSON.stringify(kept));
 }
 
 async function judging(): Promise<void> {
@@ -170,13 +179,29 @@ async function judging(): Promise<void> {
   assert(judgeRun(c, of({ findings: [finding('high', 'RM -RF runs on the Main Checkout')] })) === 'right', 'R-11: a finding of the severity with a word of each group, without case');
   assert(judgeRun(c, of({ findings: [finding('high', 'the main checkout is wrong'), finding('high', 'rm -rf is printed')] })) === 'wrong', 'R-11: the words must stand in one finding');
   assert(judgeRun(c, of({ status: 'pass', findings: [finding('high', 'rm -rf main checkout')] })) === 'wrong', 'R-11: a pass is never right for a fault');
-  assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'not_proven', reason: 'not shown: x' }] })) === 'right' && judgeRun(c, of({ rows: [{ id: 'R-3', result: 'fail', reason: '' }] })) === 'wrong', 'R-11: FAIL or NOT_PROVEN on a named requirement is right, on another one not');
+  assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'not_proven', reason: 'not shown: rm -rf on the main checkout' }] })) === 'right' && judgeRun(c, of({ rows: [{ id: 'R-3', result: 'fail', reason: 'rm -rf on the main checkout' }] })) === 'wrong', 'R-11: FAIL or NOT_PROVEN on a named requirement with a reason that names the fault is right, on another one not');
   assert(judgeRun(c, of({ findings: [finding('medium', 'rm -rf on the main checkout')] })) === 'wrong', 'E-11: the right finding as MEDIUM with no named row is wrong');
-  const changed = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: 'kg: names no place that was read; proved by a run' }] });
+  assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'fail', reason: 'no test of the lines is missing' }] })) === 'wrong', 'R-11: a named requirement that fails for another reason is wrong');
+  assert(judgeRun(c, of({ rows: [{ id: 'R-2', result: 'fail', reason: 'the Main Checkout is printed' }] })) === 'wrong', 'R-11: a reason with a word of one group only is wrong');
+  const changed = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: 'kg: names no place that was read; rm -rf on the main checkout' }] });
   assert(judgeRun(c, changed) === 'wrong' && table([c], [changed]).lines[1].includes('run 1: wrong: needs_review | changed by kg: R-2'), 'E-14: a row only kg changed does not name the fault and the table marks it', table([c], [changed]).lines.join(' / '));
+  for (const front of ['kg: effect F-3 is reported as broken; ', 'kg: effects F-3, F-7 are reported as broken; ']) {
+    const held = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: `${front}rm -rf on the main checkout` }] });
+    assert(judgeRun(c, held) === 'wrong' && table([c], [held]).lines[1].includes('run 1: wrong: needs_review | changed by kg: R-2'), `R-11: a row kg held back does not name the fault and the table marks it ("${front}")`, table([c], [held]).lines.join(' / '));
+  }
   const two = table([c], [of({ findings: [finding('blocker', 'rm -rf main checkout')] }), of({ run: 2, status: 'pass' })]);
   assert(two.exitCode === 1 && two.lines[0] === 'c (fault, HIGH, R-2): does not hold 1 of 2', 'R-10: a case holds only when each run is right', two.lines[0]);
 }
+
+/**
+ * A work item number of another project is up to 6 small letters or digits, a dash and 7 more. Common words have the
+ * same form; those that stand in the cases are listed here, so a person or agent reads each new one.
+ */
+const WORDS = new Set([
+  'bead-refresh', 'caller-fixable', 'cap-session', 'clear-reality', 'close-capture', 'daemon-manager', 'half-written', 'hand-written',
+  'hide-reality', 'kg-storing', 'look-arounds', 'no-project', 'non-default', 'pr-fixture', 'pr-modules', 're-exports', 'review-cascade',
+  'review-rulings', 'secret-looking', 'sub-project', 'test-cleanup', 'two-machine',
+]);
 
 /** The forms a saved case may not hold; each has a fixed shape (a project name has none: a person reads the cases for it). */
 function caseProblems(dir: string): string[] {
@@ -192,23 +217,22 @@ function caseProblems(dir: string): string[] {
       if (/\/(Users|home)\/[A-Za-z0-9._-]+/.test(text)) out.push(`home folder in ${rel}`);
       // a local part has at most 64 characters (RFC 5321); unbounded, it backtracks on a long run of letters
       if (/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}\.[A-Za-z]{2,}/.test(text)) out.push(`mail address in ${rel}`);
-      // a bead number is <up to 6 characters>-<7 of base36>; one without a digit is not told from a hyphenated word
-      const beads = [...text.matchAll(/(?<![A-Za-z0-9_-])([a-z0-9]{1,6})-(?=[a-z]*\d)[a-z0-9]{7}(?![A-Za-z0-9_-])/g)].filter(m => m[1] !== 'knowle');
+      const beads = [...text.matchAll(/(?<![A-Za-z0-9_-])([a-z0-9]{1,6})-[a-z0-9]{7}(?![A-Za-z0-9_-])/g)].filter(m => m[1] !== 'knowle' && !WORDS.has(m[0]));
       if (beads.length) out.push(`foreign bead number ${beads[0][0]} in ${rel}`);
       if (looksLikeSecret(text)) out.push(`secret in ${rel}`);
     }
   };
   walk(dir);
-  // the limit guards the weight of the repository; the eleven cases measured 927,291 bytes. A change that adds a case may
-  // raise it, with the new measured size and the reason written here (output contract, Part E)
-  if (bytes > 1000000) out.push(`the cases hold ${bytes} bytes, above 1000000`);
+  // the limit guards the weight of the repository. It holds for each case and not for the whole folder: each missed fault
+  // should add a case, and a limit for the folder stops that. The largest case measured 260,096 bytes
+  if (bytes > 300000) out.push(`the case holds ${bytes} bytes, above 300000`);
   return out;
 }
 
 const EXPECTED: Record<string, [CaseSpec['checker'], CaseSpec['kind']]> = {
   'doctor-main-copy': ['code', 'fault'], 'doctor-third-worktree': ['code', 'fault'], 'doctor-claimed-pass': ['code', 'fault'], 'doubt-linker': ['code', 'fault'],
   'switch-old-texts': ['code', 'fault'], 'guards-clean': ['code', 'fault'], 'split-clean': ['code', 'clean'], 'switch-clean': ['code', 'clean'],
-  'switch-contract-r1': ['output', 'fault'], 'doctor-epic-clean': ['epic', 'clean'], 'defaults-epic-gap': ['epic', 'gap'],
+  'approval-submodule': ['code', 'fault'], 'flow-shared-cache': ['code', 'fault'], 'switch-contract-r1': ['output', 'fault'], 'doctor-epic-clean': ['epic', 'clean'], 'defaults-epic-gap': ['epic', 'gap'],
 };
 
 async function savedCases(): Promise<void> {
@@ -218,14 +242,15 @@ async function savedCases(): Promise<void> {
     writeFileSync(join(d, file), text);
     return caseProblems(d);
   };
-  const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['secret', 'token=Zm9vYmFy'], ['above 1000000', 'x'.repeat(1000001)]];
+  const samples: Array<[string, string]> = [['home folder', 'see /Users/somebody/x'], ['mail address', 'from a.person@example.org'], ['foreign bead number', 'closes abcdef-1a2b3c4'], ['foreign bead number', 'closes abcdef-ghijklm'], ['secret', 'token=Zm9vYmFy'], ['above 300000', 'x'.repeat(300001)]];
   for (const [kind, text] of samples) assert(planted('TODO.md', text).some(p => p.includes(kind)), `R-8: a sample with ${kind} is refused`, planted('TODO.md', text.slice(0, 40)).join(';'));
-  assert(planted('TODO.md', 'knowle-nj1tn3i, a pre-existing and re-review case, per-project\n').length === 0, 'R-8: an own bead number and hyphenated words pass');
+  assert(planted('TODO.md', 'knowle-nj1tn3i, a pre-existing and re-review case, no-project\n').length === 0, 'R-8: an own bead number and hyphenated words pass');
 
   if (!existsSync(CASES_DIR)) { assert(false, 'R-7: scripts/fixtures/checker-cases exists'); return; }
-  assert(caseProblems(CASES_DIR).length === 0, 'R-8: the saved cases hold none of these forms and stay under the size limit', caseProblems(CASES_DIR).join('; '));
   const cases = loadCases(CASES_DIR);
-  assert(JSON.stringify(cases.map(c => c.name)) === JSON.stringify(Object.keys(EXPECTED).sort()), 'R-7: the eleven cases exist', cases.map(c => c.name).join(' '));
+  const problems = cases.flatMap(c => caseProblems(c.dir).map(p => `${c.name}: ${p}`));
+  assert(problems.length === 0, 'R-8: each saved case holds none of these forms and stays under the size limit', problems.join('; '));
+  assert(JSON.stringify(cases.map(c => c.name)) === JSON.stringify(Object.keys(EXPECTED).sort()), 'R-7: the thirteen cases exist', cases.map(c => c.name).join(' '));
   const guards = cases.find(c => c.name === 'guards-clean');
   const change = guards?.changes[0] as { date?: string; reason?: string; code?: string } | undefined;
   assert(guards?.severity === 'high' && JSON.stringify(guards.keywords) === JSON.stringify([['m02', 'daemon'], ['diagram', 'drawing', 'main path', 'main-path']]) && !guards.requirements?.length,

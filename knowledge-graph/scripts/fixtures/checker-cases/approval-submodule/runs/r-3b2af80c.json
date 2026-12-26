@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-2"
+  ],
+  "command": "npx tsx scripts/approvals-switch-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T02:13:40.500Z",
+  "duration_ms": 181609,
+  "output_sha256": "c956d19607e2b8ff63a35c3ac337b09792b0ad892f7dc048c40b97512eea914d",
+  "output_bytes": 10065,
+  "tail": "📋 R-8: a running wait ends when its question is closed\n  ✅ R-8: the wait prints the reason and exits 1\n  ✅ R-8: E-8: a replaced question ends with replaced by, as before\n\n📋 E-5, E-16: the function itself\n  ✅ R-10: E-5: a question answered before the lock keeps its answer\n  ✅ R-17: E-16: a working copy on a disk that is not attached keeps a question without a packet open\n  ✅ R-17: E-16 (packet): the packet's branch on a disk that is not attached keeps the question open\n\n📋 E-6: the user file of this computer\n  ✅ R-6: E-6: the user file raises output to owner: the question stays open\n\n📋 R-11: a closed question is not an approval\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-g-r11-I71zEA/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-g-r11-I71zEA/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-g-r11-OpvAmC/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-g-r11-OpvAmC/work\n  ✅ R-11: after the close and output owner again the commit is refused with none is asked\n\n106 passed, 0 failed",
+  "diff_hash": "sha256:71106b80b557408f5070daf561771a91a96741e916068802d746e85a2d22182c",
+  "head_sha": "df00b5293f2ec52bae95085ee1596fddbffe9338",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-3b2af80c"
+}

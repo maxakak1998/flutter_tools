@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-1"
+  ],
+  "command": "npx tsx scripts/pr-hook-cross-project-test.ts",
+  "exit_code": 1,
+  "started_at": "2026-12-25T02:29:33.728Z",
+  "duration_ms": 143694,
+  "output_sha256": "d290a139afd2bbb3730f75207baac4889735a14f7563a51e2ee28eb7f5ac5b5e",
+  "output_bytes": 18372,
+  "tail": "  ❌ R-1 / AC-1: main says owner, worktree agent: git -C from main answers as inside — 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn want 0|\n  ❌ R-1 / AC-1: cd <worktree> && git commit from main answers as inside — 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn want 0|\n  ❌ E-2: a subfolder of the worktree gets the worktree's answer — 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn want 0|\n  ❌ E-1: from another linked worktree the target worktree's settings decide — 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn want 0|\n  ❌ R-1 / AC-2: main says agent, worktree owner: git -C from main answers as inside — 0| want 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn\n  ✅ R-4 / AC-11: main agent, the branch's worktree owner: the worktree's hand-over setting decides\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc12-zB2ncw/work\n  ✅ R-4 / AC-11: main owner, the branch's worktree agent: the worktree's hand-over setting decides\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc13-GohgAP/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc13-GohgAP/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc13-5qXTaB/work\n  ✅ E-21 / R-14: the main copy's switch decides\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc14-ZuWbAK/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc14-ZuWbAK/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc14-dhnjni/work\n  ✅ E-25 / R-14: the never-pushed line names the main copy's remote\n\n📋 R-5: a session in a folder with no kg project\n  ✅ R-5 / AC-12: not checked\n\n📋 R-8: the docs name the rule\n  ✅ EV-5: pr-flow.md holds the head line text\n  ✅ EV-5: pr-flow.md names both out-of-scope cases\n\n47 passed, 17 failed",
+  "diff_hash": "sha256:d22d25b0257e281381ee95434444cb37aad00be49e135574dbbcc3c39f30ec1b",
+  "head_sha": "a51225d8970dad25f43d3d44d453bdadce912744",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-c03a21db"
+}

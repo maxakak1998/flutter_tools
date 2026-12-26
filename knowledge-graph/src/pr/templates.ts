@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { canonicalJson, git, sha256Hex } from './diff-hash.js';
+import { splitRow } from './roles-parse.js';
 
 export interface ListDecl { marker: 'bullet' | 'checkbox'; id_prefix: string; serves?: string[]; id_scope?: 'phase' }
 export interface PartDecl { role: string; line_prefix?: string; required?: boolean; list?: ListDecl }
@@ -31,6 +32,8 @@ export interface OutputDecl {
   issues?: { heading: string; severities: { key: string; word: string; blocking: boolean }[]; fields: { role: string; line_prefix: string }[]; none_text?: string };
   missing_evidence?: { heading: string; none_text?: string };
   summary?: { heading: string };
+  /** Switches on the first run that lists the effects, and the table of the answer that judges them (effects.ts). */
+  effects?: { heading: string; columns: ColumnDecl[]; none_word: string };
 }
 export interface RolesFile {
   file: string; title?: { line: string }; section_order?: 'declared' | 'any';
@@ -229,6 +232,14 @@ function checkT2(name: string, roles: RolesFile, text: string, push: (r: string,
       for (const c of o.requirement_table.columns) if (!cells.includes(c.header)) push('T2', file, `table header "${c.header}" is declared but not in the text`);
       const words = o.requirement_table.places?.capture_words;
       if (words !== undefined && (!words || !text.includes(words))) push('T2', file, `capture words "${words}" are declared but not in the text`);
+    }
+    if (o.effects) {
+      const { heading, columns, none_word: word } = o.effects;
+      // the table is part of a rule, not of the required output: its heading and word stand inside sentences
+      if (!text.includes(heading)) push('T2', file, `heading "${heading}" is declared but not in the text`);
+      const rows = lines.filter(l => l.text.trimStart().startsWith('|')).map(l => splitRow(l.text));
+      for (const c of columns) if (!rows.some(cells => cells.includes(c.header))) push('T2', file, `table header "${c.header}" is declared but not in the text`);
+      if (!new RegExp(`\\b${word}\\b`).test(text)) push('T2', file, `none word "${word}" is declared but not in the text`);
     }
   }
 }

@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-7"
+  ],
+  "steps": "gh pr checks 136; gh run view 51710631657 --json status,conclusion,headSha",
+  "by": "session:fd488e75-e0f1-4244-bd30-48a40d093ebc",
+  "file_name": "evidence/48febbe9-bd-ev7.txt",
+  "file_kind": "log",
+  "file_sha256": "48febbe924e274c1db73e0ab24b21c2d494a481b60b86ae549b27448be5ef75b",
+  "file_bytes": 285,
+  "exit_code": 0,
+  "started_at": "2026-12-25T02:53:36.981Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:71106b80b557408f5070daf561771a91a96741e916068802d746e85a2d22182c",
+  "head_sha": "d64b530268974edf01740be0d3ff47646cc40124",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-b0f5536c"
+}

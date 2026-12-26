@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-5"
+  ],
+  "steps": "In knowledge-graph/ of the packet worktree, save the replay.sh section of this file as /tmp/bd-ev5/replay.sh and run: bash /tmp/bd-ev5/replay.sh (all fixtures are temp folders with their own HOME)",
+  "by": "session:fd488e75-e0f1-4244-bd30-48a40d093ebc",
+  "file_name": "evidence/ebdbc2b3-ev5-capture.txt",
+  "file_kind": "log",
+  "file_sha256": "ebdbc2b39c9054c65b498fff9c20ea7382e910fd374c54f89d3ad39cf0ebb63c",
+  "file_bytes": 2184,
+  "exit_code": 0,
+  "started_at": "2026-12-25T02:21:07.964Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:71106b80b557408f5070daf561771a91a96741e916068802d746e85a2d22182c",
+  "head_sha": "df00b5293f2ec52bae95085ee1596fddbffe9338",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-06d4ab87"
+}

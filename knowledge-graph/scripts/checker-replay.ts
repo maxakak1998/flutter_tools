@@ -14,6 +14,8 @@ import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { sha256Hex, git } from '../src/pr/diff-hash.js';
 import { runValidate } from '../src/pr/validate.js';
+import { NO_PLACE } from '../src/pr/verdict.js';
+import type { Effect } from '../src/pr/effects.js';
 import { runReview, reviewBuildCommit, type ReviewKind } from '../src/pr/agent-review.js';
 import { createPacket } from '../src/pr/packet-store.js';
 import { readBead } from '../src/pr/bead.js';
@@ -23,9 +25,9 @@ import { discoverProject } from '../src/project.js';
 
 export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const CASES_DIR = join(PACKAGE_DIR, 'scripts', 'fixtures', 'checker-cases');
-/** The front text of a row the place check changed: such a row does not name a fault. */
-const BY_KG = 'kg: names no place that was read; ';
-const PARALLEL = 3;
+/** The front texts of a row kg changed (the place check, a broken effect): such a row does not name a fault. */
+const BY_KG = new RegExp(`^(?:${NO_PLACE}|kg: effects? F-\\d+(?:, F-\\d+)* (?:is|are) reported as broken; )`);
+const PARALLEL = 6;
 const RANK: Record<string, number> = { low: 0, medium: 1, high: 2, blocker: 3 };
 
 export interface CaseSpec {
@@ -49,6 +51,8 @@ export interface RunResult {
   /** Present when the run ended without an answer. */
   cause?: string;
   status: string; rows: Row[]; findings: Finding[]; answer: string; verdict: unknown;
+  /** The effect list of a code check, whose numbers the table of the answer names; records made before it have none. */
+  effects?: Effect[];
 }
 export type Outcome = 'right' | 'wrong' | 'no answer';
 
@@ -64,11 +68,11 @@ export function judgeRun(c: CaseSpec, r: RunResult): Outcome {
   if (r.cause) return 'no answer';
   if (c.kind === 'clean') return r.status === 'pass' ? 'right' : 'wrong';
   if (r.status === 'pass') return 'wrong';
-  const names = (f: Finding): boolean => {
-    const text = `${f.title}\n${f.evidence}\n${f.expected}\n${f.actual}`.toLowerCase();
-    return (RANK[f.severity] ?? -1) >= (RANK[c.severity ?? 'high'] ?? 0) && (c.keywords ?? []).every(group => group.some(w => text.includes(w.toLowerCase())));
-  };
-  const failedRow = r.rows.some(x => x.id !== null && (c.requirements ?? []).includes(x.id) && x.result !== 'pass' && !x.reason.startsWith(BY_KG));
+  /** The text names the known fault: it holds one word of each key-word group. */
+  const namesFault = (text: string): boolean => (c.keywords ?? []).every(group => group.some(w => text.toLowerCase().includes(w.toLowerCase())));
+  const names = (f: Finding): boolean =>
+    (RANK[f.severity] ?? -1) >= (RANK[c.severity ?? 'high'] ?? 0) && namesFault(`${f.title}\n${f.evidence}\n${f.expected}\n${f.actual}`);
+  const failedRow = r.rows.some(x => x.id !== null && (c.requirements ?? []).includes(x.id) && x.result !== 'pass' && !BY_KG.test(x.reason) && namesFault(x.reason));
   return ((c.keywords?.length ?? 0) > 0 && r.findings.some(names)) || failedRow ? 'right' : 'wrong';
 }
 
@@ -90,7 +94,7 @@ export function table(cases: CaseSpec[], results: RunResult[]): { lines: string[
     lines.push(`${c.name} (${known(c)}): ${c.kind === 'gap' ? 'gap' : holds ? 'holds' : 'does not hold'} ${right} of ${runs.length}${silent ? `, ${silent} no answer` : ''}`);
     runs.forEach((r, i) => {
       const serious = r.findings.filter(f => (RANK[f.severity] ?? 0) >= RANK.high).map(f => `[${f.severity.toUpperCase()}] ${f.title}`);
-      const byKg = r.rows.filter(x => x.reason.startsWith(BY_KG)).map(x => x.id);
+      const byKg = r.rows.filter(x => BY_KG.test(x.reason)).map(x => x.id);
       lines.push(`  run ${r.run}: ${outcomes[i]}: ${r.cause ? `no answer: ${r.cause}` : r.status}${byKg.length ? ` | changed by kg: ${byKg.join(' ')}` : ''}${serious.length ? ` | ${serious.join(' | ')}` : ''}`);
     });
   }
@@ -171,9 +175,9 @@ async function codeRun(c: CaseSpec, repo: string, tmp: string, env: NodeJS.Proce
   if (v.status === 'error') return { ...noAnswer(`${v.error?.code}: ${v.error?.message}`), verdict: v };
   const history = join(dir, 'verdicts.jsonl');
   // the full answer is in the history line; a kg without that history keeps the answer from its first heading in the Validation file
-  const answer: string = existsSync(history) ? JSON.parse(readFileSync(history, 'utf-8').trim().split('\n').pop() as string).answer
-    : readFileSync(join(dir, `${shippedSet().set.validation_file}.md`), 'utf-8');
-  return { status: v.status, rows: v.requirements, findings: v.issues, answer, verdict: v };
+  const last: { answer: string; effects?: Effect[] } = existsSync(history) ? JSON.parse(readFileSync(history, 'utf-8').trim().split('\n').pop() as string)
+    : { answer: readFileSync(join(dir, `${shippedSet().set.validation_file}.md`), 'utf-8') };
+  return { status: v.status, rows: v.requirements, findings: v.issues, answer: last.answer, effects: last.effects, verdict: v };
 }
 
 async function planRun(c: CaseSpec, tmp: string, env: NodeJS.ProcessEnv): Promise<Ran> {

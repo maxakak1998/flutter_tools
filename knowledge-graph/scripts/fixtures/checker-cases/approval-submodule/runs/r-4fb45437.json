@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-4"
+  ],
+  "command": "npx tsx scripts/install-test.ts D2",
+  "exit_code": 0,
+  "started_at": "2026-12-25T02:19:34.913Z",
+  "duration_ms": 72323,
+  "output_sha256": "6ce4a157f6847eabf980d0b39d92e7b7cc602a213aa779f5ba0f2ab8db213225",
+  "output_bytes": 3280,
+  "tail": "  ok   D2: git runs on the test PATH\n  ok   D2: the fake claude already holds a knowledge-graph registration (from D1)\n  ok   D2 setup: kg init in the registered project\n  ok   D2: the install exits 0\n  ok   D2 (R-4): the install prints the behind project after its check line and before the Installed from line\n  ok   D2 (R-13): the install closes the open output question, after the check and before the Installed from line\n  ok   D2 (R-13): the open Epic question is left byte for byte\n  ok   D2: the local form records the folder, its HEAD and dirty=false\n  ok   D2 (E-13): ownCommit of the clean local install gives its commit\n  ok   D2 (E-13): ownCommit of a local install from a folder with an edited file is unusable, with the dirty reason\n  ok   D2: the last line says the install is not a release\n  ok   D2: the local copy leaves the package .mcp.json out too\n  ok   D2: the local form copies the source folder (no clone) and builds it\n  ok   D2: already registered: nothing added\n  ok   D2: it says the registration was left as is\n  ok   D2: jq on PATH: Homebrew not called\n  ok   D2: started outside a KG project: no doctor page\n\nResults: 47 passed, 0 failed\n",
+  "diff_hash": "sha256:71106b80b557408f5070daf561771a91a96741e916068802d746e85a2d22182c",
+  "head_sha": "df00b5293f2ec52bae95085ee1596fddbffe9338",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-4fb45437"
+}

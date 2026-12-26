@@ -1,0 +1,83 @@
+/**
+ * The effect list of the code check (knowle-8jfznq8): the question of the first run, which sees no code; the reading of
+ * its list; the reading of the table the check answers it with; and the rule that a broken effect does not stand beside
+ * a passed requirement. The heading, the columns and the none word of the table come from the step prompt's roles (PR5).
+ * No I/O, prints nothing.
+ */
+import { splitRow } from './roles-parse.js';
+import type { OutputDecl } from './templates.js';
+import type { VerdictRow } from './verdict.js';
+
+export interface Effect { number: string; requirement: string; text: string }
+export type EffectTable = NonNullable<OutputDecl['effects']>;
+
+/** The question of the first run; `goal` and `contract` are the files the two names stand for, `texts` what the question of the check holds for them. */
+export function effectsQuestion(goal: string, contract: string, texts: string): string {
+  return `Below are the goal (${goal}) and the contract (${contract}) of a change to a program. You do not see the code.
+List each single effect that the requirements [R-n] of ${contract} promise or forbid: something the program does or must not do (for example a message is sent, a row is written). Write one line for one effect. A sentence, a list or a bracket that names several effects gives one line for each. Keep the words of the requirement, and name the command, tool or state it holds for.
+Leave out what another change, another branch or a person has to do, and statements about documents, tests or the change itself. When nothing is left of a requirement, write the one line R-n | none
+Write only lines of this form and nothing else: R-n | effect
+
+${texts}`;
+}
+
+/** `R-n | text`, with an optional list mark in front and brackets around the id. */
+const LIST_LINE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?\[?\s*([A-Z]+-\d+)\s*\]?\s*\|(.*)$/;
+const NO_EFFECT = /^none\.?$/i;
+
+/** The numbered effects of a first answer, and the requirements that have no line at all. A line of an unknown id is skipped. */
+export function readEffects(output: string, requiredIds: string[]): { effects: Effect[]; missing: string[] } {
+  const seen = new Set<string>();
+  const effects: Effect[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const m = LIST_LINE.exec(line);
+    const text = m?.[2].trim();
+    if (!m || !text || !requiredIds.includes(m[1])) continue;
+    seen.add(m[1]);
+    if (!NO_EFFECT.test(text)) effects.push({ number: `F-${effects.length + 1}`, requirement: m[1], text });
+  }
+  return { effects, missing: requiredIds.filter(id => !seen.has(id)) };
+}
+
+/** A cell without the marks that only dress its words. */
+const plain = (cell: string): string => cell.replace(/[*_`]/g, '').trim();
+/** The number a row is for; of two numbers in one cell only the first counts. */
+const ROW_NUMBER = /^\[?(F-\d+)/;
+
+/** Not broken: the none word, alone or followed by a reason that starts with `(`, `;`, `:` or `.`. */
+function isNone(cell: string, word: string): boolean {
+  return cell.toLowerCase().startsWith(word.toLowerCase()) && /^\s*(?:$|[(;:.])/.test(cell.slice(word.length));
+}
+
+/**
+ * The table under its heading, up to the next heading of the answer: the numbers that have no full row, and the numbers
+ * with a broken row. A full row has at least the declared columns and no empty cell; a `|` inside backticks is code and
+ * splits no cell.
+ */
+export function readEffectTable(answer: string, table: EffectTable, headings: string[], effects: Effect[]): { missing: string[]; broken: Set<string> } {
+  const full = new Set<string>();
+  const broken = new Set<string>();
+  let inside = false;
+  for (const line of answer.split('\n').map(l => l.trim())) {
+    if (line === table.heading) inside = true;
+    else if (headings.includes(line)) inside = false;
+    if (!inside || !line.startsWith('|')) continue;
+    const cells = splitRow(line.replace(/`[^`]*`/g, code => code.replace(/\|/g, ' ')));
+    const number = ROW_NUMBER.exec(plain(cells[0]))?.[1];
+    const last = plain(cells[cells.length - 1]);
+    if (!number || cells.length < table.columns.length || !last) continue;
+    if (!isNone(last, table.none_word)) broken.add(number);
+    if (cells.every(c => c)) full.add(number);
+  }
+  return { missing: effects.map(e => e.number).filter(n => !full.has(n)), broken };
+}
+
+/** A passed requirement with a broken effect becomes not_proven, with the numbers in front of its reason. Other rows are unchanged. */
+export function holdBack(rows: VerdictRow[], effects: Effect[], broken: Set<string>): VerdictRow[] {
+  return rows.map(r => {
+    const hit = effects.filter(e => e.requirement === r.id && broken.has(e.number)).map(e => e.number);
+    if (r.result !== 'pass' || !hit.length) return r;
+    const which = hit.length === 1 ? `effect ${hit[0]} is` : `effects ${hit.join(', ')} are`;
+    return { ...r, result: 'not_proven', reason: `kg: ${which} reported as broken; ${r.reason}` };
+  });
+}

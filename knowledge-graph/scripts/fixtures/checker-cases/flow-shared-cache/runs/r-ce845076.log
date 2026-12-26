@@ -1,0 +1,44 @@
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-whole-write-dskrhO/data/knowledge
+
+📋 R-9: each file kind
+  ✅ R-9: a chunk: the open reader gets the old text, a new one the new text
+  ✅ R-9: an edge: the open reader gets the old text, a new one the new text
+  ✅ R-9: an attachment: the open reader gets the old text, a new one the new text
+[knowledge-graph] exportAll: exported 2 chunks, 1 edges to $TMPDIR/kg-whole-write-dskrhO/sync
+  ✅ R-9: the manifest, written by the export: the open reader gets the old text, a new one the new text
+  ✅ R-9: the manifest, written by the self-write ledger: the open reader gets the old text, a new one the new text
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 1 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ✅ R-9: the manifest, written by the import: the open reader gets the old text, a new one the new text
+[knowledge-graph] persistConflicts: wrote 1 conflict(s) to .conflicts.json
+  ✅ R-9: the conflict list: the open reader gets the old text, a new one the new text
+[knowledge-graph] removeConflict: 1 conflict(s) remaining after resolving 33333333-a
+  ✅ R-9: the conflict list after a resolve: the open reader gets the old text, a new one the new text
+  ✅ R-10 / AC-8: no .write-*.tmp file is left
+
+📋 R-10: the import gate still takes kg's own saves for its own
+[knowledge-graph] exportAll: exported 2 chunks, 1 edges to $TMPDIR/kg-whole-write-dskrhO/sync
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+  ✅ R-10: our own saves leave the gate closed
+
+📋 E-13: a save that fails
+  ✅ E-13: the error reaches the caller and no .write-*.tmp is left
+
+📋 E-14: two programs save the same file
+  ✅ E-14: the second files have different names and the file at the end parses
+
+📋 R-10: git ignores a second file a crash left
+  ✅ R-10 / AC-8: ignored after ensureGitignoreEntries
+  ✅ R-10: this repository ignores it too
+
+📋 R-12: the docs
+  ✅ R-12: pr-flow.md: settings per action and the X4 folder options
+  ✅ R-12: sync.md and artifacts-install.md: whole files and the ignore line
+  ✅ R-12: artifacts-install.md and the doctor row of docs/cli.md: the new doctor line
+  ✅ R-12: testing.md and key-files.md
+  ✅ R-12: module M06 lists the new file
+[knowledge-graph] KuzuStorage closed
+
+19 passed, 0 failed

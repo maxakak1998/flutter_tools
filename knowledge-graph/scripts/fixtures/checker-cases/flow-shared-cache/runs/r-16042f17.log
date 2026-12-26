@@ -1,0 +1,201 @@
+pr-newer-build-test
+
+📋 Part A: the hook hand-off
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-b0ZYuU/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-b0ZYuU/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-hTa0jX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-hTa0jX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-hTa0jX/work
+  ✅ E-1: gh pr ready 1 blocked by a lint violation: the installed kg blocks (no candidate yet)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-hTa0jX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-hTa0jX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-hTa0jX/work
+  ✅ E-1: gh pr ready 1 blocked by a lint violation: a passing newer build lifts the block
+  ✅ E-1: gh pr ready 1 blocked by a lint violation: one hand-off line naming both commits and the ids
+  ✅ E-1: gh pr ready 1 blocked by a lint violation: the child's own lines are kept
+  ✅ E-1: gh pr ready 1 blocked by a lint violation: one newer-build record in the packet
+  ✅ E-1: gh pr ready 1 blocked by a lint violation: one pr_gate_newer_build event naming both commits and the ids
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-hTa0jX/work
+  ✅ E-12: the evidence sync writes the hand-off into the proof notes
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-XiUpTC/work
+[... 18 lines cut from this case ...]
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-IcYUmc/work
+  ✅ E-4: a blocking newer build keeps code 2 with only its own lines
+  ✅ E-4: nothing is recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ZwXGqP/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ZwXGqP/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ZwXGqP/work
+  ✅ E-5 no stamp: the installed block stands
+  ✅ E-5 no stamp: one "not used" line giving the reason
+  ✅ E-5 no stamp: no child ran
+  ✅ E-5 no stamp: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-JSddyp/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-JSddyp/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-JSddyp/work
+  ✅ E-5 the stamp is for another commit than HEAD: the installed block stands
+  ✅ E-5 the stamp is for another commit than HEAD: one "not used" line giving the reason
+  ✅ E-5 the stamp is for another commit than HEAD: no child ran
+  ✅ E-5 the stamp is for another commit than HEAD: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-oITJQ6/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-oITJQ6/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-oITJQ6/work
+  ✅ E-5 the build had unclean inputs (an uncommitted or untracked source edit): the installed block stands
+  ✅ E-5 the build had unclean inputs (an uncommitted or untracked source edit): one "not used" line giving the reason
+  ✅ E-5 the build had unclean inputs (an uncommitted or untracked source edit): no child ran
+  ✅ E-5 the build had unclean inputs (an uncommitted or untracked source edit): nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-Cffh7V/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-Cffh7V/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-Cffh7V/work
+  ✅ E-5 a dist file was edited after the stamp: the installed block stands
+  ✅ E-5 a dist file was edited after the stamp: one "not used" line giving the reason
+  ✅ E-5 a dist file was edited after the stamp: no child ran
+  ✅ E-5 a dist file was edited after the stamp: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-zdPWjy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-zdPWjy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-zdPWjy/work
+  ✅ E-5 the own commit equals the candidate commit: the installed block stands
+  ✅ E-5 the own commit equals the candidate commit: one "not used" line giving the reason
+  ✅ E-5 the own commit equals the candidate commit: no child ran
+  ✅ E-5 the own commit equals the candidate commit: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-Lgov4s/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-Lgov4s/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-Lgov4s/work
+  ✅ E-5 the own commit is not an ancestor (an older judge cannot be the newer one): the installed block stands
+  ✅ E-5 the own commit is not an ancestor (an older judge cannot be the newer one): one "not used" line giving the reason
+  ✅ E-5 the own commit is not an ancestor (an older judge cannot be the newer one): no child ran
+  ✅ E-5 the own commit is not an ancestor (an older judge cannot be the newer one): nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ie7x9R/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ie7x9R/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ie7x9R/work
+  ✅ E-5 the own commit is unknown to the repository: the installed block stands
+  ✅ E-5 the own commit is unknown to the repository: one "not used" line giving the reason
+  ✅ E-5 the own commit is unknown to the repository: no child ran
+  ✅ E-5 the own commit is unknown to the repository: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-qUfSXQ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-qUfSXQ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-qUfSXQ/work
+  ✅ E-5 the installed kg came from a dirty folder: the installed block stands
+  ✅ E-5 the installed kg came from a dirty folder: one "not used" line giving the reason
+  ✅ E-5 the installed kg came from a dirty folder: no child ran
+  ✅ E-5 the installed kg came from a dirty folder: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ynLGsH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ynLGsH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ynLGsH/work
+  ✅ E-5 the installed kg knows nothing of its own commit: the installed block stands
+  ✅ E-5 the installed kg knows nothing of its own commit: one "not used" line giving the reason
+  ✅ E-5 the installed kg knows nothing of its own commit: no child ran
+  ✅ E-5 the installed kg knows nothing of its own commit: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-9E3fhi/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-9E3fhi/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-9E3fhi/work
+  ✅ E-5: a remote install record identifies the own commit and the hand-off runs
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-qSbNJN/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-qSbNJN/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-qSbNJN/work
+  ✅ E-5: a clean own stamp and no install record identifies the own commit and the hand-off runs
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-goDdRJ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-goDdRJ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-goDdRJ/work
+  ✅ E-5: a local install record that is clean identifies the own commit and the hand-off runs
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ECC7PC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ECC7PC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-ECC7PC/work
+  ✅ E-6: the installed judgment passes and a qualifying candidate exists: code 0, no child run, no line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-LdVa65/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-LdVa65/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-LdVa65/work
+  ✅ E-7 exit1: the installed block stands with one "gave no answer" line
+  ✅ E-7 exit1: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-2GkqRu/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-2GkqRu/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-2GkqRu/work
+  ✅ E-7 internal: the installed block stands with one "gave no answer" line
+  ✅ E-7 internal: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-m8TlTe/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-m8TlTe/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-m8TlTe/work
+  ✅ E-7 sleep: the installed block stands with one "gave no answer" line
+  ✅ E-7 sleep: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-mIhV21/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-mIhV21/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-mIhV21/work
+  ✅ E-7 signal: the installed block stands with one "gave no answer" line
+  ✅ E-7 signal: nothing recorded
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-S9Awie/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-S9Awie/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-S9Awie/work
+  ✅ E-8: the child gets `change gate --hook --no-handoff`
+  ✅ E-8: stdin holds the same command, cwd and session id
+  ✅ E-8: the child runs in the hook cwd and without CLAUDE_PROJECT_DIR
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-S9Awie/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-S9Awie/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-S9Awie/work
+  ✅ E-8: deps.handoff === false runs no child and adds no line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-mwthU3/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-mwthU3/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-mwthU3/work
+  ✅ E-9: a package.json of another package: installed block, no added line, no child run
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-w4tTNU/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-w4tTNU/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-w4tTNU/work
+  ✅ E-9: no dist/cli.js: installed block, no added line, no child run
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-gai3AP/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-gai3AP/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-gai3AP/work
+  ✅ E-9: blocks on two branches in two folders: installed block, no child run
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-drhtwq/work
+  ✅ E-22 / R-6: the newer build in the worktree judges the whole line and lifts the block
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-g5u5jo/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-g5u5jo/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-g5u5jo/work
+  ✅ E-14: KG_INSTALL_SOURCE_FILE (process.env and deps.env) does not pick the own commit: no child, the dirty reason
+  ✅ E-15: the built `change gate --hook --no-handoff` exits 2 with the block lines
+  ✅ E-15: it ran no child and printed no hand-off line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-TF1izD/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-TF1izD/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-TF1izD/work
+  ✅ R-8: after a hand-off the installed build leaves the ready record to the newer build
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-zphhJl/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-zphhJl/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-zphhJl/work
+  ✅ R-8: the installed build blocked gh pr ready: after the hand-off it wrote no ready record itself
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-zphhJl/work
+  ✅ R-8: the newer build lets gh pr ready through and its ready record holds the branch's S3 measure
+
+📋 Part B: the close hand-off
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-IwNNKN/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-IwNNKN/work
+  ✅ E-10: a failing installed lint and a candidate whose lint exits 0: the close params hold packet_lint_passed
+  ✅ E-10: one newer-build record naming the close
+  ✅ E-10: the child runs `change lint --complete --packet <id>` in the folder with the session id
+  ✅ E-10: one activity event
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-IwNNKN/work
+  ✅ E-12: the evidence sync writes the close hand-off into the proof notes
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-V9eNzC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-V9eNzC/work
+  ✅ E-10: the candidate exits 1: the refusal holds its first five lines
+  ✅ E-10: nothing recorded when it refuses
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-8RMmkK/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-8RMmkK/work
+  ✅ E-10: a candidate that does not qualify: today's refusal plus the "not used" text, no child
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-pts2dX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-pts2dX/work
+  ✅ E-10 exit3: today's refusal plus one "gave no answer" text
+  ✅ E-10 exit3: no newer-build record
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-0z6HvW/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-0z6HvW/work
+  ✅ E-10 block: today's refusal plus one "gave no answer" text
+  ✅ E-10 block: no newer-build record
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-0M3NTw/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-0M3NTw/work
+  ✅ E-10 sleep: today's refusal plus one "gave no answer" text
+  ✅ E-10 sleep: no newer-build record
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-3Yia8W/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-3Yia8W/work
+  ✅ E-10 signal: today's refusal plus one "gave no answer" text
+  ✅ E-10 signal: no newer-build record
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-26JyyV/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-newer-build-26JyyV/work
+  ✅ E-10: the installed lint passes and a qualifying candidate exists: the close goes ahead, no child run, nothing recorded
+
+99 passed, 0 failed

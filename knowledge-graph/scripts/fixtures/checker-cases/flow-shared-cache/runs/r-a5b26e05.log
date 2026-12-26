@@ -1,0 +1,78 @@
+
+📋 E-1: the worktree kg folder is a link to the main one
+  ✅ E-1: no line
+  ✅ E-9: from inside the E-1 worktree, no line
+
+📋 E-2: only the worktree data folder is a link to the main one
+  ✅ E-2: no line
+
+📋 E-3: the main data folder is a link to the worktree data folder
+  ✅ E-3: no line
+
+📋 E-4: the worktree kg folder links to an archive with its own config.json
+  ✅ E-4: the linked line, no rm
+  ✅ E-9: the same line from inside the E-4 worktree
+
+📋 E-5: the worktree data folder links to another folder
+  ✅ E-5: the linked line
+
+📋 E-6: no project in the main checkout, two worktrees each with their own
+  ✅ E-6: no line about the other worktree (from a)
+  ✅ E-6: no line about the other worktree (from b)
+
+📋 E-7: the worktree config.json is not valid JSON
+  ✅ E-7: no line
+
+📋 E-8: a data folder and no config.json is a leftover; exit code and files
+  ✅ before the leftover: no line
+  ✅ E-8: the leftover line
+  ✅ exit code is 0 without and with the leftover line
+  ✅ doctor deleted nothing
+  ✅ E-9: the same line from inside the leftover worktree
+  ✅ the printed path lies in the temp folder and is its own real path
+  ✅ deleting that path leaves the main database file
+
+📋 exit code with a linked line, and nothing deleted
+  ✅ exit code is 0 without and with the linked line
+  ✅ doctor deleted nothing behind the link
+
+📋 E-10: the project in a subfolder that one worktree links elsewhere
+  ✅ E-10: the linked line
+
+📋 E-11: the checked project is in a worktree, a second one links to it
+  ✅ E-11: no line about the second worktree
+
+📋 E-12: another project whose data folder is a link
+  ✅ E-12: no line
+
+📋 the main checkout is not a worktree: its database gets no line
+  ✅ the main checkout has data and no config.json, the project is in a worktree: no line
+
+📋 flow-faults E-15: no project in the main copy, C's data folder is a link to B's leftover one
+  ❌ E-15: the new line names C, no delete command — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-jUujFr/e15/wt-b/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-jUujFr/e15/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)","  ! Worktree database: linked database folder in a worktree: $TMPDIR/kg-doctor-link-jUujFr/e15/wt-c/.knowledge-graph/data leads to $TMPDIR/kg-doctor-link-jUujFr/e15/wt-b/.knowledge-graph/data (2 MB) | fix: check who uses that folder before you remove anything; another project may use it (kg deletes nothing)"] [knowledge-graph] Discovered project "a" at $TMPDIR/kg-doctor-link-jUujFr/e15/wt-a
+
+
+📋 flow-faults E-16: C's link leads inside B's data folder
+  ❌ E-16: the new line, no delete command — ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-jUujFr/e16/wt-b/.knowledge-graph/data (4 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-jUujFr/e16/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)","  ! Worktree database: linked database folder in a worktree: $TMPDIR/kg-doctor-link-jUujFr/e16/wt-c/.knowledge-graph/data leads to $TMPDIR/kg-doctor-link-jUujFr/e16/wt-b/.knowledge-graph/data/inner (2 MB) | fix: check who uses that folder before you remove anything; another project may use it (kg deletes nothing)"]
+
+📋 flow-faults E-17: the main copy holds the project
+  ❌ E-17: the new line for B, the linked line for C, no delete command — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-jUujFr/e17/wt-b/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-jUujFr/e17/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)","  ! Worktree database: linked database folder in a worktree: $TMPDIR/kg-doctor-link-jUujFr/e17/wt-c/.knowledge-graph/data leads to $TMPDIR/kg-doctor-link-jUujFr/e17/wt-b/.knowledge-graph/data (2 MB) | fix: check who uses that folder before you remove anything; another project may use it (kg deletes nothing)"] [knowledge-graph] Discovered project "e17" at $TMPDIR/kg-doctor-link-jUujFr/e17/main
+
+
+📋 flow-faults E-18: the main copy's own data folder is a link to B's
+  ❌ E-18: the new line names the main copy — got ["  ! Worktree database: leftover database in a worktree: $TMPDIR/kg-doctor-link-jUujFr/e18/wt-b/.knowledge-graph/data (2 MB) | fix: rm -rf '$TMPDIR/kg-doctor-link-jUujFr/e18/wt-b/.knowledge-graph/data' (the project uses the main checkout's database; kg deletes nothing)"] [knowledge-graph] Discovered project "a" at $TMPDIR/kg-doctor-link-jUujFr/e18/wt-a
+
+
+📋 R-5: the no-project line and the supported way
+  ✅ the no-project line
+  ✅ a new worktree has no kg folder
+  ✅ doctor in the worktree uses the main checkout database
+  ✅ the shared setting is read from the copy
+  ✅ git lists nothing and the folder holds only the two copies
+
+📋 R-7: the docs
+  ✅ docs/cli.md doctor row: both lines and the no-project text
+  ✅ artifacts-install.md names the supported way
+  ✅ testing.md and key-files.md name this test
+
+📊 Results: 31 passed, 4 failed

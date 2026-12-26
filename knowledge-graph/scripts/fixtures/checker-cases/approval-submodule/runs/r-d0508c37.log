@@ -1,0 +1,8 @@
+logs: $TMPDIR//kg-suite.i2TDJo
+PASS scripts/approvals-settings-test.ts 16s -
+PASS scripts/approvals-docs-test.ts 3s -
+PASS scripts/arch-map-test.ts 2s 5/0
+PASS scripts/approvals-store-test.ts 44s -
+PASS scripts/approvals-hooks-test.ts 71s -
+PASS scripts/approvals-gate-test.ts 162s -
+WALL 169s

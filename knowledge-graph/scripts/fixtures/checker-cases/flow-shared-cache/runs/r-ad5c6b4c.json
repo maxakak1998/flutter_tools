@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-11"
+  ],
+  "steps": "gh run view 51716830974 --exit-status (check: kg-ci / suite on the head of PR 138)",
+  "by": "session:7a2c5d2a-c75f-4d78-adcd-ef49ec89e574",
+  "file_name": "evidence/806e6ae7-flow-faults-EV-11-ci-suite.txt",
+  "file_kind": "log",
+  "file_sha256": "806e6ae7cf01154cc6c20ad55b4cf98f8a5246b64691da3ab7f2522ceee8f626",
+  "file_bytes": 896,
+  "exit_code": 0,
+  "started_at": "2026-12-25T03:41:38.880Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:e3bf9c650ec4b7ed8d31364f06fd7d54745f31a425d0e17173efe34840dee119",
+  "head_sha": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-ad5c6b4c"
+}

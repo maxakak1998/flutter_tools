@@ -1,0 +1,12 @@
+logs: $TMPDIR//kg-suite.Baayrs
+PASS scripts/pr-hook-parse-test.ts 58s -
+PASS scripts/sync-gate-test.ts 2s 20/0
+PASS scripts/sync-self-write-race-test.ts 1s 17/0
+PASS scripts/init-gitignore-test.ts 2s 16/0
+PASS scripts/newcomer-cli-test.ts 20s 27/0
+PASS scripts/pr-handover-cycle-test.ts 133s -
+PASS scripts/arch-map-test.ts 2s 5/0
+PASS scripts/pr-gate-hook-holes-test.ts 161s -
+PASS scripts/close-gate-test.ts 129s -
+PASS scripts/pr-hook-test.ts 547s 405/0
+WALL 550s

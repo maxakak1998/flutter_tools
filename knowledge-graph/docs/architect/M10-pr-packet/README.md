@@ -26,7 +26,7 @@ Does:
 - Project an approved Epic's TODO into step beads through the daemon
 - Start a step's runner through the launcher, the only process start
 - Read a returned review into findings and ready life_store calls
-- Run the optional local validation and write the verdict
+- Run the optional local validation (a first run lists the effects of the contract without the code, the check answers each one) and write the verdict
 
 Does not:
 
@@ -40,11 +40,13 @@ Does not:
 - `src/pr/cli.ts`
 - `src/pr/commands/**`
 - `src/pr/diff-hash.ts`
+- `src/pr/effects.ts`
 - `src/pr/config.ts`
 - `src/pr/settings.ts`
 - `src/pr/setup.ts`
 - `src/pr/bead.ts`
 - `src/pr/modules.ts`
+- `src/pr/boundaries.ts`
 - `src/pr/templates.ts`
 - `src/pr/roles-parse.ts`
 - `src/pr/render.ts`

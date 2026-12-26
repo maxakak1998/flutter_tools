@@ -1,0 +1,20 @@
+# TODO: A project that sets nothing asks the owner about the plan and the finished work, not about the output contract
+## Phase 1: Tests first
+Goal: The new rule is a test that fails on the old code. Load the skill `andrej-karpathy-skills:karpathy-guidelines` before writing code. Run `npm ci` in the worktree first when it has no `node_modules`.
+- [x] [T-1.1] In `scripts/approvals-switch-test.ts` set the built-in value checks of parts B, C and D to the new values, add R-3 and R-4 to part C, the doc checks of R-14 to part F, and a new part G for `kg projects close-asks` (temp HOME with its own `registry.json`; real linked git worktrees for R-16 to R-18); in `scripts/approvals-settings-test.ts` set the built-in values; in `scripts/install-test.ts` part D2 add an open Epic and an open output question to the registered project. Commit with no `src/` and no `install.sh` change, then record the failing run with `kg change evidence run --old-code --row EV-1 -- npx tsx scripts/approvals-switch-test.ts` and `kg change evidence run --old-code --row EV-8 -- npx tsx scripts/install-test.ts D2`. (R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-8, R-9, R-10, R-11, R-12, R-13, R-14, R-16, R-17, R-18, R-19, E-1, E-2, E-3, E-4, E-5, E-6, E-7, E-8, E-9, E-10, E-11, E-12, E-13, E-14, E-15, E-16, EV-1, EV-8)
+**Definition of Done:** EV-1 and EV-8 are old-code runs with exit 1; EV-1 has a failed line for each R id it names.
+## Phase 2: The change
+Goal: The new built-in value counts, and no question is left at an agent point after an install.
+- [x] [T-2.1] `src/pr/config.ts`: the built-in value of output and its comment. Run `scripts/approvals-settings-test.ts` and parts B, C and D of `scripts/approvals-switch-test.ts`. (R-1, R-2, R-3, R-4, R-5, EV-2, EV-3) (after T-1.1)
+- [x] [T-2.2] `closeApproval` in `src/approvals/store.ts`, the reason in `endOf` of `src/approvals/wait.ts`, the new file `src/approvals/close-asks.ts` with its entry in `docs/architect/M10-pr-packet/module.yaml` and `README.md`, the `projects` case and the help line in `src/cli.ts`, the usage text in `src/projects-cli.ts`. (R-6, R-7, R-8, R-9, R-10, R-11, R-12, R-16, R-17, R-18, R-19, E-1, E-2, E-3, E-4, E-5, E-6, E-7, E-8, E-9, E-10, E-11, E-12, E-13, E-14, E-15, E-16, EV-5) (after T-2.1)
+- [x] [T-2.3] `install.sh`: the step after `kg projects check`. (R-13, EV-4) (after T-2.2)
+- [x] [T-2.4] With the `sync-docs` skill: `docs/cli.md`, the spec sections 1 and 2, `.claude/rules/pr-flow.md`, `.claude/rules/artifacts-install.md`, `docs/key-files.md`, `docs/testing.md`; only the lines about approvals, `kg projects` and the install step. (R-14, EV-2, EV-3) (after T-2.3)
+**Definition of Done:** EV-2, EV-3, EV-4 and EV-5 are recorded and pass.
+## Phase 3: Merge time
+Goal: The change is proven on the final base.
+- [x] [T-3.1] After doctor-linked-worktree is merged: rebase once (shared files: `src/cli.ts`, `docs/cli.md`, `docs/testing.md`, `docs/key-files.md`, `.claude/rules/artifacts-install.md`), keep the base's `src/version.ts`, run the stale rows again, capture EV-6, push, wait for CI and capture EV-7. (R-15, EV-6, EV-7) (after T-2.4)
+**Definition of Done:** each EV row is recorded for the pushed head.
+## Problems
+- [PB-1] Lead-found gap after the plan was reviewed: which working copy's settings decide about one question. Ruled in Epic BR-7 and in R-16 to R-18. Epic review round 5 (one round past the cap, allowed by the lead) left P3 (personal settings) and P4 (how a left-open question is cleared) at medium; both are answered in the output contract, not in the Epic text.
+- [PB-2] Output review round 3 left P4 (when and from where the packet is read) at medium; by the lead's ruling it is now R-19 of the output contract, reviewed in a 4th round.
+- [PB-3] CI run 51704972242 on b6cfe21 failed `scripts/exe-helper-test.ts`: the new part G of `scripts/approvals-switch-test.ts` gave a read-only folder its permissions back with a `0o7xx` literal, which `scripts/exe-helper-test.ts:29` refuses. Fixed by saving the folder's mode and giving that back.

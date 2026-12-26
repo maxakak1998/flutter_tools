@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-8"
+  ],
+  "command": "npx tsx scripts/install-test.ts D2",
+  "exit_code": 1,
+  "started_at": "2026-12-25T01:41:05.438Z",
+  "duration_ms": 28735,
+  "output_sha256": "fc53cabd8eb5a5624486317c771a885cdc619e69ab0c33cb94c96172191b5c79",
+  "output_bytes": 4539,
+  "tail": "\n==> Checking the KG projects on this machine (kg projects check)...\n$TMPDIR/kg-tr5-install-tUMEbL/registered-14: 1 missing: run kg init there\n0 up to date, 1 behind, 0 not found\n==> Installed from: local folder $TMPDIR/kg-tr5-install-tUMEbL/fixture/knowledge-graph @ 42a4b09 (not a release)\n\n  ok   D2 (R-13): the open Epic question is left byte for byte\n  ok   D2: the local form records the folder, its HEAD and dirty=false\n  ok   D2 (E-13): ownCommit of the clean local install gives its commit\n  ok   D2 (E-13): ownCommit of a local install from a folder with an edited file is unusable, with the dirty reason\n  ok   D2: the last line says the install is not a release\n  ok   D2: the local copy leaves the package .mcp.json out too\n  ok   D2: the local form copies the source folder (no clone) and builds it\n  ok   D2: already registered: nothing added\n  ok   D2: it says the registration was left as is\n  ok   D2: jq on PATH: Homebrew not called\n  ok   D2: started outside a KG project: no doctor page\n\nResults: 46 passed, 1 failed\n",
+  "diff_hash": "sha256:1de9c24d8aeb0448047dfc54e6cef83f1a567530144bb919e24d7da92ba0bb02",
+  "head_sha": "519cc6bda4c7effa9c963cf5b65ac73c8b25a16f",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-5926aca4"
+}

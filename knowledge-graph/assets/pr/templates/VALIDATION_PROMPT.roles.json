@@ -28,6 +28,15 @@
       ],
       "none_text": "None." },
     "missing_evidence": { "heading": "### Missing Evidence", "none_text": "None." },
-    "summary": { "heading": "### Final Summary" }
+    "summary": { "heading": "### Final Summary" },
+    "effects": {
+      "heading": "### Effects",
+      "columns": [
+        { "role": "number", "header": "Number" },
+        { "role": "call", "header": "The call that performs this effect" },
+        { "role": "uses", "header": "Every use of that call as path:line, found with Grep in the whole checkout" },
+        { "role": "broken", "header": "Uses that break the requirement, with the input that does it, or none" }
+      ],
+      "none_word": "none" }
   }
 }

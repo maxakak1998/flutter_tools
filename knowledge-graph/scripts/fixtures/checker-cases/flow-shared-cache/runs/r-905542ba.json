@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-3"
+  ],
+  "command": "npx tsx scripts/pr-lint-proof-test.ts",
+  "exit_code": 1,
+  "started_at": "2026-12-25T02:31:58.032Z",
+  "duration_ms": 242306,
+  "output_sha256": "d3c34779c643ef327d3a3115d784158881a391aaa6ce824c968668ccad1d401d",
+  "output_bytes": 14870,
+  "tail": "  ❌ R-7 / E-10: npm --prefix sub run build: sub/package.json has no script \"build\" — {\"v\":[],\"info\":[]}\n  ❌ R-7 / E-10: npm test --prefix noscript: noscript/package.json has no script \"test\" — {\"v\":[],\"info\":[]}\n  ❌ R-7 / E-10: npm test --prefix bare: no bare/package.json at the head — {\"v\":[],\"info\":[]}\n  ❌ R-7 / E-10: pnpm -C bare test: no bare/package.json at the head — {\"v\":[],\"info\":[]}\n  ❌ R-8: npm test -w app: the \"not checked\" line, no violation — {\"v\":[],\"info\":[]}\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n  ❌ R-8: pnpm test --dir sub: the \"not checked\" line, no violation — {\"v\":[],\"info\":[]}\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n  ❌ R-8: yarn test --cwd sub: the \"not checked\" line, no violation — {\"v\":[],\"info\":[]}\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n  ❌ R-8: npm test --prefix /tmp: the \"not checked\" line, no violation — {\"v\":[],\"info\":[]}\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n  ❌ R-8: npm test --prefix link: the \"not checked\" line, no violation — {\"v\":[],\"info\":[]}\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-9UMnrC/work\n  ❌ R-8: yarn --cwd bare test: the \"not checked\" line, no violation — {\"v\":[],\"info\":[]}\n  ❌ E-11: proj/sub/package.json is read\n  ❌ E-11: the top sub/ does not count\n  ❌ E-11: a folder missing under the project is not looked up at the top\n\n📊 Results: 177 passed, 20 failed",
+  "diff_hash": "sha256:d22d25b0257e281381ee95434444cb37aad00be49e135574dbbcc3c39f30ec1b",
+  "head_sha": "a51225d8970dad25f43d3d44d453bdadce912744",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-905542ba"
+}

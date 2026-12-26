@@ -170,7 +170,7 @@ Note: Only vector-similarity RELATES_TO edges carry `auto_created: 'true'`. Edge
 
 ## Confidence (`engine/confidence.ts`)
 
-Pure functions for confidence computation. No side effects — used by `validate.ts` (on confirm/refute) and by `retriever.ts` + `list.ts` (query-time temporal decay).
+Pure functions for confidence computation. No side effects — used by `validate.ts` (on confirm) and by `retriever.ts` + `list.ts` (query-time temporal decay).
 
 ### Confirmation (Diminishing Returns)
 
@@ -183,16 +183,9 @@ new_confidence = min(1.0, old + boost * decay_factor)
 
 Where `validation_count` is the count **before** the current action. With the default `boost` of 0.25: 1st confirm +0.25, 5th +0.11, 10th +0.07.
 
-### Refutation (Amplifying Impact)
+### Refutation
 
-`knowledge_validate` no longer uses this: a refute with `reality` or `owner` sets confidence 0.05 at once. `life_feedback` keeps its own score rule. The pure function:
-
-```
-amplify_factor = 1 + 0.1 * refutation_count
-new_confidence = max(0.0, old - penalty * amplify_factor)
-```
-
-Where `refutation_count` is the count **before** the current action. With the default `penalty` of 0.15: 1st refute -0.15, 5th -0.21, 10th -0.29.
+A refute with `reality` or `owner` evidence sets confidence 0.05 at once (`src/tools/validate.ts`). `life_feedback` keeps its own score rule.
 
 ### Temporal Decay
 

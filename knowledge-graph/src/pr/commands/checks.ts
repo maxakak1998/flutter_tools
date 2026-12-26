@@ -60,7 +60,11 @@ export const commands: Record<string, Handler> = {
     if (next.start && r.opened) {
       const { settings, packet } = r.opened;
       const of = (field: string): string => String(getSetting(settings, `pr.code_validator.${field}`));
-      err(`kg change gate: starting the code validator (${of('runner')}, ${of('model')}); it can take up to ${of('timeout_seconds')} s, twice that when its first answer cannot be read; run this command in the background`);
+      const limit = of('timeout_seconds');
+      const takes = r.opened.set.roles[r.opened.set.set.step_prompts.validate]?.output?.effects
+        ? `it has two runs, each can take up to ${limit} s, twice that when an answer cannot be read`
+        : `it can take up to ${limit} s, twice that when its first answer cannot be read`;
+      err(`kg change gate: starting the code validator (${of('runner')}, ${of('model')}); ${takes}; run this command in the background`);
       const run = await runValidate({ root: startDir(), packetId: packet.id });
       for (const l of run.lines) (flags.json ? err : out)(l); // --json keeps stdout to the one object of the second judgement
       for (const l of run.info) err(l);

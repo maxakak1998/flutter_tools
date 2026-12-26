@@ -1,0 +1,44 @@
+[knowledge-graph] KuzuStorage initialized at $TMPDIR/kg-whole-write-RP9Az0/data/knowledge
+
+📋 R-9: each file kind
+  ❌ R-9: a chunk: the open reader gets the old text, a new one the new text — held="{\n  \"attachment_refs\": [],\n  \"bead_links\": [],\n  \"blocked_by" fresh="{\n  \"attachment_refs\": [],\n  \"bead_links\": [],\n  \"blocked_by"
+  ❌ R-9: an edge: the open reader gets the old text, a new one the new text — held="{\n  \"created_at\": \"2026-12-25T02:36:04.404Z\",\n  \"from_sync_i" fresh="{\n  \"created_at\": \"2026-12-25T02:36:04.404Z\",\n  \"from_sync_i"
+  ❌ R-9: an attachment: the open reader gets the old text, a new one the new text — held="{\n  \"filename\": \"x.png\",\n  \"mime\": \"image/png\",\n  \"sha256\": " fresh="{\n  \"filename\": \"x.png\",\n  \"mime\": \"image/png\",\n  \"sha256\": "
+[knowledge-graph] exportAll: exported 2 chunks, 1 edges to $TMPDIR/kg-whole-write-RP9Az0/sync
+  ❌ R-9: the manifest, written by the export: the open reader gets the old text, a new one the new text — held="{\n  \"format_version\": 1,\n  \"last_export_at\": \"2026-12-25T02:" fresh="{\n  \"format_version\": 1,\n  \"last_export_at\": \"2026-12-25T02:"
+  ❌ R-9: the manifest, written by the self-write ledger: the open reader gets the old text, a new one the new text — held="{\n  \"format_version\": 1,\n  \"last_export_at\": \"new\",\n  \"last_" fresh="{\n  \"format_version\": 1,\n  \"last_export_at\": \"new\",\n  \"last_"
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 1 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+  ❌ R-9: the manifest, written by the import: the open reader gets the old text, a new one the new text — held="{\n  \"format_version\": 1,\n  \"last_export_at\": \"old\",\n  \"last_" fresh="{\n  \"format_version\": 1,\n  \"last_export_at\": \"old\",\n  \"last_"
+[knowledge-graph] persistConflicts: wrote 1 conflict(s) to .conflicts.json
+  ❌ R-9: the conflict list: the open reader gets the old text, a new one the new text — held="[\n  {\n    \"sync_id\": \"22222222-new\",\n    \"kind\": \"edit\",\n   " fresh="[\n  {\n    \"sync_id\": \"22222222-new\",\n    \"kind\": \"edit\",\n   "
+[knowledge-graph] removeConflict: 1 conflict(s) remaining after resolving 33333333-a
+  ❌ R-9: the conflict list after a resolve: the open reader gets the old text, a new one the new text — held="[\n  {\n    \"sync_id\": \"44444444-b\",\n    \"kind\": \"edit\",\n    \"" fresh="[\n  {\n    \"sync_id\": \"44444444-b\",\n    \"kind\": \"edit\",\n    \""
+  ✅ R-10 / AC-8: no .write-*.tmp file is left
+
+📋 R-10: the import gate still takes kg's own saves for its own
+[knowledge-graph] exportAll: exported 2 chunks, 1 edges to $TMPDIR/kg-whole-write-RP9Az0/sync
+[knowledge-graph] importAll: found 2 sync chunk files
+[knowledge-graph] importAll: 0 new, 0 updated, 0 deleted, 0 blocked, 0 edges, 0 relinked, 0 attachments (+0 removed, 0 bytes GC'd), 0 deferred
+[knowledge-graph] AutoExporter: exported 1 chunks, removed 0 files
+  ✅ R-10: our own saves leave the gate closed
+
+📋 E-13: a save that fails
+  ✅ E-13: the error reaches the caller and no .write-*.tmp is left
+
+📋 E-14: two programs save the same file
+  ❌ E-14: the second files have different names and the file at the end parses — 1 1  
+
+📋 R-10: git ignores a second file a crash left
+  ❌ R-10 / AC-8: ignored after ensureGitignoreEntries
+  ❌ R-10: this repository ignores it too
+
+📋 R-12: the docs
+  ❌ R-12: pr-flow.md: settings per action and the X4 folder options
+  ❌ R-12: sync.md and artifacts-install.md: whole files and the ignore line
+  ❌ R-12: artifacts-install.md and the doctor row of docs/cli.md: the new doctor line
+  ❌ R-12: testing.md and key-files.md
+  ❌ R-12: module M06 lists the new file
+[knowledge-graph] KuzuStorage closed
+
+3 passed, 16 failed

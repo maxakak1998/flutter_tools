@@ -1,0 +1,42 @@
+{
+  "checker": "code",
+  "packet": "flow-faults",
+  "bead": "knowle-zw1xu56",
+  "scope": [],
+  "base": "62cf06a5a8026327d1e6b01c13b69938c8600590",
+  "head": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "branch": "fix/flow-faults",
+  "modules": [
+    "M02",
+    "M06",
+    "M09",
+    "M10"
+  ],
+  "kind": "fault",
+  "severity": "medium",
+  "keywords": [
+    [
+      "cache",
+      "one key",
+      "same key",
+      "shared map",
+      "same map",
+      "`packages` map"
+    ],
+    [
+      "--prefix ..",
+      "two different files",
+      "two files",
+      "wrong file",
+      "wrong `package.json`",
+      "wrong package.json",
+      "wrong folder",
+      "another folder's",
+      "other folder's",
+      "first one's"
+    ]
+  ],
+  "why": "commit 4873d9a3 repaired it: with the kg project in a subfolder, rule X4 kept the project's own package.json and the file that --prefix .. names under one cache key, so within one lint the second command was judged by the first one's file (chosen of the three faults of this head: the wrong answer goes both ways and depends on the order, against R-7). Also true at this head and repaired by the same commit: npm's -C=X, -w=X and -ws=true after the script's name were ignored; a push freed by a mark-draft whose working copy has the check off left the ready record in place. No requirement id: R-7 also covers the -C=X fault",
+  "lint": [],
+  "changes": []
+}

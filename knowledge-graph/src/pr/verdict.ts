@@ -21,13 +21,18 @@ const EARLIER_LINE = /^(?:-\s*)?\[?(P\d+)\]?[\s:]+([A-Za-z_]+)\b[\s:]*(.*)$/;
 const LEADING_ID = /^\[?([A-Z]+-\d+(?:\.\d+)?)\]?(?![\w.-])/;
 const SEPARATOR = /^:?-+:?$/;
 
+/** The headings every answer must hold. */
+export function answerHeadings(out: OutputDecl): string[] {
+  return [out.verdict?.heading, out.requirement_table?.heading, out.issues?.heading, out.missing_evidence?.heading, out.summary?.heading]
+    .filter((h): h is string => !!h);
+}
+
 export function parseValidation(raw: string, out: OutputDecl, requiredIds: string[] = []): ParsedValidation {
   const problems: string[] = [];
-  const headings = [out.verdict?.heading, out.requirement_table?.heading, out.issues?.heading, out.missing_evidence?.heading, out.summary?.heading]
-    .filter((h): h is string => !!h);
+  const headings = answerHeadings(out);
   const earlierHeading = out.earlier?.heading;
-  // the optional section is never required, but it ends the section before it
-  const ends = earlierHeading ? [...headings, earlierHeading] : headings;
+  // an optional section is never required, but it ends the section before it
+  const ends = [...headings, ...[earlierHeading, out.effects?.heading].filter((h): h is string => !!h)];
   const all = raw.replace(/\r\n/g, '\n').split('\n');
   const start = all.findIndex(l => headings.includes(l.trim()));
   if (start < 0) return { ok: false, problems: ['no declared heading of the answer was found'], text: '', model_status: '', requirements: [], issues: [], missing_evidence: [] };
