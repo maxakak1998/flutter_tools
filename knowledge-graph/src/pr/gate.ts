@@ -472,7 +472,7 @@ function handOff(project: ProjectInfo, res: Judged, input: HookInput, deps: Hook
   try { remote = String(getSetting(loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }), 'pr.remote')); } catch { /* the default remote */ }
   const packetDirs: string[] = [];
   try { packetDirs.push(findPacket(project.kgDir, project.workDir, { branch: branches[0] }).dir); } catch { /* no packet for that branch: the activity line still records it */ }
-  recordLift({ kgDir: project.kgDir, packetDirs, remote, command: input.command, session: input.sessionId ?? '', installed, newer: q.commit, ids, workDir: project.workDir });
+  recordLift({ kgDir: project.kgDir, packetDirs, remote, command: input.command, session: input.sessionId ?? '', installed, newer: q.commit, ids, workDir: folder });
   return { code: 0, lines: [...out, `kg-pr-gate: judged by the newer build ${short7(q.commit)} (the installed kg ${short7(installed)} blocked with ${ids}); recorded in the packet and in .knowledge-graph/activity.log`] };
 }
 
