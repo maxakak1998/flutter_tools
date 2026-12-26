@@ -207,6 +207,27 @@ async function theTable(): Promise<void> {
   });
 }
 
+async function shortRows(): Promise<void> {
+  console.error('\n📋 a short row that does not say none (knowle-d1pphpc R-6, E-9, E-10, E-20, E-21)');
+  await withPacket('kg-eff-s-', async (_g, run) => {
+    const short = '| F-1 | save | the bulk path |';
+    for (const [rows, order] of [[[short, row(1)], 'before'], [[row(1), short], 'after']] as const) {
+      const r = await run({ effects: [ONE], answers: [checked([...rows])] });
+      assert(r.exit === 3 && r.checks === 1 && results(r).startsWith('not_proven,pass'), `E-20: a short broken row ${order} a full row: the requirement is not proven`, `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
+    }
+    let r = await run({ effects: [ONE], answers: [checked(['| F-1 | the bulk path |', row(1)])] });
+    assert(r.exit === 3 && results(r).startsWith('not_proven'), 'R-6: a row of a number and one cell is broken too', `${r.exit} ${results(r)}`);
+    r = await run({ effects: [ONE], answers: [checked(['| F-1 | save | none |', row(1)])] });
+    assert(r.exit === 0 && r.checks === 1 && results(r).startsWith('pass'), 'E-21: a short row that says none beside a full row: still passed', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
+    r = await run({ effects: [ONE], answers: [checked(['| F-1 |', '| F-1 | save |  |', row(1)])] });
+    assert(r.exit === 0 && results(r).startsWith('pass'), 'R-6: a number alone, and an empty last cell, are neither broken nor full', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
+    for (const last of ['none', 'the bulk path']) {
+      r = await run({ effects: [ONE], answers: [checked([`| F-1 | save | ${last} |`]), checked([row(1)])] });
+      assert(r.checks === 2 && r.exit === 0 && results(r).startsWith('pass'), `${last === 'none' ? 'E-9' : 'E-10'}: a short row "${last}" and no full row: asked again, the second answer alone counts`, `${r.checks} ${r.exit} ${results(r)}`);
+    }
+  });
+}
+
 async function brokenRows(): Promise<void> {
   console.error('\n📋 a broken effect beside a passed requirement (R-7, E-8, E-10, E-11)');
   await withPacket('kg-eff-f-', async (g, run) => {
@@ -332,6 +353,7 @@ function docs(): void {
   await missingRequirement();
   await brokenFirstRun();
   await theTable();
+  await shortRows();
   await brokenRows();
   await history();
   await gateLine();

@@ -355,6 +355,114 @@ async function workingCopies(): Promise<void> {
   }
 }
 
+/**
+ * [knowle-d1pphpc] R-7, R-8, R-9: which repository a mark-draft command and a skip are about. The fixture's change is
+ * https://github.com/acme/app/pull/1 with a stale ready record, so a push of its branch is refused (S3) until a mark-draft
+ * command of this change withdraws the record.
+ */
+async function otherRepositories(): Promise<void> {
+  const ADDRESS = 'https://github.com/acme/app/pull/1';
+  const change = async (prefix: string) => {
+    const g = await makeGoodPacketCopy({ prefix });
+    cleanups.push(() => g.cleanup());
+    const p = readPacket(g.dir);
+    p.change.url = ADDRESS;
+    writePacket(g.dir, p);
+    gitc(g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(g.root, 'config', 'remote.origin.pushurl', g.repo.origin);
+    const arm = (): void => {
+      const q = readPacket(g.dir);
+      q.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' };
+      writePacket(g.dir, q);
+    };
+    const at = async (command: string) => { arm(); return decideFor(g)(command); };
+    return { g, at, push: `git -C ${g.root} push`, armed: (): boolean => !!readPacket(g.dir).handed_over.ready.at, record: () => readPacket(g.dir) };
+  };
+  /** Another repository that holds a branch of the same name, and a folder git cannot read. */
+  const elsewhere = (branch: string) => {
+    const other = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-other-'))); trash(other);
+    spawnSync('git', ['init', '-q', '-b', branch, other]);
+    writeFileSync(join(other, 'x'), 'x');
+    commitAll(other, 'x');
+    const nogit = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-nogit-'))); trash(nogit);
+    return { other, nogit };
+  };
+
+  const c = await change('kg-md1-');
+  const { other, nogit } = elsewhere(c.g.branch);
+  const away: Array<[string, string, string]> = [[other, 'another repository', ''], [other, 'the same branch name there', c.g.branch], [nogit, 'a folder without git', ''], ['$DIR', 'a folder kg cannot tell', '']];
+
+  console.error('\n📋 R-7, E-11: a mark-draft command in another repository frees no push and withdraws nothing');
+  for (const [dir, label, branch] of away) {
+    const r = await c.at(`cd ${dir} && gh pr ready --undo ${branch || 1} && ${c.push}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `R-7 / E-11: ${label}: the push is judged and the ready record stays`, show(r));
+    const alone = await c.at(`cd ${dir} && gh pr ready --undo ${branch || 1}`);
+    assert(alone.code === 0 && alone.lines.some(l => l.includes('not gated') && l.includes('runs outside this repository')) && c.armed(), `R-7: ${label}: the "not gated" line appears`, show(alone));
+  }
+  const glab = await c.at(`cd ${other} && glab mr update 1 --draft && ${c.push}`);
+  assert(glab.code === 2 && c.armed(), 'R-7: glab mr update --draft in another repository: the same', show(glab));
+
+  console.error('\n📋 R-7, E-12: from those folders, a command that names this repository');
+  for (const [dir, label] of away) {
+    for (const named of [ADDRESS, '1 -R acme/app']) {
+      const r = await c.at(`cd ${dir} && gh pr ready --undo ${named} && ${c.push}`);
+      assert(r.code === 0 && !c.armed() && r.lines.filter(l => l.includes('back to draft')).length === 1, `R-7 / E-12: ${label}, ${named}: the push is free and the record is withdrawn once`, show(r));
+    }
+  }
+  const env = await c.at(`cd ${other} && GH_REPO=acme/app gh pr ready --undo 1 && ${c.push}`);
+  assert(env.code === 0 && !c.armed(), 'R-7: GH_REPO names this repository too', show(env));
+
+  console.error('\n📋 R-7, E-13: the command runs here and names another repository');
+  for (const named of ['https://github.com/acme/other/pull/1', '1 -R acme/other']) {
+    const r = await c.at(`gh pr ready --undo ${named} && ${c.push}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `R-7 / E-13: ${named}: the push is judged and the record stays`, show(r));
+    const alone = await c.at(`gh pr ready --undo ${named}`);
+    // as today: a repository given with -R gets the "not gated" line, a mark-draft of another repository's address says nothing
+    const line = named.includes('-R') ? alone.lines.length === 1 && alone.lines[0].includes("is not this repository's origin") : alone.lines.length === 0;
+    assert(alone.code === 0 && line && c.armed(), `R-7 / E-13: ${named}: alone, the same answer as today and the record stays`, show(alone));
+  }
+
+  console.error('\n📋 R-8, E-15: a skip records only what is about this repository');
+  const skip = 'KG_PR_GATE_SKIP="why"';
+  const bypassLines = (): number => readFileSync(join(c.g.kgDir, 'activity.log'), 'utf-8').split('\n').filter(l => l.includes('"event":"pr_gate_bypass"')).length;
+  const skipped = async (command: string) => {
+    const before = c.record().gate_bypass.length;
+    const r = await c.at(command);
+    const after = c.record();
+    return { r, bypass: after.gate_bypass.length - before, ready: after.handed_over.ready.diff_hash !== 'sha256:old' };
+  };
+  for (const command of [`cd ${other} && ${skip} gh pr ready 1`, `cd ${other} && ${skip} gh pr merge ${c.g.branch}`, `cd ${other} && ${skip} git push origin ${c.g.branch}`, `${skip} gh pr ready 1 -R acme/other`]) {
+    const x = await skipped(command);
+    const logged = existsSync(join(c.g.kgDir, 'activity.log')) ? bypassLines() : 0;
+    assert(x.r.code === 0 && x.bypass === 0 && !x.ready && x.r.lines.some(l => l.startsWith('kg-pr-gate: bypassed (why)')) && logged > 0, `R-8 / E-15: ${command.replace(other, '<other>')}: no record in the packet; the activity line and the printed line stay`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready} logged=${logged}`);
+  }
+  let x = await skipped(`cd ${other} && ${skip} gh pr ready ${ADDRESS}`);
+  assert(x.bypass === 1 && x.ready, "R-8 / E-15: the same with this change's address: gate_bypass and the ready record", `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+  x = await skipped(`cd ${other} && ${skip} gh pr merge ${ADDRESS}`);
+  assert(x.bypass === 1, 'R-8: a skipped merge by this address is recorded', `${show(x.r)} bypass=${x.bypass}`);
+
+  console.error('\n📋 R-7, E-14, E-16: a project with no pull-request remote');
+  editShared(c.g.root, s => { s.pr.remote = 'none-here'; });
+  for (const named of ['1', '1 -R some/other', ADDRESS]) {
+    const r = await c.at(`gh pr ready --undo ${named} && git push`);
+    assert(r.code === 0 && !c.armed(), `R-7 / E-14: ${named} in the project's folder: about this repository`, show(r));
+  }
+  for (const named of ['1', ADDRESS]) {
+    const r = await c.at(`cd ${other} && gh pr ready --undo ${named} && ${c.push}`);
+    assert(r.code === 2 && c.armed(), `R-7 / E-16: ${named} from another folder: the push is judged and the record stays`, show(r));
+  }
+
+  console.error('\n📋 R-9: the folder of another kg project');
+  {
+    const d = await change('kg-md2-');
+    const b = await project('kg-md3-', 'fix/b', 'b.dart');
+    for (const named of ['1', ADDRESS]) {
+      const r = await d.at(`cd ${b.root} && gh pr ready --undo ${named} && ${d.push}`);
+      assert(r.code === 2 && d.armed(), `R-9: ${named} from the folder of another kg project: this project frees no push and withdraws nothing`, show(r));
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const a = await project('kg-xa-', 'fix/a', 'a.dart');
   const decideA = decideFor(a);
@@ -516,6 +624,8 @@ async function main(): Promise<void> {
 
   console.error('\n📋 flow-faults: the main checkout\'s shared settings judge a command in any working copy, not the session folder\'s');
   await workingCopies();
+
+  await otherRepositories();
 
   console.error('\n📋 R-8: the docs name the rule');
   {
