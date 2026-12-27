@@ -213,6 +213,7 @@ stored.forEach((a, i) => {
 const doc = (path: string): string[] => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').split('\n');
 assert(doc('.claude/rules/pr-flow.md').filter(l => l.startsWith('- ') && ['issue line', 'asks again', 'note'].every(w => l.includes(w))).length === 1, 'R-12: one bullet of .claude/rules/pr-flow.md names the issue line, when kg asks again and the note');
 assert(doc('docs/key-files.md').some(l => l.includes('src/pr/verdict.ts') && l.includes('issue line')), 'R-12: the row of src/pr/verdict.ts in docs/key-files.md names the issue line');
+assert(doc('.claude/rules/pr-flow.md').some(l => l.startsWith('- Issue lines') && l.includes('A part named again in the same issue adds a line to it.')), 'R-9 (knowle-5grc3ck): the bullet Issue lines says that a part named again adds to the part');
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
