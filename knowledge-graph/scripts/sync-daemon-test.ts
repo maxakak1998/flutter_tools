@@ -74,8 +74,8 @@ async function main(): Promise<void> {
     assert(JSON.parse(readFileSync(path!, 'utf-8')).issue_priority === 'p0', 'R9: the file is not written');
     writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(readFileSync(cfgPath, 'utf-8')), kg_format: 1 }, null, 2) + '\n');
     await d.rpc('issue_update', { issue_ref: ref, priority: 'p3' });
-    const back = await until(() => JSON.parse(readFileSync(path!, 'utf-8')), (v: any) => v.issue_priority === 'p3');
-    assert(back.issue_priority === 'p3' && !existsSync(join(syncDir, '.status.json')), 'R9 lifted: written again, status cleared');
+    const back = await until(() => ({ priority: JSON.parse(readFileSync(path!, 'utf-8')).issue_priority, status: existsSync(join(syncDir, '.status.json')) }), (v) => v.priority === 'p3' && !v.status);
+    assert(back.priority === 'p3' && !back.status, 'R9 lifted: written again, status cleared', JSON.stringify(back));
 
     let err = '';
     try { await d.rpc('sync_resolve', { sync_id: 'zzzzzzzz', action: 'keep-local' }); } catch (e) { err = (e as Error).message; }
