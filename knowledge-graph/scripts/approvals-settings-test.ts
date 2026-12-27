@@ -79,10 +79,10 @@ try {
   r = fx.kg(['settings', 'set', 'pr.approvals.handover', '"yes"', '--shared']);
   assert(r.status === 2 && (r.out + r.errOut).includes('F6 .knowledge-graph/settings.json'), 'set of a bad value in the shared file is refused with F6', r.out + r.errOut);
 
-  console.error('\n📋 this repository: epic, output and handover agent, release owner');
+  console.error('\n📋 this repository: epic, output, handover and release agent');
   const repoRoot = new URL('..', import.meta.url).pathname;
   const mine = JSON.parse(readFileSync(join(repoRoot, '.knowledge-graph', 'settings.json'), 'utf-8'));
-  assert(JSON.stringify(mine.pr?.approvals) === JSON.stringify({ epic: 'agent', output: 'agent', handover: 'agent', release: 'owner' }), 'the four points of .knowledge-graph/settings.json', JSON.stringify(mine.pr?.approvals));
+  assert(JSON.stringify(mine.pr?.approvals) === JSON.stringify({ epic: 'agent', output: 'agent', handover: 'agent', release: 'agent' }), 'the four points of .knowledge-graph/settings.json', JSON.stringify(mine.pr?.approvals));
 } finally {
   fx.cleanup();
   rmSync(tmp, { recursive: true, force: true });
