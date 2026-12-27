@@ -7,9 +7,10 @@
  *   Part C: `runGate` and `hookDecision` on an autonomy packet and an urgent packet before and after a close
  * Needs `npm run build` (Part B). Fixture packets and a temp daemon; no model is ever started.
  */
-import { existsSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, rmSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { itemFiles } from './fixtures/sync-files.js';
 import { makePrProject, makeGoodPacketCopy, writeCurrentVerdict, fakeReview, fakeReviews, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
 import { hasRule, lacksRule } from './fixtures/rule-id.js';
 import { readBeadFromDaemon, readBeadFromSync, splitBeadContent } from '../src/pr/bead.js';
@@ -132,7 +133,7 @@ async function partB(): Promise<void> {
     }
     const dir = join(fx.kgDir, 'sync', 'chunks');
     const fileOf = (ref: string): { content: string } => {
-      for (const n of readdirSync(dir)) { const f = JSON.parse(readFileSync(join(dir, n), 'utf-8')); if (f.issue_ref === ref) return f; }
+      for (const n of itemFiles(dir)) { const f = JSON.parse(readFileSync(join(dir, n), 'utf-8')); if (f.issue_ref === ref) return f; }
       throw new Error(`no sync file for ${ref}`);
     };
     assert(closed.every(c => /Closed by Ann Lee on/.test(fileOf(c.ref).content)), 'R-4: the sync files still hold the close note');

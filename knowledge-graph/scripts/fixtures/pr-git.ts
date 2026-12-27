@@ -39,7 +39,7 @@ export function makeRepo(prefix = 'kg-pr-'): ScratchRepo {
   gitc(root, 'remote', 'add', 'origin', origin);
   // the ignore lines of `kg init` (ensureGitignoreEntries) for the daemon's files, so `git add -A` never takes a running daemon's
   // temporary files; in .git/info/exclude, so no tracked file of the fixture changes
-  appendFileSync(join(root, '.git', 'info', 'exclude'), '**/.knowledge-graph/data/\n**/.knowledge-graph/logs/\n**/.knowledge-graph/daemon.*\n');
+  appendFileSync(join(root, '.git', 'info', 'exclude'), '**/.knowledge-graph/data/\n**/.knowledge-graph/logs/\n**/.knowledge-graph/daemon.*\n**/.knowledge-graph/sync/**/.write-*.tmp\n');
   writeFileSync(join(root, 'README.md'), 'scratch\n');
   commitAll(root, 'init');
   gitc(root, 'push', '-q', '-u', 'origin', 'main');

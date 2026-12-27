@@ -5,12 +5,13 @@
  * Run: npx tsx scripts/server-guards-test.ts   (after npm run build)
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { startTempDaemon, type TempDaemon } from './fixtures/pr-daemon.js';
+import { itemFiles } from './fixtures/sync-files.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'dist', 'cli.js');
@@ -288,7 +289,7 @@ async function main(): Promise<void> {
         peer = null;
         const to = join(fx.kgDir, 'sync', 'chunks');
         mkdirSync(to, { recursive: true });
-        const files = existsSync(from) ? readdirSync(from).filter((f) => readFileSync(join(from, f), 'utf-8').includes('user-confirmed:peer')) : [];
+        const files = itemFiles(from).filter((f) => readFileSync(join(from, f), 'utf-8').includes('user-confirmed:peer'));
         assert(files.length === 1, 'the peer exported the fact', String(files.length));
         for (const f of files) writeFileSync(join(to, f), readFileSync(join(from, f), 'utf-8').replace('user-confirmed:peer', 'observed:peer'));
         await d.rpc('knowledge_store', note()); // a write imports the sync folder with no cooldown
