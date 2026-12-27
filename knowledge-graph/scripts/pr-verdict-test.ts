@@ -190,6 +190,8 @@ p = section(['* [HIGH] a', '* Evidence: one', '* Actual: z', '', '- Evidence: tw
 assert(p.issues[0]?.evidence === 'one\ntwo' && p.issues[0].actual === 'z', 'E-2: another part and a blank line may stand between the two', JSON.stringify(p.issues));
 p = section(['* [HIGH] a', '* Evidence:', '* Evidence: one', '* Evidence:']);
 assert(p.issues[0]?.evidence === 'one', 'E-3: a part line without text adds nothing, no empty line', JSON.stringify(p.issues));
+p = section(['* [HIGH] a', '* Evidence: "one"', '* Evidence:', 'two', '* Actual:', 'z']);
+assert(p.issues[0]?.evidence === '"one"\ntwo' && p.issues[0].actual.trim() === 'z', 'E-4: a part line without text adds no text of its own, the lines below go on in its part', JSON.stringify(p.issues));
 
 const missingAs = (line: string) => parse(answer().replace('### Missing Evidence\nNone.', () => `### Missing Evidence\n${line}`));
 for (const mark of ['1.', '1)', '(1)']) {
