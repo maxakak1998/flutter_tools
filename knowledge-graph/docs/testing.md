@@ -256,6 +256,7 @@ npx tsx scripts/slow-machine-test.ts
 
 # Load helper (packet backend-fixes): scripts/fixtures/suite-load-run.sh on the stand-in scripts/fixtures/suite-load-wait.ts (it waits for a file): the pid line,
 # SIGTERM/SIGINT/SIGHUP, SIGKILL, a run that ends on its own, a decoy outside the helper stays alive, and no shell script under scripts/ holds a machine-wide kill by name.
+# Its waits end on what the helper does and give up on the processor time of one burner of the decoy (30 s of it), not on the clock: a busy machine does not fail it, a helper that hangs does.
 npx tsx scripts/suite-load-run-test.ts
 
 # The docs of packet backend-fixes name the stop line, the SurrealDB 3.x syntax and the new files.
