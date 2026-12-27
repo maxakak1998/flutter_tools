@@ -139,6 +139,29 @@ async function keeps(): Promise<void> {
     set(p.root, 4);
     assert(lstatSync(p.shared).isSymbolicLink() && readlinkSync(p.shared) === join('..', '..', 'not-there-yet.json') && read(real) !== null, 'E-5: a link to a file that does not exist: the file is made and the link stays', String(read(real)));
   }
+  {
+    const p = project(null);
+    const real = join(dir, 'end-of-chain.json');
+    const middle = join(dir, 'middle-link.json');
+    symlinkSync(real, middle);
+    symlinkSync(middle, p.shared);
+    set(p.root, 2);
+    assert(lstatSync(p.shared).isSymbolicLink() && lstatSync(middle).isSymbolicLink() && read(real) === json({ pr: { evidence: { tail_lines: 2 } } }), 'E-5: a chain of two links: both stay and the file at its end is made', String(read(real)));
+  }
+  {
+    // `..` after a linked folder leads to the parent of the folder's target, not back beside the link
+    const elsewhere = join(dir, 'elsewhere');
+    mkdirSync(join(elsewhere, 'sub'), { recursive: true });
+    symlinkSync(join(elsewhere, 'sub'), join(dir, 'through'));
+    for (const [name, there] of [['there.json', true], ['not-yet.json', false]] as const) {
+      const p = project(null);
+      const real = join(elsewhere, name);
+      if (there) writeFileSync(real, json({ pr: { version: 1 } }));
+      symlinkSync(`${join(dir, 'through')}/../${name}`, p.shared);
+      set(p.root, 6);
+      assert(lstatSync(p.shared).isSymbolicLink() && read(real) !== null && read(real)!.includes('"tail_lines": 6') && !existsSync(join(dir, name)), `E-5: a link with \`..\` after a linked folder (target ${there ? 'there' : 'not there yet'}): the file it leads to gets the text`, String(read(real)));
+    }
+  }
   const mask = process.umask(0o022);
   try {
     for (const bits of [0o600, 0o664]) {
