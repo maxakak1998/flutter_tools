@@ -30,21 +30,24 @@ const words = (s: string): string => tokens(s).toLowerCase();
 const QUOTED = /(`+)(?:(?!\1).)+\1|"[^"]*"|„[^“”]*[“”]|“[^”]*”|«[^»]*»/g;
 /** Hyphens join words; the longer dashes separate them. */
 const HYPHENATED = /[\p{L}\p{N}]+(?:[-\u2010\u2011][\p{L}\p{N}]+)+/gu;
-/** Whether bracket text names a severity: written as declared it counts joined or not; in other letters a hyphen to a word that is none makes another word ("high-level"). */
-function namesOne(s: string, declared: string[]): boolean {
+/** A severity joined by a hyphen to a word that is none ("high-level") is another word; `q` stands where it was. A severity or a number joined to it is not. */
+function withoutJoined(s: string, declared: string[]): string {
   const is = (x: string): boolean => declared.some(w => words(x) === words(w));
-  const own = s.replace(HYPHENATED, t => (!is(t) && t.split(/[-\u2010\u2011]/).some(p => /\p{L}/u.test(p) && !is(p)) ? ' ' : t));
-  return declared.some(w => tokens(s).includes(tokens(w)) || words(own).includes(words(w)));
+  return s.replace(HYPHENATED, t => (!is(t) && t.split(/[-\u2010\u2011]/).some(p => /\p{L}/u.test(p) && !is(p)) ? ' q ' : t));
+}
+/** Whether bracket text names a severity: written as declared it counts joined or not. */
+function namesOne(s: string, declared: string[]): boolean {
+  return declared.some(w => tokens(s).includes(tokens(w)) || words(withoutJoined(s, declared)).includes(words(w)));
 }
 /** A line outside a title or a part that names a severity in brackets, or starts with one; text in backticks or double quotes is a quotation. */
 function namesSeverity(line: string, declared: string[]): boolean {
   const own = line.replace(QUOTED, ' q '); // a word stays where the quotation stood: what follows it does not start the line
   if ([...own.matchAll(/\[([^\]]+)\]/g)].some(m => namesOne(m[1], declared))) return true;
   // the declared word itself, or the word in another case when a colon, a dash or the line's end follows ("Low risk overall." is a sentence)
-  const start = own.replace(/^[^\p{L}]+/u, '');
+  const start = withoutJoined(own, declared).replace(/^[^\p{L}]+/u, '');
   return declared.some(w => {
-    const rest = start.slice(w.length);
-    return start.startsWith(w) ? !/^[-\u2010\u2011]?[\p{L}\p{N}]/u.test(rest) : start.toLowerCase().startsWith(w.toLowerCase()) && /^[*_)\s]*(?::|[\p{Pd}\u2212]\s|$)/u.test(rest);
+    const rest = start.slice(w.length).replace(/^(?:[-\u2010\u2011][\p{L}\p{N}]+)+/u, ''); // what is still joined is a severity or a number
+    return start.startsWith(w) ? !/^[\p{L}\p{N}]/u.test(rest) : start.toLowerCase().startsWith(w.toLowerCase()) && /^[*_)\s]*(?::|[\p{Pd}\u2212]\s|$)/u.test(rest);
   });
 }
 
