@@ -8,9 +8,9 @@
 #
 # Run it from a clone of the repository. Remote: origin, or KG_RELEASE_REMOTE. Nothing is pushed unless every check
 # passes; the branch and the tag go in one `git push --atomic`, so both land or neither. Never forces a push.
-# A live release is made only on the owner's word. Where the KG project sets pr.approvals.release to "owner" (env
-# KG_RELEASE_PROJECT names the project, default this package), every release, dry runs included, also needs an approved
-# request for <env>:<full commit id> (kg change ask release; --ask makes it).
+# Who decides a release, dev or live, is the setting pr.approvals.release of the KG project (env KG_RELEASE_PROJECT names the
+# project, default this package): with "owner" every release, dry runs included, needs an approved request for
+# <env>:<full commit id> (kg change ask release; --ask makes it); with "agent" none is needed.
 
 set -euo pipefail
 
