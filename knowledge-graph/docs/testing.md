@@ -52,6 +52,7 @@ npx tsx scripts/sync-rules-test.ts
 npx tsx scripts/sync-base-test.ts
 # Daemon wiring (R2, R7, format raise, sync_resolve): temp daemon + fake Ollama; run `npm run build` first.
 npx tsx scripts/sync-daemon-test.ts
+# The same test on a copy whose daemon is slow or wrong at the status file (a built folder): scripts/fixtures/slow-status.sh <folder> <MS|never|unsaved> (MS: clears it that much later; never: does not clear it; unsaved: does not write the task again).
 # Two machines, one bare git remote: T-0..T-7, T-10..T-13 (real git in temp folders, no Ollama). One case: pass T-6.
 npx tsx scripts/team-sync-test.ts
 # Team readiness 3 — sync problems are visible. sync-visible: status helpers (A), exporter failure map and shutdown record (B), hook + kg sync status lines (D);
