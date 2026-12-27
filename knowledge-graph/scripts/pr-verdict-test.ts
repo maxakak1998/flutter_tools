@@ -126,7 +126,7 @@ for (const sev of ['HIGH', 'BLOCKER']) {
   p = section([`1. [${sev}] Boundary not tested`, '* Evidence: no test at 500', '* Expected: a test at 500', '* Actual: none']);
   assert(p.model_status === 'pass' && p.issues[0]?.evidence === 'no test at 500' && p.issues[0].expected === 'a test at 500' && p.issues[0].actual === 'none' && tighten(p, out) === 'fail', `R-2: a numbered ${sev} issue has its parts and turns a PASS into fail`, JSON.stringify(p.issues));
 }
-for (const line of ['Issue 2: [HIGH] x', 'Issue 2: [High] x', 'Boundary not tested [high]', '1. HIGH: x', '**HIGH** x', 'High: x', 'High - x', '1. [High] x', '`[High]` x', '[HIGH/MEDIUM] x', '* [R-1] holds', '* [CRITICAL] x']) {
+for (const line of ['Issue 2: [HIGH] x', 'Issue 2: [High] x', 'Boundary not tested [high]', '1. HIGH: x', '**HIGH** x', 'High: x', 'High - x', '1. [High] x', '`[High]` x', '[HIGH/MEDIUM] x', '* [R-1] holds', '* [CRITICAL] x', 'HIGH- x', '2. HIGH- x', 'HIGH-', 'HIGH-- x', '* `[CRITICAL]` x', '- `[CRITICAL]` x', '* **`[CRITICAL]`** x', '* `[R-1]` holds']) {
   p = section([line]);
   assert(only(p, unreadable(1, line)), `R-3: "${line}" is a sign of an issue that cannot be read`, JSON.stringify(p.problems));
 }
@@ -165,7 +165,7 @@ assert(only(p, 'heading "### Issues Found" is missing'), 'E-10: a missing issues
 p = parse(answer().replace('### Issues Found\nNone.', '### Issues Found\n### Issues Found'));
 assert(only(p, 'heading "### Issues Found" occurs 2 times'), 'E-10: a repeated issues heading gives that problem only', JSON.stringify(p.problems));
 
-for (const line of ['I found no BLOCKER or HIGH defect', 'Low risk overall.', 'High-level summary: no defects', '[R-1] holds', '1. [R-1] holds', '### [R-1] holds', 'the line `1. [HIGH] x` is read', 'the line "1. [HIGH] x" is read', '`1. [HIGH] x`', '"1. [HIGH] x"']) {
+for (const line of ['I found no BLOCKER or HIGH defect', 'Low risk overall.', 'High-level summary: no defects', '[R-1] holds', '1. [R-1] holds', '### [R-1] holds', 'the line `1. [HIGH] x` is read', 'the line "1. [HIGH] x" is read', '`1. [HIGH] x`', '"1. [HIGH] x"', 'HIGH-level', '`[CRITICAL]` x', '* `[CRITICAL] x` is quoted']) {
   note(`R-5: "${line}" stays a note`, ['None.', line]);
 }
 
