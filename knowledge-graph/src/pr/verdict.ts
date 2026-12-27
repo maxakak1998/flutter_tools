@@ -127,7 +127,8 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
       const last = issues[issues.length - 1];
       if (!last) unread.push(trimmed);
       open = last ? { issue: last, role: field.role } : null;
-      if (open) (last as unknown as Record<string, string>)[field.role] = l.slice(field.line_prefix.length).trim();
+      // a part named again in the same issue goes on below what stands there
+      if (open) { const rec = last as unknown as Record<string, string>; rec[field.role] = [rec[field.role], l.slice(field.line_prefix.length).trim()].filter(Boolean).join('\n'); }
       continue;
     }
     const m = ISSUE_LINE.exec(l);
