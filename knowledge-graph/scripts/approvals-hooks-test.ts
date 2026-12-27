@@ -86,7 +86,7 @@ try {
   assert(stops.some(c => c.endsWith('kg-run.sh goal stop')), '.claude/settings.json registers kg-run.sh goal stop under Stop', stops.join(' | '));
   assert(/add_hook "Stop" "" "kg goal stop"/.test(readFileSync(join(REPO, 'scripts', 'setup-hooks.sh'), 'utf-8')), 'scripts/setup-hooks.sh registers it');
   assert(existsSync(join(REPO, 'docs', 'superpowers', 'specs', '2026-12-17-board-approvals-design.md')), 'the design spec is in docs/superpowers/specs');
-  assert(JSON.parse(readFileSync(join(REPO, '.knowledge-graph', 'settings.json'), 'utf-8')).pr.approvals.release === 'owner', 'this repository sets pr.approvals.release to owner');
+  assert(JSON.parse(readFileSync(join(REPO, '.knowledge-graph', 'settings.json'), 'utf-8')).pr.approvals.release === 'agent', 'this repository sets pr.approvals.release to agent');
 } finally {
   g.cleanup();
   rmSync(marks, { recursive: true, force: true });

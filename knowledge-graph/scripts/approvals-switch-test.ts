@@ -301,7 +301,7 @@ function partD(): void {
     assert(JSON.stringify(noPr.read().pr?.approvals) === want && noPr.read().modules?.coverage === 'on', 'R-5: a shared file with no pr section gets the whole section', JSON.stringify(noPr.read()));
   } finally { rmSync(tmp, { recursive: true, force: true }); }
   const mine = JSON.parse(readFileSync(join(REPO, '.knowledge-graph', 'settings.json'), 'utf-8')).pr.approvals ?? {};
-  assert(mine.epic === 'agent' && mine.output === 'agent' && mine.handover === 'agent' && mine.release === 'owner', "R-11: this repository's file holds agent, agent, agent, owner", JSON.stringify(mine));
+  assert(mine.epic === 'agent' && mine.output === 'agent' && mine.handover === 'agent' && mine.release === 'agent', "R-11: this repository's file holds agent, agent, agent, agent", JSON.stringify(mine));
 }
 
 function partE(): void {

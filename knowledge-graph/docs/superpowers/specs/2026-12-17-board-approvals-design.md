@@ -47,7 +47,7 @@ value says who approves it.
 - A new point is one new key plus the place where the gate checks it. Policy (locked, stricter-only) follows the
   existing settings policy rules: another layer may turn a point to `owner`, never back to `agent`.
 - Defaults (knowle-9xbm4fb, 2026-12-24; output changed by knowle-mblbd9v, 2026-12-25): epic `owner`, output `agent`, handover `owner`, release `agent`.
-  The install closes the open questions the agent now decides (`kg projects close-asks`). This repository sets `epic`, `output`, `handover` to `agent` and `release` to `owner`. The shared file replaces a
+  The install closes the open questions the agent now decides (`kg projects close-asks`). This repository sets all four to `agent` (`release` since 2026-12-27, before that `owner`). The shared file replaces a
   built-in value in both directions; another layer may only raise a point to `owner`.
 
 ## 2. Approval record (one shape for every kind)
