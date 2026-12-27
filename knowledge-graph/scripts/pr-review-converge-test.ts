@@ -232,6 +232,20 @@ async function partB3(): Promise<void> {
       await h.run('epic', [reviewAnswer({ issues: finding(sev, 'Disputed one', quote ?? B) })], { text: t1, source: src });
       await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: still not clear'] })], { text: t2, source: src, answers: { P1: 'because' } });
     };
+    // knowle-5grc3ck: a finding with two evidence lines is judged by both quotes (R-3)
+    const twoQuotes = (title: string, first: string, second: string): string[] => [`* [MEDIUM] ${title}`, `* Evidence: "${first}"`, `* Evidence: "${second}"`, '* Expected: say it better'];
+    await h.run('epic', [reviewAnswer()], { text: t1, source: 'two.md' });
+    const r2q = await h.run('epic', [reviewAnswer({ issues: twoQuotes('Two places', B2, A) })], { text: [A, B2, C].join('\n'), source: 'two.md' });
+    assert(r2q.record?.findings[0]?.counted === true && /^Converged: no/.test(r2q.lines[1] ?? ''), 'R-3: a new MEDIUM whose first quote is a changed line counts, also when its second quote is unchanged', r2q.lines.join('; '));
+    await h.run('epic', [reviewAnswer({ issues: twoQuotes('Two disputed places', C, B) })], { text: t1, source: 'two-b.md' });
+    await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: still not clear'] })], { text: t2, source: 'two-b.md', answers: { P1: 'because' } });
+    await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: still not clear'] })], { text: [A, B, 'Gamma rule: the export file is deleted after two days.', D].join('\n'), source: 'two-b.md' });
+    const p2q = h.files()['PREVIOUS_REVIEW.md'] ?? '';
+    assert(p2q.includes('Two disputed places') && p2q.includes(C) && p2q.includes(B), 'R-4: a dispute whose first quoted line was edited is asked again, with both quotes', p2q);
+    await h.run('epic', [reviewAnswer({ issues: finding('MEDIUM', 'Disputed place', B) })], { text: t1, source: 'two-c.md' });
+    await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: still not clear'] })], { text: t2, source: 'two-c.md', answers: { P1: 'because' } });
+    const r2r = await h.run('epic', [reviewAnswer({ issues: twoQuotes('Same place and a new one', B, E) })], { text: [A, B, C, D, E].join('\n'), source: 'two-c.md' });
+    assert(r2r.lines.some(l => l.includes('[medium, repeats P1, not counted] Same place and a new one')) && /^Converged: no/.test(r2r.lines[1] ?? ''), 'R-5: a new MEDIUM that quotes a dispute first and a changed line second is a repeat of the dispute', r2r.lines.join('; '));
     // E-2: open without an answer is not a dispute
     await h.run('epic', [reviewAnswer({ issues: finding('MEDIUM', 'Unanswered one', B) })], { text: t1, source: 'f.md' });
     await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: no word from the author'] })], { text: t2, source: 'f.md' });

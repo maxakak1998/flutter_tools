@@ -108,7 +108,8 @@ packet(main, 'two-new', 'm-two', { OUTPUT: '# Output\n', TODO: '# Todo\n' }, { u
     status: 'needs_review', model: 'current-model', at: ago(2 * HOUR), text: '## Verdict\nThe reviewer says <b>so</b>.', reviewed: epicOf(title, desc),
     findings: [{ severity: 'medium', title: 'A gap in AC-1', evidence: 'the text says X', expected: 'Y', actual: 'Z', answer: 'The author answered with a reason' }],
   });
-  record(main, 'output', OUTPUT_TEXT, { status: 'pass', model: 'output-model', at: ago(HOUR), text: 'Output looks fine', reviewed: OUTPUT_TEXT });
+  record(main, 'output', OUTPUT_TEXT, { status: 'pass', model: 'output-model', at: ago(HOUR), text: 'Output looks fine', reviewed: OUTPUT_TEXT,
+    findings: [{ severity: 'low', title: 'Two places', evidence: 'the first place\nthe second place', expected: 'Y', actual: 'Z' }] });
 }
 
 // ---- the project's own set (SPEC instead of OUTPUT), and a project whose set has problems --------------------------------
@@ -255,6 +256,7 @@ async function run(): Promise<void> {
     const or = await view(port, main, 'm-change', 'output-review');
     pages.push(or.body);
     assert(or.status === 200 && or.body.includes('passed') && or.body.includes('output-model') && or.body.includes('Output looks fine'), 'output review page');
+    assert(or.body.includes('the first place') && or.body.includes('the second place'), 'a finding with two evidence lines shows both (knowle-5grc3ck)');
     const none = await view(port, main, 'm-planned', 'epic-review');
     assert(none.status === 200 && none.body.includes('No review of this text on this machine.'), 'no record: the line, status 200');
     const noneOut = await view(port, main, 'm-planned', 'output-review');

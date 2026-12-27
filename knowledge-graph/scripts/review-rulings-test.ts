@@ -223,6 +223,13 @@ async function rulings(g: GoodPacket, h: Harness): Promise<void> {
   assert(p8.includes(`## P1`) && p8.includes(`Author's answer: Ruled by decision ${RULE_ID}; earlier answer: because`), 'E-8: the changed passage lists P1 with the ruling as its answer', p8);
   assert(f8 !== undefined && f8.ruled === undefined && /Converged: no/.test(r8.lines[1] ?? ''), 'E-8: P1 is carried open without ruled and Converged says no', `${JSON.stringify(f8)} ${r8.lines[1]}`);
 
+  // knowle-5grc3ck: a ruled finding with two evidence lines; only the first quoted line is rewritten
+  const o2: RunO = { text: epicOf('two'), source: 'file-two.md' };
+  await rounds(h, 'epic', o2, 4, ['* [MEDIUM] Med one', `* Evidence: "${B}"`, `* Evidence: "${A}"`, '* Expected: say it better'], OPEN1, { P1: 'because' });
+  await h.run('epic', [reviewAnswer()], { ...o2, rulings: { P1: RULE_ID }, decisions: DECISIONS });
+  const r2 = await h.run('epic', [reviewAnswer({ earlier: OPEN1 })], { text: epicOf('two', [A, B2, C]), source: o2.source });
+  assert((h.files()['PREVIOUS_REVIEW.md'] ?? '').includes('## P1') && /Converged: no/.test(r2.lines[1] ?? ''), 'a ruling on a finding with two quotes ends when only the first quoted line is rewritten', r2.lines.join(' / '));
+
   // E-18: a new --rule replaces the decision; a new --answer lifts the ruling
   const s18a = await ruledState(h, 'E18a');
   await h.run('epic', [reviewAnswer()], { ...s18a.o, rulings: { P1: 'bbbb2222' }, decisions: DECISIONS });

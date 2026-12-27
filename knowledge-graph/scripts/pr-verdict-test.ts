@@ -182,6 +182,15 @@ assert(p.problems.length === 1 && p.problems[0].endsWith('write each issue with 
 p = section(['None.', 'HIGH: x'], other);
 assert(p.ok, 'E-9: a word the set does not declare is no sign', JSON.stringify(p.problems));
 
+// knowle-5grc3ck: a part named again in one issue adds to the part (R-1, R-2)
+p = section(['* [HIGH] a', '* Evidence: "one"', '* Evidence: "two"', 'more of two', '* Expected: x', '* Expected: y', '* Actual: z', '* Actual: w', '* [LOW] b', '* Evidence: "three"']);
+assert(p.ok && p.issues[0]?.evidence === '"one"\n"two"\nmore of two' && p.issues[0].expected === 'x\ny' && p.issues[0].actual === 'z\nw', 'R-1: each part keeps the text of every line that names it, in order', JSON.stringify(p.issues));
+assert(p.issues.length === 2 && p.issues[1].evidence === '"three"', 'E-1: the next issue starts with empty parts', JSON.stringify(p.issues));
+p = section(['* [HIGH] a', '* Evidence: one', '* Actual: z', '', '- Evidence: two']);
+assert(p.issues[0]?.evidence === 'one\ntwo' && p.issues[0].actual === 'z', 'E-2: another part and a blank line may stand between the two', JSON.stringify(p.issues));
+p = section(['* [HIGH] a', '* Evidence:', '* Evidence: one', '* Evidence:']);
+assert(p.issues[0]?.evidence === 'one', 'E-3: a part line without text adds nothing, no empty line', JSON.stringify(p.issues));
+
 const missingAs = (line: string) => parse(answer().replace('### Missing Evidence\nNone.', () => `### Missing Evidence\n${line}`));
 for (const mark of ['1.', '1)', '(1)']) {
   p = missingAs(`${mark} R-4 has no test`);
