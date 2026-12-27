@@ -8,8 +8,9 @@
  *   (c) a run that ends on its own: exit 0, the pid line first, the closing line last, no burner left;
  *   (d) a decoy, a second run of the same helper started beside it (same command line, same burners), is alive with its whole tree after every stop;
  *   (e) no shell script under scripts/ (and neither file of this test) runs a machine-wide kill by name.
- * Processes are found only through the helper's pid, never by name. Each wait has a fixed bound of 30 s owned by this test;
- * passing it fails the check, and the test then stops what is left by recorded pid.
+ * Processes are found only through the helper's pid, never by name. A wait ends on what the helper does. It gives up, and the check fails,
+ * when a burner of the decoy got 30 s of processor time meanwhile: a busy machine gives less of it to the burner and to the helper alike, so
+ * the limit moves with the load, and a helper that hangs still fails. The test then stops what is left by recorded pid.
  * Run: npx tsx scripts/suite-load-run-test.ts
  */
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
@@ -22,7 +23,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HELPER = join(ROOT, 'scripts/fixtures/suite-load-run.sh');
 const STAND_IN_REL = 'scripts/fixtures/suite-load-wait.ts';   // relative: the runner's xargs -I refuses a long absolute path (255 bytes)
 const STAND_IN = join(ROOT, STAND_IN_REL);
-const BOUND_MS = 30_000;
+const LIMIT_CPU_S = 30;
 const BURNERS = 12;
 
 let passed = 0;
@@ -57,11 +58,26 @@ function tree(pid: number): number[] {
   return out;
 }
 
-/** Wait for a condition with the fixed bound; a pass over the bound fails the check. */
+let burner: number | undefined;   // a burner of the decoy: it runs from the start of the test to its end
+
+/** The text of `ps -o time=` in seconds: `M:SS.ss` (macOS) or `HH:MM:SS` (Linux). Any other text throws. */
+function psSeconds(text: string): number {
+  if (!/^(\d+:)?\d+:\d\d(\.\d+)?$/.test(text)) throw new Error(`cannot read the processor time ${JSON.stringify(text)}`);
+  return text.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+}
+
+/** The processor time the decoy's burner has had, in seconds. */
+function burnerSeconds(): number {
+  const time = spawnSync('ps', ['-o', 'time=', '-p', String(burner)], { encoding: 'utf8' }).stdout.trim();
+  if (!time) throw new Error(`the decoy's burner ${burner} is gone`);
+  return psSeconds(time);
+}
+
+/** Wait for a condition; the check fails when the decoy's burner got LIMIT_CPU_S of processor time before it holds. */
 async function until(cond: () => boolean, what: string): Promise<void> {
-  const end = Date.now() + BOUND_MS;
+  const start = burnerSeconds();
   while (!cond()) {
-    if (Date.now() >= end) throw new Error(`${what}: not reached within ${BOUND_MS / 1000} s`);
+    if (burnerSeconds() - start >= LIMIT_CPU_S) throw new Error(`${what}: not reached while a burner got ${LIMIT_CPU_S} s of processor time`);
     await sleep(50);
   }
 }
@@ -89,7 +105,8 @@ function startHelper(waitFile: string): Helper {
 
 /** Wait until the stand-in runs under the helper and the twelve burners run beside the runner; return the recorded tree. */
 async function waitRunning(h: Helper, waitFile: string): Promise<{ all: number[]; burners: number[]; runner: number }> {
-  await until(() => existsSync(`${waitFile}.ready`), 'the stand-in is waiting');
+  await until(() => existsSync(`${waitFile}.ready`) || h.exit() !== undefined, 'the stand-in is waiting');
+  if (h.exit() !== undefined) throw new Error(`the helper ended before the stand-in was waiting: ${JSON.stringify(h.exit())}`);
   await until(() => children(h.pid).length >= BURNERS + 1, `${BURNERS} burners and the runner run`);
   const direct = children(h.pid);
   const withKids = direct.filter((p) => children(p).length > 0);
@@ -110,6 +127,10 @@ function stopAll(h: Helper, recorded: number[]): void {
 const SIGNALS: Array<[NodeJS.Signals, number]> = [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]];
 
 async function main(): Promise<void> {
+  // One sample of each form `ps` prints: a wrong reading would move the limit of every wait.
+  for (const [text, seconds] of [['1:05.50', 65.5], ['01:01:05', 3665]] as const) {
+    if (psSeconds(text) !== seconds) throw new Error(`the processor time ${text} was read as ${psSeconds(text)} s, expected ${seconds}`);
+  }
   const dir = realpathSync(tempDir('kg-suite-load-test-'));
   // The decoy is a second helper with its own wait file that this test never creates: a kill by name or pattern would hit it.
   const decoyWait = join(dir, 'decoy-wait');
@@ -119,6 +140,9 @@ async function main(): Promise<void> {
   const decoyIntact = () => decoyTree.every((p) => alive(p));
   try {
     await check('the decoy helper is running with its burners', async () => {
+      while (children(decoy.pid).length < BURNERS && decoy.exit() === undefined) await sleep(50);   // no burner to measure by yet
+      if (decoy.exit() !== undefined) throw new Error(`the decoy ended before its burners ran: ${JSON.stringify(decoy.exit())}`);
+      burner = children(decoy.pid)[0];
       const run = await waitRunning(decoy, decoyWait);
       decoyTree = [decoy.pid, ...run.all];
       left.push(...run.all);
@@ -177,6 +201,7 @@ async function main(): Promise<void> {
         }
       })().catch((e) => { sampleError = String(e); });
       await check('exit 0, the pid line first, the closing line last, no recorded pid alive after it ends', async () => {
+        for (const n of [2, 3]) await until(() => h.stderr().includes(`: run ${n} of 3,`) || h.exit() !== undefined, `run ${n} of 3 starts`);
         await until(() => h.exit() !== undefined, 'the helper ends on its own');
         await sampler;
         if (sampleError) throw new Error(sampleError);
