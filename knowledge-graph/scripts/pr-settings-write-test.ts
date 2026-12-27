@@ -115,6 +115,7 @@ try {
 
   console.error('\n📋 modules is a settings group like the other three (knowle-d1pphpc R-1, R-2)');
   {
+    writeFileSync(userFile, '{}'); // the secret of the case above would make `show` refuse every file
     for (const [key, value] of [['modules.coverage', '{"min":1}'], ['modules.impact', '{"block":true}']] as const) {
       r = fx.kg(['settings', 'set', key, value, '--shared']);
       assert(r.status === 0 && JSON.stringify(json(shared).modules?.[key.split('.')[1]]) === value, `R-1 / AC-1: ${key} takes an object`, text(r));
