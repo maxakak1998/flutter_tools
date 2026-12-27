@@ -256,7 +256,7 @@ async function run(): Promise<void> {
     const or = await view(port, main, 'm-change', 'output-review');
     pages.push(or.body);
     assert(or.status === 200 && or.body.includes('passed') && or.body.includes('output-model') && or.body.includes('Output looks fine'), 'output review page');
-    assert(or.body.includes('the first place') && or.body.includes('the second place'), 'a finding with two evidence lines shows both (knowle-5grc3ck)');
+    assert(or.body.includes('the first place') && or.body.includes('the second place'), 'R-3: a finding with two evidence lines shows both (knowle-5grc3ck)');
     const none = await view(port, main, 'm-planned', 'epic-review');
     assert(none.status === 200 && none.body.includes('No review of this text on this machine.'), 'no record: the line, status 200');
     const noneOut = await view(port, main, 'm-planned', 'output-review');

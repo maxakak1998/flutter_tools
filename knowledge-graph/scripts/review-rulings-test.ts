@@ -228,7 +228,7 @@ async function rulings(g: GoodPacket, h: Harness): Promise<void> {
   await rounds(h, 'epic', o2, 4, ['* [MEDIUM] Med one', `* Evidence: "${B}"`, `* Evidence: "${A}"`, '* Expected: say it better'], OPEN1, { P1: 'because' });
   await h.run('epic', [reviewAnswer()], { ...o2, rulings: { P1: RULE_ID }, decisions: DECISIONS });
   const r2 = await h.run('epic', [reviewAnswer({ earlier: OPEN1 })], { text: epicOf('two', [A, B2, C]), source: o2.source });
-  assert((h.files()['PREVIOUS_REVIEW.md'] ?? '').includes('## P1') && /Converged: no/.test(r2.lines[1] ?? ''), 'a ruling on a finding with two quotes ends when only the first quoted line is rewritten', r2.lines.join(' / '));
+  assert((h.files()['PREVIOUS_REVIEW.md'] ?? '').includes('## P1') && /Converged: no/.test(r2.lines[1] ?? ''), 'R-6: a ruling on a finding with two quotes ends when only the first quoted line is rewritten', r2.lines.join(' / '));
 
   // E-18: a new --rule replaces the decision; a new --answer lifts the ruling
   const s18a = await ruledState(h, 'E18a');

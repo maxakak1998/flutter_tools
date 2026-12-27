@@ -327,7 +327,7 @@ async function partG(): Promise<void> {
   };
   try {
     await run([answer({ issues: ['* [HIGH] Boundary not tested', '* Evidence: no test at 500', '* Evidence: no test at 501'] })]);
-    assert(verdict().issues[0]?.evidence === 'no test at 500\nno test at 501', 'a code check: verdict.json keeps both evidence lines of an issue (knowle-5grc3ck)', JSON.stringify(verdict().issues));
+    assert(verdict().issues[0]?.evidence === 'no test at 500\nno test at 501', 'R-3: a code check: verdict.json keeps both evidence lines of an issue (knowle-5grc3ck)', JSON.stringify(verdict().issues));
     const cases: Array<[string, string, string]> = [
       ['"HIGH: Boundary not tested"', answer({ issues: ['HIGH: Boundary not tested'] }), 'the first is "HIGH: Boundary not tested"'],
       ['an empty issues section', answer().replace('### Issues Found\nNone.', '### Issues Found'), '"### Issues Found" holds neither an issue nor "None."'],
