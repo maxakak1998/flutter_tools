@@ -87,6 +87,9 @@ try {
   const hidden = lines({ pr: { gate: { accepted_status: { a: 'hiddenword' } } } }).join();
   assert(hidden.includes('not a group') && !hidden.includes('hiddenword'), 'R-5: no line holds the content of a group', hidden);
 
+  for (const o of [{ pr: { gate: { mode: 1 } } }, { pr: { hotfx: 1 } }, { pr: { step: 1 } }]) assert(lines(o).length === 1 && !lines(o)[0].includes('closest'), `E-15: a retired name is never suggested ${JSON.stringify(o)}`, lines(o).join(' / '));
+  assert(lines({ modules: { pre_edit: 'x' } }).join().includes('modules.pre_edit must be "off" or "card" or "warn", not "x"'), 'R-3: fixed words are listed', lines({ modules: { pre_edit: 'x' } }).join());
+
   console.error('\n📋 nothing else changes (R-7)');
   const clean = load({ pr: { evidence: { tail_lines: 7 } } });
   const dirty = load({ pr: { evidence: { tail_lines: 7 }, colour: 'x' } });
@@ -103,6 +106,15 @@ try {
   const before = readFileSync(shared, 'utf-8');
   assert(set('pr.code_validator.requird', true).startsWith('F7 ') && set('modules.coverage', 'yes').startsWith('F8 ') && set('modules.import_graph', { pth: 'x' }).startsWith('F7 ') && readFileSync(shared, 'utf-8') === before, 'set refuses an unknown name and a wrong kind and writes nothing');
   assert(set('modules.coverage', 'on') === '', 'a mistake already in the file does not stop another key');
+  writeFileSync(shared, JSON.stringify({ modules: { coverage: 'yes' }, pr: { colour: {} } }));
+  const held = readFileSync(shared, 'utf-8');
+  assert(set('modules.coverage', 'no').startsWith('F8 ') && set('modules.coverage', 'yes').startsWith('F8 ') && set('pr.colour.shade', 1).startsWith('F7 ') && readFileSync(shared, 'utf-8') === held, 'E-16: a key that was wrong before takes no other wrong value, nor the same one', `${set('modules.coverage', 'no')} / ${set('modules.coverage', 'yes')} / ${set('pr.colour.shade', 1)}`);
+
+  const localFile = join(kg, 'settings.local.json');
+  writeFileSync(shared, '{}');
+  writeFileSync(localFile, JSON.stringify({ modules: { coverage: 'yes' } }));
+  assert(set('modules.coverage', 'on') === '', 'E-17: a wrong value in another file does not refuse a good write', set('modules.coverage', 'on'));
+  rmSync(localFile);
 
   // the list is whole
   const known = (k: string): boolean => [...SETTING_KINDS.keys()].some(x => k === x || k.startsWith(`${x}.`) || x.startsWith(`${k}.`));
@@ -144,6 +156,11 @@ try {
       try { found = JSON.parse(r.out)[list]; } catch { /* the check below fails and prints the output */ }
       assert(Array.isArray(found) && named(JSON.stringify(found)) === '1,1', `R-6: kg ${args.join(' ')} parses and holds them in ${list}`, r.out + r.errOut);
     }
+
+    const gate = run(['change', 'gate', '--json']);
+    let info: unknown = null;
+    try { info = JSON.parse(gate.out).info; } catch { /* the check below fails and prints the output */ }
+    assert(Array.isArray(info) && named(JSON.stringify(info)) === '1,1', 'R-6: kg change gate --json holds them in info', gate.out + gate.errOut);
 
     const bytes = () => readFileSync(file, 'utf-8');
     const held = bytes();

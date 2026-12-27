@@ -98,9 +98,9 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
     if (e instanceof OpenError && e.lookup === 'none') {
       const [reason, fix] = e.message.split(' | fix: ');
       const v: Violation = { rule: 'S0', file: 'packet', reason, fix: fix ?? 'kg change new <slug> --bead <ref>' };
-      return { exitCode: 1, violations: [v], lines: [formatViolation(v)], info: [], opened: null, diff: null };
+      return { exitCode: 1, violations: [v], lines: [formatViolation(v)], info: e.notes, opened: null, diff: null };
     }
-    if (e instanceof OpenError) return { exitCode: e.exitCode, violations: [], lines: e.lines, info: [], opened: null, diff: null };
+    if (e instanceof OpenError) return { exitCode: e.exitCode, violations: [], lines: e.lines, info: e.notes, opened: null, diff: null };
     throw e;
   }
   const lint = await runLint({ root: go.root, packetId: o.packet.id, complete: true, sessionId: go.sessionId, userFile: go.userFile, env: go.env });

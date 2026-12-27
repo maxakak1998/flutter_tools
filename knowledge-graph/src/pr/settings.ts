@@ -7,7 +7,8 @@ import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, join } from 'path';
 import { OLD_NAMES, PR_DEFAULTS, APPROVAL_POINTS, policyOf, overrideKeyOf } from './config.js';
-import { unfitSettings } from './known-settings.js';
+import { hasSecretWord, isSecretValue } from './secrets.js';
+import { unfitSettings, shownKey } from './known-settings.js';
 
 export type Layer = 'default' | 'user' | 'shared' | 'local' | 'env' | 'flag';
 const ORDER: Layer[] = ['default', 'user', 'shared', 'local', 'env', 'flag'];
@@ -166,14 +167,7 @@ function f2Ignored(layer: Layer, key: string, v: unknown, team: unknown, names: 
   };
 }
 
-const SECRET_PREFIXES = ['sk-', 'ghp_', 'github_pat_', 'glpat-', 'xoxb-', 'AKIA', 'AIza', 'eyJ'];
-const SECRET_WORDS = new Set(['key', 'token', 'secret', 'password']);
 const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
-
-/** Words of a key, split at `_`, `-` and case changes: `api_token` -> api, token; `maxTokens` -> max, tokens. */
-export function keyWords(key: string): string[] {
-  return key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[_-]+/).filter(Boolean);
-}
 
 /** Walk one layer's sections, arrays included: `[path, keyName, value]` per leaf. */
 function* walk(o: unknown, path: string, keyName: string): Generator<[string, string, unknown]> {
@@ -196,8 +190,8 @@ function checkFatal(raw: Record<Layer, Obj>, names: Names): SettingsFinding[] {
     if (layer === 'default') continue;
     for (const [path, keyName, value] of walk(raw[layer], '', '')) {
       const segments = path.replace(/\[\d+\]/g, '').split('.');
-      const badKey = segments.some(seg => keyWords(seg).some(w => SECRET_WORDS.has(w)));
-      const badValue = typeof value === 'string' && SECRET_PREFIXES.some(p => value.startsWith(p));
+      const badKey = segments.some(hasSecretWord);
+      const badValue = isSecretValue(value);
       if (badKey || badValue) {
         found.push({
           rule: 'F3', source: SOURCE_OF[layer], key: path, fatal: true,
@@ -248,7 +242,7 @@ function checkFatal(raw: Record<Layer, Obj>, names: Names): SettingsFinding[] {
 /** F7 and F8 (never fatal: a refusal would stop every command and let a commit pass as "not gated"). A key F3 names is left to F3, so no secret is printed. */
 function checkKnown(whole: Partial<Record<Layer, Obj>>, names: Names, fatal: SettingsFinding[]): SettingsFinding[] {
   return ORDER.flatMap(l => unfitSettings(whole[l] ?? {}, SECTIONS)
-    .filter(u => !fatal.some(f => f.rule === 'F3' && f.source === SOURCE_OF[l] && f.key === u.key))
+    .filter(u => !fatal.some(f => f.rule === 'F3' && f.source === SOURCE_OF[l] && shownKey(f.key) === u.key))
     .map(u => ({ rule: u.rule, source: SOURCE_OF[l], key: u.key, fatal: false, message: `${u.rule} ${names[l]}: ${u.text} | fix: ${u.fix}` })));
 }
 

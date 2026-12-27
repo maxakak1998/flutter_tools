@@ -9,7 +9,8 @@ import { dirname, join } from 'path';
 import { homedir } from 'os';
 import { writeConfigWhole } from '../sync/write-file.js';
 import { OLD_NAMES, policyOf } from './config.js';
-import { writeFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions } from './settings.js';
+import { shownKey } from './known-settings.js';
+import { writeFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions, type SettingsFinding } from './settings.js';
 
 export type WriteLayer = 'user' | 'shared' | 'local';
 export const WRITE_LAYERS: readonly WriteLayer[] = ['local', 'shared', 'user'];
@@ -59,12 +60,17 @@ function save(file: string, obj: Obj): void {
   writeConfigWhole(file, `${JSON.stringify(obj, null, 2)}\n`);
 }
 
-/** Only the findings the change adds: the layer as it would be, minus what the files already held. */
+/**
+ * The findings that refuse a write: each one the change adds (the layer as it would be, minus what the files already held), and an
+ * F7 or F8 of the written layer at the written key, below it or above it, whether it was there before or not.
+ */
 function newFindings(o: WriteOptions, next: Obj): string[] {
   const lo: LoadOptions = { projectRoot: o.projectRoot, fullPaths: o.fullPaths, userFile: o.userFile, env: o.env };
   const before = new Set(writeFindings(lo).map(f => f.message));
-  const after = writeFindings(lo, { layer: o.layer as Layer, obj: next }).map(f => f.message);
-  return after.filter(m => !before.has(m));
+  const at = shownKey(o.key); // a finding holds the shown form of its key
+  const written = (f: SettingsFinding): boolean => f.source === SOURCE_OF[o.layer as Layer] && (f.rule === 'F7' || f.rule === 'F8')
+    && (f.key === at || f.key.startsWith(`${at}.`) || at.startsWith(`${f.key}.`));
+  return writeFindings(lo, { layer: o.layer as Layer, obj: next }).filter(f => !before.has(f.message) || written(f)).map(f => f.message);
 }
 
 export function setSetting(o: WriteOptions, value: unknown): { file: string } {

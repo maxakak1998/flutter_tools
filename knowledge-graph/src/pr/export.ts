@@ -102,15 +102,15 @@ export function runExport(eo: ExportOptions): Promise<ExportRun> {
 async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   let o: Opened;
   try { o = await openPacket({ root: eo.root, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env, parse: true, check: fullTemplateCheck }); }
-  catch (e) { if (e instanceof OpenError) return { exitCode: e.exitCode, lines: e.lines, info: [] }; throw e; }
+  catch (e) { if (e instanceof OpenError) return { exitCode: e.exitCode, lines: e.lines, info: e.notes }; throw e; }
   const info: string[] = [...o.notes];
   const at = (eo.now ?? new Date()).toISOString();
   // the answers file is read first: a bad answer stops the export before anything is written
   let answers: string[] | null = null;
   if (eo.uploads) {
-    if (!existsSync(eo.uploads)) return { exitCode: 1, lines: [`uploads: ${eo.uploads} not found`], info: [] };
+    if (!existsSync(eo.uploads)) return { exitCode: 1, lines: [`uploads: ${eo.uploads} not found`], info };
     const parsed = parseAnswers(readFileSync(eo.uploads, 'utf-8'));
-    if (parsed.fault) return { exitCode: 1, lines: [`uploads: answer ${parsed.fault.n} (line ${parsed.fault.line}): ${parsed.fault.what} | fix: remove this answer from the file and run its upload command again`], info: [] };
+    if (parsed.fault) return { exitCode: 1, lines: [`uploads: answer ${parsed.fault.n} (line ${parsed.fault.line}): ${parsed.fault.what} | fix: remove this answer from the file and run its upload command again`], info };
     answers = parsed.urls;
   }
   // 7.8 step 1: record the address first (E6 then accepts only it)

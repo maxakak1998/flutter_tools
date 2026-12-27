@@ -3,10 +3,13 @@
  * another kind. Both only say so: what kg does with the value stays as it is. `kg settings set` refuses to write either.
  */
 import { OLD_NAMES } from './config.js';
+import { hasSecretWord, isSecretValue } from './secrets.js';
 
 interface Kind { says: string; ok(v: unknown): boolean }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** A calendar day written YYYY-MM-DD: the parser rolls 02-30 over to March, so the day must read back as written. */
+const isDate = (v: string): boolean => { const t = Date.parse(`${v}T00:00:00Z`); return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(t) && new Date(t).toISOString().startsWith(v); };
 const isPattern = (v: string): boolean => { try { new RegExp(v); return true; } catch { return false; } };
 const oneOf = (...words: string[]): Kind => ({ says: words.map(w => `"${w}"`).join(' or '), ok: v => words.includes(v as string) });
 
@@ -34,7 +37,7 @@ export const SETTING_KINDS: ReadonlyMap<string, Kind> = new Map(Object.entries({
   'pr.runners': GROUP, 'pr.approvals': GROUP, 'agents.launchers': GROUP,
   'pr.gate.modes': RETIRED, 'pr.handover': RETIRED, 'pr.hotfix': RETIRED,
   'links.ticket_pattern': { says: 'a text that is a valid search pattern', ok: v => typeof v === 'string' && isPattern(v) },
-  'links.refs_only_since': { says: 'a date like "2026-12-10"', ok: v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) },
+  'links.refs_only_since': { says: 'a date like "2026-12-10"', ok: v => typeof v === 'string' && isDate(v) },
   'links.ignore_paths': TEXTS, 'links.text_paths': TEXTS, 'links.source_paths': TEXTS,
   'links.sweep_files': NUMBER, 'links.code_min_score': NUMBER, 'links.code_relative_floor': NUMBER, 'links.meaning_floor': NUMBER,
   'links.git_timeout_ms': NUMBER, 'links.hub_chunk_beads': NUMBER, 'links.knowledge_floor': NUMBER,
@@ -48,7 +51,11 @@ const kindOf = (key: string): Kind | undefined => {
   return news ? (news.length ? SETTING_KINDS.get(news[0]) : RETIRED) : SETTING_KINDS.get(key);
 };
 /** Each group above a setting (`pr`, `pr.gate`), the old names included. */
-const GROUPS = new Set([...SETTING_KINDS.keys(), ...Object.keys(OLD_NAMES)].flatMap(k => k.split('.').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('.'))));
+const groupsAbove = (keys: string[]): string[] => keys.flatMap(k => k.split('.').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('.')));
+const GROUPS = new Set(groupsAbove([...SETTING_KINDS.keys(), ...Object.keys(OLD_NAMES)]));
+/** What a wrong name may stand for: a setting that is still read and the groups above one; a retired name or group is never offered. */
+const IN_USE = [...SETTING_KINDS].filter(([, kind]) => kind !== RETIRED).map(([k]) => k);
+const SUGGESTED = [...new Set([...IN_USE, ...groupsAbove(IN_USE)])];
 
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -67,19 +74,26 @@ function distance(a: string, b: string): number {
 function closest(key: string): string | null {
   const at = key.lastIndexOf('.') + 1;
   const name = key.slice(at);
-  const near = [...SETTING_KINDS.keys(), ...GROUPS].filter(k => k.lastIndexOf('.') + 1 === at && k.startsWith(key.slice(0, at))).map(k => k.slice(at))
+  const near = SUGGESTED.filter(k => k.lastIndexOf('.') + 1 === at && k.startsWith(key.slice(0, at))).map(k => k.slice(at))
     .map(k => ({ k, d: k.startsWith(name) ? 0 : distance(name, k) })).sort((x, y) => x.d - y.d)[0];
   return near && near.d <= (name.length < 6 ? 1 : 2) ? key.slice(0, at) + near.k : null;
 }
 
-/** A value as a line shows it: a group or a list only by its kind, a long text cut. */
+const HIDDEN = '<hidden>';
+/** A name as a line or a finding shows it: one that F3 would call a secret is not repeated. */
+const shownName = (name: string): string => (hasSecretWord(name) || isSecretValue(name) ? HIDDEN : name);
+export const shownKey = (key: string): string => key.split('.').map(shownName).join('.');
+
+/** A value as a line shows it: a group or a list only by its kind, a secret not at all, a long text cut. */
 function shown(v: unknown, kind: Kind): string {
   if (Array.isArray(v)) return kind === TEXTS ? 'a list with other values' : 'a list';
   if (isObj(v)) return 'a group';
+  if (isSecretValue(v)) return HIDDEN;
   const s = JSON.stringify(v);
   return s.length > 60 ? `${s.slice(0, 57)}...` : s;
 }
 
+/** `key` is the shown form (`shownKey`): it goes into messages and `--json`. */
 export interface Unfit { rule: 'F7' | 'F8'; key: string; text: string; fix: string }
 
 /** The unknown keys (F7) and the values of the wrong kind (F8) of one layer. `top` holds the sections a settings file may have. */
@@ -88,17 +102,17 @@ export function unfitSettings(layer: Record<string, unknown>, top: readonly stri
   const visit = (key: string, v: unknown): void => {
     const kind = kindOf(key) ?? (GROUPS.has(key) ? GROUP : undefined);
     if (!kind) {
-      const near = closest(key);
-      out.push({ rule: 'F7', key, text: `${key} is not a setting this kg knows${near ? `; closest: ${near}` : ''}`, fix: 'correct or remove it, or update kg if a newer kg wrote it' });
+      const near = shownKey(key) === key ? closest(key) : null;
+      out.push({ rule: 'F7', key: shownKey(key), text: `${shownKey(key)} is not a setting this kg knows${near ? `; closest: ${near}` : ''}`, fix: 'correct or remove it, or update kg if a newer kg wrote it' });
     } else if (!kind.ok(v)) {
-      out.push({ rule: 'F8', key, text: `${key} must be ${kind.says}, not ${shown(v, kind)}`, fix: 'correct or remove it' });
+      out.push({ rule: 'F8', key: shownKey(key), text: `${shownKey(key)} must be ${kind.says}, not ${shown(v, kind)}`, fix: 'correct or remove it' });
     } else if (GROUPS.has(key) && !SETTING_KINDS.has(key)) {
       for (const [k, x] of Object.entries(v as Record<string, unknown>)) visit(`${key}.${k}`, x);
     }
   };
   for (const [k, v] of Object.entries(layer)) {
     if (top.includes(k)) visit(k, v);
-    else out.push({ rule: 'F7', key: k, text: `"${k}" is not a group of settings this kg knows (${top.join(', ')})`, fix: 'correct or remove it, or update kg if a newer kg wrote it' });
+    else out.push({ rule: 'F7', key: shownKey(k), text: `${shownName(k) === k ? `"${k}"` : shownName(k)} is not a group of settings this kg knows (${top.join(', ')})`, fix: 'correct or remove it, or update kg if a newer kg wrote it' });
   }
   return out;
 }

@@ -98,7 +98,7 @@ export async function runFeedback(v: FeedbackOptions): Promise<FeedbackRun> {
   if (!existsSync(v.file)) return { exitCode: 2, lines: [`feedback: ${v.file} does not exist`], info: [] };
   let o: Opened;
   try { o = await openPacket({ root: v.root, packetId: v.packetId, sessionId: v.sessionId, userFile: v.userFile, env: v.env, parse: true, check: fullTemplateCheck }); }
-  catch (e) { if (e instanceof OpenError) return { exitCode: e.exitCode, lines: e.lines, info: [] }; throw e; }
+  catch (e) { if (e instanceof OpenError) return { exitCode: e.exitCode, lines: e.lines, info: e.notes }; throw e; }
   const info = [...o.notes];
   const name = o.set.set.step_prompts.validate;
   const out = name ? o.set.roles[name]?.output : undefined;

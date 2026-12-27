@@ -149,6 +149,7 @@ async function takeLock(dir: string, token: string, info: string[]): Promise<boo
 export async function tickTask(open: () => Promise<Opened>, a: { tid: string; undo: boolean; sessionId: string }): Promise<{ exitCode: number; lines: string[]; info: string[] }> {
   const info: string[] = [];
   const first = await open();
+  info.push(...first.notes);
   const token = randomUUID();
   if (!(await takeLock(first.dir, token, info))) return { exitCode: 1, info, lines: [`tick: ${first.packet.id} is locked by another tick | fix: retry, or remove ${join(first.dir, LOCK)} if no kg is running`] };
   try {
