@@ -1,6 +1,6 @@
 /**
  * `kg settings set` and `unset` (spec 5 "Setting a key", Epic knowle-uwl16pz): write or remove one key of one layer's
- * file. Refuses before it writes: F1, F3 and F4 are re-run on the layer as it would be (a finding that is already in a
+ * file. Refuses before it writes: F1, F3, F4, F6, F7 and F8 are re-run on the layer as it would be (a finding that is already in a
  * file does not block an unrelated change), and the F2 rules are applied to the one key (a locked key outside the
  * shared file, a stricter-only key turned off elsewhere). Prints nothing; the CLI prints.
  */
@@ -9,7 +9,7 @@ import { dirname, join } from 'path';
 import { homedir } from 'os';
 import { writeConfigWhole } from '../sync/write-file.js';
 import { OLD_NAMES, policyOf } from './config.js';
-import { fatalFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions } from './settings.js';
+import { writeFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions } from './settings.js';
 
 export type WriteLayer = 'user' | 'shared' | 'local';
 export const WRITE_LAYERS: readonly WriteLayer[] = ['local', 'shared', 'user'];
@@ -60,10 +60,10 @@ function save(file: string, obj: Obj): void {
 }
 
 /** Only the findings the change adds: the layer as it would be, minus what the files already held. */
-function newFatal(o: WriteOptions, next: Obj): string[] {
+function newFindings(o: WriteOptions, next: Obj): string[] {
   const lo: LoadOptions = { projectRoot: o.projectRoot, fullPaths: o.fullPaths, userFile: o.userFile, env: o.env };
-  const before = new Set(fatalFindings(lo).map(f => f.message));
-  const after = fatalFindings(lo, { layer: o.layer as Layer, obj: next }).map(f => f.message);
+  const before = new Set(writeFindings(lo).map(f => f.message));
+  const after = writeFindings(lo, { layer: o.layer as Layer, obj: next }).map(f => f.message);
   return after.filter(m => !before.has(m));
 }
 
@@ -91,7 +91,7 @@ export function setSetting(o: WriteOptions, value: unknown): { file: string } {
     cur = cur[p] as Obj;
   }
   cur[parts[parts.length - 1]] = value;
-  const bad = newFatal(o, obj);
+  const bad = newFindings(o, obj);
   if (bad.length) throw new SettingsWriteError(bad.join('\n'));
   save(file, obj);
   return { file };

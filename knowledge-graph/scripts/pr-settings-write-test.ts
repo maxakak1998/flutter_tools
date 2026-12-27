@@ -116,9 +116,9 @@ try {
   console.error('\n📋 modules is a settings group like the other three (knowle-d1pphpc R-1, R-2)');
   {
     writeFileSync(userFile, '{}'); // the secret of the case above would make `show` refuse every file
-    for (const [key, value] of [['modules.coverage', '{"min":1}'], ['modules.impact', '{"block":true}']] as const) {
-      r = fx.kg(['settings', 'set', key, value, '--shared']);
-      assert(r.status === 0 && JSON.stringify(json(shared).modules?.[key.split('.')[1]]) === value, `R-1 / AC-1: ${key} takes an object`, text(r));
+    for (const key of ['modules.coverage', 'modules.impact']) {
+      r = fx.kg(['settings', 'set', key, '"on"', '--shared']);
+      assert(r.status === 0 && json(shared).modules?.[key.split('.')[1]] === 'on', `R-1 / AC-1: ${key} is written`, text(r));
     }
     r = fx.kg(['settings', 'set', 'modules.import_graph', '{"command":"madge","path":"a.json"}', '--shared']);
     assert(r.status === 0 && json(shared).modules?.import_graph?.command === 'madge', 'R-1: modules.import_graph takes an object', text(r));
@@ -126,10 +126,9 @@ try {
     assert(r.status === 0 && json(shared).modules?.import_graph?.path === 'b.json' && json(shared).modules.import_graph.command === 'madge', 'R-1: modules.import_graph.path alone leaves command', text(r));
     r = fx.kg(['settings', 'show']);
     assert(r.out.includes('modules.import_graph.path = "b.json"') && r.out.includes('modules.import_graph.command = "madge"'), 'E-18: show prints the new path and the old command', r.out);
-    r = fx.kg(['settings', 'set', 'modules.coverage', '"yes"', '--shared']);
-    assert(r.status === 0 && json(shared).modules?.coverage === 'yes', 'R-1 / AC-11: a wrong value is accepted, as today', text(r));
+    refuse('a value modules.coverage does not take (knowle-eq0modt)', ['modules.coverage', '"yes"', '--shared'], [/F8 .*modules\.coverage must be "on" or "off", not "yes"/]);
     r = fx.kg(['settings', 'unset', 'modules.coverage', '--shared']);
-    assert(r.status === 0 && json(shared).modules?.coverage === undefined && json(shared).modules?.impact?.block === true, 'E-2: unset takes the key, the other modules values stay', text(r));
+    assert(r.status === 0 && json(shared).modules?.coverage === undefined && json(shared).modules?.impact === 'on', 'E-2: unset takes the key, the other modules values stay', text(r));
     fx.kg(['settings', 'set', 'modules.pre_edit', '"warn"', '--shared']);
     for (const key of ['modules.impact', 'modules.pre_edit', 'modules.import_graph.path', 'modules.import_graph']) {
       const at = (): unknown => key.split('.').reduce((o, k) => o?.[k], json(shared));
@@ -137,13 +136,13 @@ try {
       r = fx.kg(['settings', 'unset', key, '--shared']);
       assert(had && r.status === 0 && at() === undefined && (key !== 'modules.import_graph.path' || json(shared).modules.import_graph.command === 'madge'), `R-1: unset ${key}`, text(r));
     }
-    assert(fx.kg(['settings', 'set', 'modules.import_graph', '"x"', '--shared']).status === 0, 'setup: import_graph holds a text');
+    writeFileSync(shared, JSON.stringify({ ...json(shared), modules: { ...json(shared).modules, import_graph: 'x' } })); // by hand: `set` refuses it
     refuse('E-1: a key that runs through a text of modules', ['modules.import_graph.path', '"c"', '--shared'], [/not an object/]);
     for (const key of ['modules.coverage', 'modules.impact', 'modules.import_graph', 'modules.import_graph.path']) {
       refuse(`R-2 / AC-2: ${key} without --shared is a locked key, fixed by --shared`, [key, '"x"'], [/locked key/, new RegExp(`kg settings set ${key.replaceAll('.', '\\.')} '"x"' --shared`)]);
     }
     for (const layer of ['--local', '--user', '--shared']) {
-      r = fx.kg(['settings', 'set', 'modules.pre_edit', 'false', layer]);
+      r = fx.kg(['settings', 'set', 'modules.pre_edit', '"card"', layer]);
       assert(r.status === 0, `R-2: modules.pre_edit can be set in ${layer}`, text(r));
     }
     r = fx.kg(['settings', 'set', 'other.x', '1']);
