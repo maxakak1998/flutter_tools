@@ -214,13 +214,13 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
   }
   const command = o.argv.map(quoteArg).join(' ');
   const ciSha = ciRunNumber(command) ? /"headSha"\s*:\s*"([0-9a-f]{40})"/.exec(output.toString('utf-8'))?.[1] : undefined;
-  // a merged change is in its commits, not in this folder: a CI run of one that counts is recorded at that commit, wherever it is read from
-  const head = d.merged && ciSha && proofHead(o.root, o.packet, d, ciSha) === ciSha ? ciSha : d.range.head;
+  // a CI proof of a merged change is about the merged commits, whatever this folder holds
+  const headSha = ciSha && d.merged ? proofHead(o.root, o.packet, d, ciSha) : d.range.head;
   const record = saveRecord(o.packetDir, {
     schema: 'kg-pr-run/1', kind: 'run', rows: o.rows, command,
     exit_code: exitCode, started_at: started.toISOString(), duration_ms: Math.round(Date.now() - started.getTime()),
     output_sha256: sha256Hex(output), output_bytes: output.length, tail,
-    diff_hash: d.hash, head_sha: head, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}),
+    diff_hash: d.hash, head_sha: headSha, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}),
   }, output);
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return { record, exitCode };
