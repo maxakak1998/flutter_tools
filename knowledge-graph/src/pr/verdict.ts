@@ -20,23 +20,25 @@ const clean = (s: string): string => s.replace(/[*`]/g, '').trim();
 const EARLIER_LINE = /^(?:-\s*)?\[?(P\d+)\]?[\s:]+([A-Za-z_]+)\b[\s:]*(.*)$/;
 const LEADING_ID = /^\[?([A-Z]+-\d+(?:\.\d+)?)\]?(?![\w.-])/;
 /** An issue line: a severity in brackets, with no letter, quote, bar or other bracket before it. */
-const ISSUE_LINE = /^[^\p{L}"'“”‘’`|[]*(`?)\[([^\]]+)\]\1\**\s*(.*)$/u;
+const ISSUE_LINE = /^[^\p{L}"'“”‘’„‚«»‹›`|[]*(`*)\[([^\]]+)\]\1\**\s*(.*)$/u;
 const LIST_MARK = /^(?:[-*]|\d+[.)]|\(\d+\))\s+/;
 const SEPARATOR = /^:?-+:?$/;
 
 const words = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+/** Text between backticks or double quotes. */
+const QUOTED = /(`+)(?:(?!\1).)+\1|"[^"]*"|„[^“”]*[“”]|“[^”]*”|«[^»]*»/g;
 /** Hyphens join words; the longer dashes separate them. */
 const HYPHENATED = /[\p{L}\p{N}]+(?:[-\u2010\u2011][\p{L}\p{N}]+)+/gu;
-/** A severity joined by a hyphen to a word that is none ("high-level") is another word. */
-function namesOne(s: string, declared: string[]): boolean {
+const namesOne = (s: string, declared: string[]): boolean => declared.some(w => words(s).includes(words(w)));
+/** The text without the words that join a severity by a hyphen to a word that is none ("high-level"). */
+function withoutJoined(s: string, declared: string[]): string {
   const is = (x: string): boolean => declared.some(w => words(x) === words(w));
-  const own = s.replace(HYPHENATED, t => (!is(t) && t.split(/[-\u2010\u2011]/).some(p => /\p{L}/u.test(p) && !is(p)) ? ' ' : t));
-  return declared.some(w => words(own).includes(words(w)));
+  return s.replace(HYPHENATED, t => (!is(t) && t.split(/[-\u2010\u2011]/).some(p => /\p{L}/u.test(p) && !is(p)) ? ' ' : t));
 }
 /** A line outside a title or a part that names a severity in brackets, or starts with one; text in backticks or double quotes is a quotation. */
 function namesSeverity(line: string, declared: string[]): boolean {
-  const own = line.replace(/`[^`]*`|"[^"]*"|“[^”]*”/g, '');
-  if ([...own.matchAll(/\[([^\]]+)\]/g)].some(m => namesOne(m[1], declared))) return true;
+  const own = line.replace(QUOTED, ' q '); // a word stays where the quotation stood: what follows it does not start the line
+  if ([...own.matchAll(/\[([^\]]+)\]/g)].some(m => namesOne(withoutJoined(m[1], declared), declared))) return true;
   // the declared word itself, or the word in another case when a colon, a dash or the line's end follows ("Low risk overall." is a sentence)
   const start = own.replace(/^[^\p{L}]+/u, '');
   return declared.some(w => {
@@ -126,7 +128,7 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
     }
     const m = ISSUE_LINE.exec(l);
     const sev = m && is.severities.find(s => s.word === clean(m[2]));
-    if (m && (sev || /^\*\s+[*_]*`?\[/.test(l) || namesOne(m[2], sevWords))) {
+    if (m && (sev || /^\*\s+[*_]*`*\[/.test(l) || namesOne(m[2], sevWords))) {
       open = null;
       if (!sev) { unread.push(trimmed); continue; }
       issues.push({ severity: sev.key, title: m[3].replace(/\*/g, '').trim(), evidence: '', expected: '', actual: '' });
