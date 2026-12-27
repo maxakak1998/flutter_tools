@@ -277,21 +277,6 @@ echo "$SETTINGS" | jq '.' > "$SETTINGS_FILE"
 info "Settings cleanup complete."
 done
 
-# ─── installed.json: forget the hook scripts and registrations (TR4 review MED-3) ─────────────────
-# kg init records every installed target's version. Without this, the scripts and registrations removed above read
-# "modified" at the next kg init and it stays partial; unrecorded targets are rewritten instead.
-INSTALLED="$PWD/.knowledge-graph/installed.json"
-if [ -f "$INSTALLED" ]; then
-  tmp_installed="$(mktemp)"
-  if jq '.artifacts |= with_entries(select((.key | startswith(".claude/hooks/") or contains("settings.json#hooks")) | not))' "$INSTALLED" > "$tmp_installed"; then
-    mv "$tmp_installed" "$INSTALLED"
-    echo "  Dropped the hook and registration keys from .knowledge-graph/installed.json"
-  else
-    rm -f "$tmp_installed"
-    warn "could not update .knowledge-graph/installed.json"
-  fi
-fi
-
 # ─── Summary ────────────────────────────────────────────────────────────────────
 
 echo ""

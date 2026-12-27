@@ -24,7 +24,7 @@ import { ensureDaemon } from './daemon-manager.js';
 import { CompactionRunningError, compactDatabase, compactMarkLine, databaseCheck, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
-import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireHooksInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
+import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireHooksInProject, forgetHookTargets, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
 import { syncConflictText } from './sync/conflict-text.js';
 import { appendActivity, logTurnStop } from './activity-log.js';
@@ -1602,6 +1602,16 @@ async function runRemoveHooks(): Promise<void> {
   } catch {
     console.error('Hook removal failed.');
     process.exit(1);
+  }
+  const root = projectRootOrCwd();
+  if (existsSync(join(root, INSTALLED_REL))) {
+    try {
+      if (forgetHookTargets(root)) console.log(`  Dropped the hook and registration keys from ${INSTALLED_REL}`);
+      else console.log(`  could not update ${INSTALLED_REL}`);
+    } catch (e) {
+      console.error(`Error: could not update ${INSTALLED_REL}: ${(e as Error).message}`);
+      process.exit(1);
+    }
   }
   console.log('\nHooks removed. Restart Claude Code to apply changes.');
 }

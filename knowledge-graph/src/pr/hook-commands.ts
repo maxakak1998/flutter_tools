@@ -310,6 +310,8 @@ const WRAPPERS = ['env', 'command', 'time', 'nohup'];
 
 const LEADERS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', '(', 'sudo'];
 const SHELLS = ['bash', 'sh', 'zsh', 'dash'];
+/** A folder no one can read, as `cd $DIR` leaves: the text after `$` names no path of the line. */
+const UNTOLD_DIR = '$DIRSTACK';
 const isAssign = (w: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
 
 /** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
@@ -320,13 +322,18 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
   const exported: Record<string, string> = {};
   const mut = { seen: false, specs: [] as string[], whole: false };
   let chain: number[] = []; // the mark-draft segments still joined to the current one by `&&` alone
-  const dirStack: (string | null)[] = []; // the folder in force at each open bracket: a `cd` inside brackets ends at the closing one
+  const dirStack: { dir: string | null; pushed: (string | null)[] }[] = []; // the folder in force at each open bracket: a `cd` inside brackets ends at the closing one
+  let pushed: (string | null)[] = []; // the folders `pushd` remembers, for `popd`
   splitSegments(cmd).forEach((seg: Segment, index) => {
-    for (let k = 0; k < seg.opens; k++) dirStack.push(dir);
+    for (let k = 0; k < seg.opens; k++) dirStack.push({ dir, pushed: [...pushed] });
     runSegment(seg, index);
-    for (let k = 0; k < seg.closes && dirStack.length; k++) dir = dirStack.pop() as string | null;
+    for (let k = 0; k < seg.closes && dirStack.length; k++) ({ dir, pushed } = dirStack.pop()!);
   });
   return { actions, skipReason };
+  /** The folder after `cd y`: `cd x && cd y` is x/y, as `git -C` below. */
+  function movedTo(y: string | null): string | null {
+    return y !== null && dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y;
+  }
   function runSegment(seg: Segment, index: number): void {
     // a command substitution is a command line of its own, run in the folder in force here; a push inside it is never freed by an earlier mark-draft
     for (const sub of seg.subs) {
@@ -352,7 +359,13 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     }
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
     if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
-    if (words[0] === 'cd') { const y = words[1] ?? null; dir = y !== null && dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y; return; } // `cd x && cd y` is x/y, as `git -C` below
+    if (words[0] === 'cd') { dir = movedTo(words[1] ?? null); return; }
+    // `pushd X` moves as `cd X` and remembers the folder left; any other form, and a `popd` with nothing remembered, leaves a folder kg cannot tell
+    if (words[0] === 'pushd') {
+      if (words.length === 2 && !/^[-+]/.test(words[1])) { pushed.push(dir); dir = movedTo(words[1]); } else dir = UNTOLD_DIR;
+      return;
+    }
+    if (words[0] === 'popd') { dir = words.length === 1 && pushed.length ? pushed.pop()! : UNTOLD_DIR; return; }
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
       if (at > 0 && words[at + 1]) {

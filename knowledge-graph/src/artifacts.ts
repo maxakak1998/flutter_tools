@@ -344,6 +344,16 @@ export function writeInstalled(root: string, artifacts: Record<string, string>):
   return true;
 }
 
+/**
+ * `kg remove-hooks`: forget the hook scripts and registrations in installed.json, else they read "modified" at the next
+ * `kg init`. A file that does not parse is left as it is (false); a failed save throws.
+ */
+export function forgetHookTargets(root: string): boolean {
+  try { JSON.parse(readFileSync(join(root, INSTALLED_REL), 'utf-8')); } catch { return false; }
+  writeInstalled(root, Object.fromEntries(Object.entries(readInstalled(root)).filter(([k]) => !k.startsWith('.claude/hooks/') && !k.includes('settings.json#hooks'))));
+  return true;
+}
+
 function writeTarget(root: string, t: ShippedTarget): void {
   if (t.kind === 'registrations') {
     const p = join(root, SHARED_SETTINGS_REL);
