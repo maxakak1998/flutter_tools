@@ -24,16 +24,17 @@ const ISSUE_LINE = /^[^\p{L}"'“”‘’„‚«»‹›`|[\]]*(`*)\[([^\]]+)\
 const LIST_MARK = /^(?:[-*]|\d+[.)]|\(\d+\))\s+/;
 const SEPARATOR = /^:?-+:?$/;
 
-const words = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const tokens = (s: string): string => ` ${s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const words = (s: string): string => tokens(s).toLowerCase();
 /** Text between backticks or double quotes. */
 const QUOTED = /(`+)(?:(?!\1).)+\1|"[^"]*"|„[^“”]*[“”]|“[^”]*”|«[^»]*»/g;
 /** Hyphens join words; the longer dashes separate them. */
 const HYPHENATED = /[\p{L}\p{N}]+(?:[-\u2010\u2011][\p{L}\p{N}]+)+/gu;
-/** A severity joined by a hyphen to a word that is none ("high-level") is another word. */
+/** Whether bracket text names a severity: written as declared it counts joined or not; in other letters a hyphen to a word that is none makes another word ("high-level"). */
 function namesOne(s: string, declared: string[]): boolean {
   const is = (x: string): boolean => declared.some(w => words(x) === words(w));
   const own = s.replace(HYPHENATED, t => (!is(t) && t.split(/[-\u2010\u2011]/).some(p => /\p{L}/u.test(p) && !is(p)) ? ' ' : t));
-  return declared.some(w => words(own).includes(words(w)));
+  return declared.some(w => tokens(s).includes(tokens(w)) || words(own).includes(words(w)));
 }
 /** A line outside a title or a part that names a severity in brackets, or starts with one; text in backticks or double quotes is a quotation. */
 function namesSeverity(line: string, declared: string[]): boolean {
