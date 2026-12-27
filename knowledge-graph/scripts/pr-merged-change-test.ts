@@ -26,7 +26,7 @@ import { fullTemplateCheck, runLint } from '../src/pr/lint.js';
 import { rerunEvidence } from '../src/pr/rerun.js';
 import { validatorStart } from '../src/pr/commands/checks.js';
 import { openPacket, readPacket } from '../src/pr/packet-store.js';
-import { diffHash, packetDiffHash } from '../src/pr/diff-hash.js';
+import { diffHash, packetDiffHash, proofHead } from '../src/pr/diff-hash.js';
 
 let passed = 0;
 let failed = 0;
@@ -817,11 +817,27 @@ async function partH1(): Promise<void> {
         assert(c.rules === 'V2', 'E-13, R-7: a CI proof that tested the tip counts', show(c));
         assert(!again.includes('CI run:'), 'E-13, R-7: rerun asks for no new CI run', again);
       } else {
+        const p = readPacket(s.g.dir);
+        const asked = proofHead(s.g.root, p, packetDiffHash(s.g.root, 'origin', p), s.head);
+        assert(asked === own, 'E-13, R-7: the lint asks for a CI run of the tip, not of the handed-over commit', `${asked} ${own}`);
         assert(hasAll(c.rules, 'E3', 'E7'), 'E-13, R-7: a CI proof that tested the handed-over commit does not count', show(c));
         assert(again.includes(`needs a CI run of ${own.slice(0, 7)}`), 'E-13, E-34, R-7: rerun asks for a CI run of the commit that counts', again);
       }
     });
   }
+}
+
+async function partH3(): Promise<void> {
+  await withScene('E-34', async s => {
+    s.commit('lib/own.dart');
+    await s.prove();
+    const own = gitc(s.g.root, 'rev-parse', 'HEAD');
+    s.merge();
+    await ciProof(s, own); // the main folder stands on the merge commit, not on the commit the CI run tested
+    const c = await s.gate();
+    const again = await rerun(s);
+    assert(c.rules === 'V2' && !again.includes('CI run:'), 'E-34, R-7: a CI proof of the tip recorded in the main folder after the merge counts', `${show(c)} ${again}`);
+  });
   await withScene('E-8', async s => {
     await ciProof(s, s.head);
     assert((await s.check()).exit === 0, 'E-8: the change is checked with a CI proof of the handed-over commit');
@@ -895,11 +911,15 @@ async function partH2(): Promise<void> {
 /** A letter runs all its parts; each numbered part takes about a minute. */
 const parts: Record<string, () => Promise<void>> = {
   A1: partA1, A2: partA2, A3: partA3, B1: partB1, B2: partB2, B3: partB3, B4: partB4, C1: partC1, C2: partC2, C3: partC3, C4: partC4,
-  D1: partD1, D2: partD2, D3: partD3, E1: partE1, F1: partF1, G1: partG1, G2: partG2, G3: partG3, G4: partG4, H1: partH1, H2: partH2,
+  D1: partD1, D2: partD2, D3: partD3, E1: partE1, F1: partF1, G1: partG1, G2: partG2, G3: partG3, G4: partG4, H1: partH1, H2: partH2, H3: partH3,
 };
 const picked = process.argv[2] ?? '';
 const names = Object.keys(parts).filter(n => n.startsWith(picked));
 if (!names.length) { console.error(`no part ${picked}; parts: ${Object.keys(parts).join(' ')}`); process.exit(2); }
-for (const name of names) await parts[name]();
+for (const name of names) {
+  const began = Date.now();
+  await parts[name]();
+  console.error(`part ${name}: ${Math.round((Date.now() - began) / 1000)} s`);
+}
 console.error(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
