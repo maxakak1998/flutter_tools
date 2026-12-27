@@ -169,7 +169,7 @@ npx tsx scripts/promises-test.ts
 npx tsx scripts/close-gate-test.ts
 # merged-branch proofs (Epic knowle-e4ud9au): after a merge sync, run, attach, rerun and status use the handed-over hash; the source check of every diffHash call (temp git repos, no build)
 npx tsx scripts/pr-sync-after-merge-test.ts
-# after a merge a packet is judged by the merged commits (Epic knowle-5rcv8aq): real merges in temp git repos, fake runner, no build. `pr-merged-change-test.ts [A|B|C|D|E|F|G|H][n]`: a letter runs all its parts, B2 one part. A the story of the bead and the code check from each folder; B own commits after the hand-over; C where git cannot tell; D squash, rebase, rewritten branch; E a code check with nothing to read; F the docs; G a branch inside a branch; H CI proofs and the module rules
+# after a merge a packet is judged by the merged commits (Epic knowle-5rcv8aq): real merges in temp git repos, fake runner, no build. `pr-merged-change-test.ts [A|B|C|D|E|F|G|H|I][n]`: a letter runs all its parts, B2 one part. A the story of the bead and the code check from each folder; B own commits after the hand-over; C where git cannot tell; D squash, rebase, rewritten branch; E a code check with nothing to read; F the docs; G a branch inside a branch; H CI proofs and the module rules; I a branch continued in another copy that pulled the hand-over in, CI proofs in the main folder, another branch's folder
 npx tsx scripts/pr-merged-change-test.ts
 # packet dogfood6b: every-item reads (limit spy on a temp Kuzu storage, the `kg list` request through a stand-in daemon port; needs npm run build) and the listChunks limit scan (fixture text and the real src/)
 npx tsx scripts/all-items-read-test.ts
