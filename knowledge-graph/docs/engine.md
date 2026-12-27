@@ -66,11 +66,11 @@ Query → [1] Embed → [2] Vector Search → [3] Extract Terms
 
 **Step 1 — Embed query**: Call `embedder.embed(query)`. If embedding fails, fall back to keyword-only search.
 
-**Step 2 — Vector search**: `storage.vectorSearch(embedding, 50, filters)`. Fetches 50 candidates from HNSW index with cosine metric. Applies filters (domain/category/importance/layer/tags/min_confidence/lifecycle/since) at the storage layer — note that `min_confidence` here filters on **raw** stored confidence, not effective (decayed) confidence. The retriever applies a second `min_confidence` filter on **effective** confidence in Step 6. Since temporal decay only reduces confidence, the raw filter is always less restrictive than the effective filter, so the double filtering is redundant but not harmful.
+**Step 2 — Vector search**: `storage.vectorSearch(embedding, 50, filters)`. Fetches 50 candidates from HNSW index with cosine metric. Applies filters (domain/category/importance/layer/tags/min_confidence/lifecycle/since) at the storage layer with `matchesFilters` (`src/types.ts`), which also judges the linked chunks of Step 4 and the hits of the keyword-only search — note that `min_confidence` here filters on **raw** stored confidence, not effective (decayed) confidence. The retriever applies a second `min_confidence` filter on **effective** confidence in Step 6. Since temporal decay only reduces confidence, the raw filter is always less restrictive than the effective filter, so the double filtering is redundant but not harmful.
 
 **Step 3 — Extract terms**: Lowercase, remove non-alphanumeric (except underscores), split on whitespace, filter out terms ≤2 chars (keep only >2 chars), deduplicate.
 
-**Step 4 — Graph expansion**: Take top 3 vector hits. For each, traverse all 15 relationship types at depth 1. Collect related chunk IDs.
+**Step 4 — Graph expansion**: Take top 3 vector hits. For each, traverse all 15 relationship types at depth 1. Collect related chunk IDs; a linked chunk that does not pass the filters is left out.
 
 **Step 5 — Merge and score**: Combine all candidates with weighted scoring:
 
@@ -81,7 +81,7 @@ Query → [1] Embed → [2] Vector Search → [3] Extract Terms
 | Graph connection | 0.2 | Flat 0.2 if already in results, 0.15 if graph-only |
 | Confidence boost | configurable (default 0.1) | `(effective_confidence - 0.5) * confidenceSearchWeight` |
 
-**Step 6 — Sort, filter, and return**: Sort by score descending. Filter out refuted chunks (unless explicitly requested). Apply post-filters (min_confidence on effective/decayed confidence, lifecycle, since). Track access counts for returned chunks.
+**Step 6 — Sort, filter, and return**: Sort by score descending. Filter out refuted chunks (unless explicitly requested). Apply `min_confidence` on the effective (decayed) confidence. Track access counts for returned chunks.
 
 Archived chunks (tag `archived`, from `knowledge_evolve`) are dropped from the vector hits, the graph-expansion candidates and the keyword fallback (`isArchived` in `types.ts`). So is any chunk that another chunk supersedes (a `SUPERSEDES` edge, read with `storage.getSupersessionEdges`; `Retriever.supersession`), also from `governing_rules`; a returned successor gets `supersedes: [<id>]`. After the cap, `governingRules()` asks `storage.getGoverningNeighbors(id)` (CONSTRAINS / GOVERNED_BY, either direction) for each returned chunk and returns up to 3 non-refuted, non-archived `rule`/`decision` chunks not already returned, ordered by confidence then `updated_at` desc, as `governing_rules` outside `filters.limit`.
 

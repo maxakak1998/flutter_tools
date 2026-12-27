@@ -2,7 +2,7 @@ import { Surreal, RecordId, Table } from 'surrealdb';
 import { createNodeEngines } from '@surrealdb/node';
 import { mkdirSync } from 'fs';
 import { dirname } from 'path';
-import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, log } from '../types.js';
+import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log } from '../types.js';
 import { IStorage } from './interface.js';
 
 // ============================================================
@@ -469,7 +469,7 @@ export class SurrealStorage implements IStorage {
 
     if (!rows) return [];
 
-    let results = rows.map((r) => {
+    const results = rows.map((r) => {
       const row = r as Record<string, unknown>;
       return {
         chunk: this.rowToChunk(row),
@@ -477,33 +477,7 @@ export class SurrealStorage implements IStorage {
       };
     });
 
-    // Apply post-filters (same pattern as KuzuDB)
-    if (filters?.domain) {
-      results = results.filter((r) => r.chunk.domain === filters.domain || r.chunk.domain.startsWith(filters.domain + '.'));
-    }
-    if (filters?.category) {
-      results = results.filter((r) => r.chunk.category === filters.category);
-    }
-    if (filters?.importance) {
-      results = results.filter((r) => r.chunk.importance === filters.importance);
-    }
-    if (filters?.layer) {
-      results = results.filter((r) => r.chunk.layer === filters.layer);
-    }
-    if (filters?.tags && filters.tags.length > 0) {
-      results = results.filter((r) => filters.tags!.some((t) => r.chunk.tags.includes(t)));
-    }
-    if (filters?.min_confidence !== undefined) {
-      results = results.filter((r) => r.chunk.confidence >= filters.min_confidence!);
-    }
-    if (filters?.lifecycle) {
-      results = results.filter((r) => r.chunk.lifecycle === filters.lifecycle);
-    }
-    if (filters?.since) {
-      results = results.filter((r) => r.chunk.updated_at >= filters.since!);
-    }
-
-    return results;
+    return results.filter((r) => matchesFilters(r.chunk, filters));
   }
 
   async vectorSearchUnfiltered(

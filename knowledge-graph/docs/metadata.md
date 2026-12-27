@@ -112,7 +112,7 @@ Note: `source` is NOT available in `knowledge_evolve`.
 
 ## 5. QueryFilters
 
-Used with `knowledge_query` to narrow search results.
+Used with `knowledge_query` to narrow search results. Every chunk in `chunks` passes them, also one found through a link; `governing_rules` do not have to. `domain` also takes sub-domains (`a` finds `a.b`).
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|

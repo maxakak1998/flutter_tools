@@ -79,7 +79,7 @@ One command for each KG tool call. It does the work of `kg session audit`, `kg g
 
 ## Activity log
 
-`kg-activity-tracker.sh` appends one JSON line per tool call to `.knowledge-graph/activity.log`; a Read, Edit or Write line of a helper also holds `agent`. The two registrations have no `async` option, so the writer runs in the foreground: Claude Code stops a background hook that is still running when it exits, and its line is lost.
+`kg-activity-tracker.sh` appends one JSON line per tool call to `.knowledge-graph/activity.log`; a Read, Edit or Write line of a helper also holds `agent`. The line of a KG tool holds fields of the call only (such as `query`, `id`, `reason`), none of its answer: the answer reaches a hook as a list of text blocks. A `query` is cut at 100 bytes (100 characters of plain ASCII). The two registrations have no `async` option, so the writer runs in the foreground: Claude Code stops a background hook that is still running when it exits, and its line is lost.
 
 `kg goal stop` appends `{ts, session, event: "turn_stop", edits: N}`: N counts the session's Edit and Write lines in `activity.log.1` and `activity.log` after its previous `turn_stop` line, without those of a helper or of a `*.log`, `*.lock`, `daemon.port` or `daemon.pid` file. It writes nothing when N is 0 or `stop_hook_active` is true.
 

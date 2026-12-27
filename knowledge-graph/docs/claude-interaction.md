@@ -250,7 +250,7 @@ What happens when Claude calls `knowledge_query`.
  │                                          │                        │
  │  4. GRAPH EXPANSION                      ▼                        │
  │     top 3 vector hits ──► follow all edges (depth 1)             │
- │     add neighbor nodes to candidate pool                          │
+ │     add the neighbors that fit the filters to the candidate pool  │
  │                                          │                        │
  │  5. SCORE MERGE                          ▼                        │
  │     ┌──────────────────────────────────────────┐                  │
@@ -278,7 +278,7 @@ What happens when Claude calls `knowledge_query`.
  │                                          │                        │
  │  7. FILTER                               ▼                        │
  │     - exclude lifecycle=refuted (unless explicitly requested)     │
- │     - apply min_confidence, lifecycle, since filters              │
+ │     - apply min_confidence on the decayed confidence              │
  │                                          │                        │
  │  8. TRACK ACCESS                         ▼                        │
  │     increment access_count for all returned chunks                │

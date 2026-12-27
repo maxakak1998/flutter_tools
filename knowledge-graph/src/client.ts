@@ -1029,7 +1029,7 @@ export async function clientMain(
 
   proxyTool(
     'issue_update',
-    "Change an existing issue's priority (p0-p3), status (open/in_progress/blocked), blocked_by list, title or description (a description that repeats the title is refused: pass issue_show's description field, not content). Title/description edits replace the text in place (re-embedded, version raised, no archive chunk); this is the ONLY way to edit an issue's text because knowledge_evolve refuses beads. blocked_by must contain issue_refs (short IDs like 'upcozm-a3f9'), NEVER chunk UUIDs — refs stay stable across team sync. To CLOSE a done issue, use issue_close instead. Pass expected_version (from issue_show/issue_list) for optimistic concurrency — the write is rejected if someone else changed the issue first.",
+    "Change an existing issue's priority (p0-p3), status (open/in_progress/blocked), blocked_by list, title or description (a description that repeats the title is refused: pass issue_show's description field). Title/description edits replace the text in place (re-embedded, version raised, no archive chunk); this is the ONLY way to edit an issue's text because knowledge_evolve refuses beads. blocked_by must contain issue_refs (short IDs like 'upcozm-a3f9'), NEVER chunk UUIDs — refs stay stable across team sync. To CLOSE a done issue, use issue_close instead. Pass expected_version (from issue_show/issue_list) for optimistic concurrency — the write is rejected if someone else changed the issue first.",
     {
       issue_ref: z.string().describe('The short issue ref to update'),
       status: issueStatusEnum.optional().describe('New status (use issue_close to close)'),
@@ -1085,7 +1085,7 @@ export async function clientMain(
   // W2 (workflow-tools 6.2): issue_show adds the bead's files, derived here from local git (links 7.3).
   clientTool(
     'issue_show',
-    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood (`issue.description` is the text after the title, to pass back to issue_update; `issue.content` is the title, a blank line and the description): the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'. Also returns files: the files of the commits whose Refs: trailer names the bead, each with its commit count (nothing is stored; outside a git repository files is empty and missing says why). `linked` holds chunks only; `related` lists the beads related to this one, each with its kind (edge, confirmed, knowledge, meaning, and code only with with_code) and evidence.",
+    "Show one issue (title, whole description, status, priority, blocked_by) plus its linked neighborhood (`issue.description` is the text after the title, to pass back to issue_update): the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'. Also returns files: the files of the commits whose Refs: trailer names the bead, each with its commit count (nothing is stored; outside a git repository files is empty and missing says why). `linked` holds chunks only; `related` lists the beads related to this one, each with its kind (edge, confirmed, knowledge, meaning, and code only with with_code) and evidence.",
     {
       issue_ref: z.string().describe("The issue to show (short ref, e.g. 'upcozm-a3f9')"),
       with_code: z.boolean().optional().describe('Also run the code kind of related beads (local git, 1-2 s); default off'),
@@ -1093,7 +1093,10 @@ export async function clientMain(
     async (p: { issue_ref: string; with_code?: boolean }) => {
       const base = await callRpc('issue_show', { issue_ref: p.issue_ref, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
       const withCode = p.with_code ? await withRelatedCode(base, p.issue_ref) : base;
-      return withBeadEvidence(withBeadFiles(withCode, project.workDir, p.issue_ref), project.kgDir, p.issue_ref);
+      // the daemon's `title` is cut at 200 characters: the session gets the whole one, so title, blank line and description are the stored text
+      const { content, ...rest } = base.issue as Record<string, unknown> & { content: string };
+      const issue = { ...rest, title: content.split('\n\n', 1)[0] };
+      return withBeadEvidence(withBeadFiles({ ...withCode, issue }, project.workDir, p.issue_ref), project.kgDir, p.issue_ref);
     },
   );
 

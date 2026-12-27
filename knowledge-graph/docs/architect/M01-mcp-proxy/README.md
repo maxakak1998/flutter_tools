@@ -18,6 +18,7 @@ Does:
 - Respawn the daemon and retry once on transport failure
 - Relay stdio to a server part it restarts at the next request after an install
 - Answer issue_related and issue_show's files from daemon data plus local git
+- Fit the answers of a search and of issue_show to what a session reads
 
 Does not:
 

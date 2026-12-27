@@ -27,7 +27,7 @@ function registered(): Map<string, Set<string>> {
   const keysIn = (text: string) => [...text.matchAll(/\b([a-z_]+)\s*:\s*(?:z\.|[A-Za-z]+(?:Schema|Enum)\b)/g)].map((x) => x[1]);
   // Shared schema objects spread into a tool's schema (e.g. `...attachTargetSchema` gives attachment_add its issue_ref).
   const shared = new Map<string, string[]>();
-  for (const m of src.matchAll(/const (\w+)\s*=\s*\{([\s\S]*?)\n\s*\};/g)) shared.set(m[1], keysIn(m[2]));
+  for (const m of src.matchAll(/const (\w+)\s*=\s*\{\n([\s\S]*?)\n\s*\};/g)) shared.set(m[1], keysIn(m[2]));
   const hits = [...src.matchAll(/\b(?:proxyTool|clientTool|localTool)\(\s*'([a-z_]+)'/g)];
   const out = new Map<string, Set<string>>();
   hits.forEach((m, i) => {

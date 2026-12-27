@@ -166,7 +166,7 @@ Claude calls knowledge_query(query, filters?)
   │     ├─ Keyword: computeKeywordScore() × 0.2
   │     ├─ Graph: 0.2 (in vector results) or 0.15 (graph-only)
   │     └─ Confidence boost: (effective_confidence - 0.5) × weight
-  ├─ 6. Sort by score, filter refuted, post-filters (min_confidence, lifecycle, since)
+  ├─ 6. Sort by score, filter refuted, min_confidence on the decayed confidence
   └─ 7. Return { chunks[], total }
 ```
 
