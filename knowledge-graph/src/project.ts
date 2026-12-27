@@ -2,7 +2,7 @@ import { join, dirname, basename, resolve, relative, isAbsolute } from 'path';
 import { gitBin } from './git-bin.js';
 import { homedir } from 'os';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, statSync, renameSync, unlinkSync, openSync, closeSync } from 'fs';
-import { writeFileWhole } from './sync/write-file.js';
+import { writeConfigWhole, writeFileWhole } from './sync/write-file.js';
 import { randomUUID } from 'crypto';
 import { spawnSync } from 'child_process';
 import { log } from './types.js';
@@ -308,6 +308,7 @@ export function ensureGitignoreEntries(targetDir: string): void {
     '.knowledge-graph/sync/.status.json',
     '.knowledge-graph/sync/.status.json.tmp',
     '.knowledge-graph/sync/manifest.json',
+    '.knowledge-graph/.write-*.tmp',
     '.knowledge-graph/sync/**/.write-*.tmp',
     '.knowledge-graph/settings.local.json',
     '.knowledge-graph/packets/',
@@ -398,7 +399,7 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
     overrides: {},
   };
 
-  writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
+  writeConfigWhole(configPath, JSON.stringify(config, null, 2) + '\n');
 
   // Register in global registry
   registerProject(projectId, projectName, targetDir);

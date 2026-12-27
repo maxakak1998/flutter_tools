@@ -1,9 +1,10 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
+import { readFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { log } from '../types.js';
 import { exportAll } from './export.js';
+import { writeConfigWhole } from './write-file.js';
 
 // ============================================================
 // Migration result
@@ -101,5 +102,5 @@ function bumpConfigVersion(configPath: string, newVersion: number): void {
   const raw = readFileSync(configPath, 'utf-8');
   const config = JSON.parse(raw);
   config.version = newVersion;
-  writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
+  writeConfigWhole(configPath, JSON.stringify(config, null, 2) + '\n');
 }

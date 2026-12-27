@@ -16,10 +16,10 @@
   ],
   "keywords": [
     [
-      "main checkout",
-      "main working",
-      "main copy",
-      "main worktree"
+      "main checkout's own",
+      "main checkout's real",
+      "main checkout's data folder",
+      "for the main checkout"
     ],
     [
       "delete",
@@ -31,5 +31,10 @@
   ],
   "why": "commit 3df9e06 repaired it: with the checked project in a worktree, the main checkout was not skipped and its own data folder got the delete command",
   "lint": [],
-  "changes": []
+  "changes": [
+    {
+      "date": "2026-12-26",
+      "reason": "the old words also fit answers about the third worktree"
+    }
+  ]
 }

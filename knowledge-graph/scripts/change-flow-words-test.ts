@@ -49,7 +49,7 @@ const ENTRIES: Entry[] = [
 /** Literals whose whole text is `pr`: allowed only in these files, at most this many (counts on main 1d42b1e). */
 const BARE_PR_LITERALS: Record<string, number> = {
   'src/cli.ts': 2, 'src/pr/cli.ts': 2, 'src/pr/epic-goal.ts': 1, 'src/pr/packet-store.ts': 1, 'src/pr/steps.ts': 1,
-  'src/pr/templates.ts': 1, 'src/pr/settings-write.ts': 1, 'src/pr/hook-commands.ts': 3,
+  'src/pr/templates.ts': 1, 'src/pr/settings.ts': 1, 'src/pr/hook-commands.ts': 3,
 };
 
 export interface Unit { file: string; line: number; text: string }

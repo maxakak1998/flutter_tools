@@ -4,15 +4,15 @@
  * file does not block an unrelated change), and the F2 rules are applied to the one key (a locked key outside the
  * shared file, a stricter-only key turned off elsewhere). Prints nothing; the CLI prints.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { homedir } from 'os';
+import { writeConfigWhole } from '../sync/write-file.js';
 import { OLD_NAMES, policyOf } from './config.js';
-import { fatalFindings, SOURCE_OF, type Layer, type LoadOptions } from './settings.js';
+import { fatalFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions } from './settings.js';
 
 export type WriteLayer = 'user' | 'shared' | 'local';
 export const WRITE_LAYERS: readonly WriteLayer[] = ['local', 'shared', 'user'];
-const SECTIONS = ['pr', 'agents', 'links'];
 
 /** A change that is refused: exit 2, nothing written. The message ends with `| fix: ...`. */
 export class SettingsWriteError extends Error {}
@@ -56,7 +56,7 @@ function readObject(file: string): Obj {
 
 function save(file: string, obj: Obj): void {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(obj, null, 2)}\n`);
+  writeConfigWhole(file, `${JSON.stringify(obj, null, 2)}\n`);
 }
 
 /** Only the findings the change adds: the layer as it would be, minus what the files already held. */

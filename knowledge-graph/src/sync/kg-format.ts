@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { writeConfigWhole } from './write-file.js';
 import { KG_FORMAT } from '../version.js';
 
 /** The project's kg_format from config.json; missing file, field or a broken file -> 0. */
@@ -20,7 +21,7 @@ export function raiseProjectFormat(configPath: string, own: number = KG_FORMAT):
   const cur = typeof cfg.kg_format === 'number' ? cfg.kg_format : 0;
   if (cur >= own) return false;
   cfg.kg_format = own;
-  writeFileSync(configPath, JSON.stringify(cfg, null, 2) + '\n', 'utf-8');
+  writeConfigWhole(configPath, JSON.stringify(cfg, null, 2) + '\n');
   return true;
 }
 

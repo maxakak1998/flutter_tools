@@ -6,6 +6,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { writeConfigWhole } from '../sync/write-file.js';
 import { ensureGitignoreEntries } from '../project.js';
 import { readInstalled } from '../artifacts.js';
 import { homedir } from 'os';
@@ -122,7 +123,7 @@ export function setupSettings(projectRoot: string, o: { userFile?: string } = {}
       changed = true;
     }
   }
-  if (changed) writeFileSync(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
+  if (changed) writeConfigWhole(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
   const messages: string[] = retired.map(k => `${removedLine(k, 'settings.json')}; commit it`);
   if (!wroteSection && renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.json; commit it');
   else if (!wroteSection && filled.length) messages.push('filled the missing checker settings in .knowledge-graph/settings.json; commit it');
@@ -132,7 +133,7 @@ export function setupSettings(projectRoot: string, o: { userFile?: string } = {}
     if (local && isObj(local.pr)) {
       const old = renameOldChecker(local.pr);
       if (old.renamed || old.retired.length) {
-        writeFileSync(localPath, `${JSON.stringify(local, null, 2)}\n`);
+        writeConfigWhole(localPath, `${JSON.stringify(local, null, 2)}\n`);
         messages.push(...old.retired.map(k => removedLine(k, 'settings.local.json')));
         if (old.renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.local.json');
       }

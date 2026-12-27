@@ -12,6 +12,7 @@ import { tmpdir } from 'os';
 import { basename, dirname, isAbsolute, join, normalize } from 'path';
 import { fileURLToPath } from 'url';
 import { formatRefusal, readProjectFormat } from './sync/kg-format.js';
+import { writeConfigWhole } from './sync/write-file.js';
 
 export type ArtifactKind = 'rule' | 'skill' | 'hooks';
 export interface ArtifactEntry { kind: ArtifactKind; source: string; target: string; previous?: string[] }
@@ -339,7 +340,7 @@ export function writeInstalled(root: string, artifacts: Record<string, string>):
   const p = join(root, INSTALLED_REL);
   if (existsSync(p) && readFileSync(p, 'utf-8') === text) return false;
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, text);
+  writeConfigWhole(p, text);
   return true;
 }
 
