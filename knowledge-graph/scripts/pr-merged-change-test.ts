@@ -280,6 +280,12 @@ async function partA3(): Promise<void> {
     writeFileSync(join(s.g.root, 'lib/u.dart'), 'void u() {}\n');
     commitAll(s.g.root, 'unrelated');
     await editCheckPass(s, 'E-3, R-5, R-6', 'on another branch with its own commits');
+  });
+}
+
+async function partA4(): Promise<void> {
+  await withScene('E-3', async s => {
+    s.merge();
     gitc(s.g.root, 'checkout', '-q', '--detach', 'main');
     writeFileSync(join(s.g.root, 'lib/zz.dart'), 'z\n');
     commitAll(s.g.root, 'unrelated, on no branch, on the merged target');
@@ -867,15 +873,16 @@ async function partH3(): Promise<void> {
   });
 }
 
+// EV-2 waits for a CI run, as a real packet's row does: the code check reads the CI proofs of such rows before it starts
+const ciRow: SceneOptions = {
+  before: g => {
+    const file = join(g.dir, 'OUTPUT.md');
+    writeFileSync(file, readFileSync(file, 'utf-8').replace('Authorization test', 'Authorization test on CI: `gh run view`'));
+    fakeReviews(g, g.set(), { title: FIX_TITLE, description: epicDescription(g.set()) });
+  },
+};
+
 async function partH2(): Promise<void> {
-  // EV-2 waits for a CI run, as a real packet's row does: the code check reads the CI proofs of such rows before it starts
-  const ciRow: SceneOptions = {
-    before: g => {
-      const file = join(g.dir, 'OUTPUT.md');
-      writeFileSync(file, readFileSync(file, 'utf-8').replace('Authorization test', 'Authorization test on CI: `gh run view`'));
-      fakeReviews(g, g.set(), { title: FIX_TITLE, description: epicDescription(g.set()) });
-    },
-  };
   await withScene('E-27', async s => {
     targetMerge(s);
     const merge = gitc(s.g.root, 'rev-parse', 'HEAD');
@@ -1037,11 +1044,48 @@ async function partI4(): Promise<void> {
   });
 }
 
+async function partI5(): Promise<void> {
+  // the other direction of E-35: a commit that names this bead and does not hold the hand-over is merged into the branch
+  await withScene('E-35', async s => {
+    gitc(s.g.root, 'checkout', '-q', '-b', 'side', `${s.head}~1`);
+    s.commit('lib/x.dart');
+    s.back();
+    gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', 'take the side branch in', 'side');
+    s.merge();
+    const c = await s.gate();
+    assert(c.rules === 'pass' && s.judged().hash === s.hash && /brought in other lines/.test(s.judged().merged?.why ?? ''), 'E-35, R-3: a line that does not hold the hand-over is not looked at: the exported hash counts', `${show(c)} ${show(s.judged())}`);
+    await noStart(s, 'E-35', /brought in other lines/);
+  });
+  await withScene('E-37', async s => {
+    writeFileSync(join(s.g.root, CTX), fn('void one() {', '  feature2();\n'));
+    gitc(s.g.root, 'add', '-A');
+    gitc(s.g.root, 'commit', '-q', '--amend', '--no-edit');
+    s.merge();
+    gitc(s.g.root, 'checkout', '-q', '-b', 'feat/third', 'main');
+    unnamed(s, 'lib/u.dart');
+    const c = await s.check();
+    assert(c.exit === 2 && c.runs === 0 && c.text.includes(s.g.branch) && c.text.includes('feat/third') && c.text.includes('rewritten') && c.text.includes('owner\'s consent'),
+      'E-37, R-5: rewritten and merged, a third branch checked out: both branches and the owner\'s consent are named', show(c));
+  });
+}
+
+async function partI6(): Promise<void> {
+  await withScene('E-36', async s => {
+    s.commit('lib/own.dart');
+    await s.prove();
+    const own = gitc(s.g.root, 'rev-parse', 'HEAD');
+    await ciProof(s, own);
+    s.merge();
+    const c = await s.check(s.g.root, { base: s.start });
+    assert(c.exit === 0 && c.runs > 0, 'E-36, R-5, R-7: with --base the code check counts the CI proof of the end commit, as the packet check does', show(c));
+  }, ciRow);
+}
+
 /** A letter runs all its parts; each numbered part takes about a minute. */
 const parts: Record<string, () => Promise<void>> = {
-  A1: partA1, A2: partA2, A3: partA3, B1: partB1, B2: partB2, B3: partB3, B4: partB4, C1: partC1, C2: partC2, C3: partC3, C4: partC4,
+  A1: partA1, A2: partA2, A3: partA3, A4: partA4, B1: partB1, B2: partB2, B3: partB3, B4: partB4, C1: partC1, C2: partC2, C3: partC3, C4: partC4,
   D1: partD1, D2: partD2, D3: partD3, E1: partE1, F1: partF1, G1: partG1, G2: partG2, G3: partG3, G4: partG4, H1: partH1, H2: partH2, H3: partH3,
-  I1: partI1, I2: partI2, I3: partI3, I4: partI4,
+  I1: partI1, I2: partI2, I3: partI3, I4: partI4, I5: partI5, I6: partI6,
 };
 const picked = process.argv[2] ?? '';
 const names = Object.keys(parts).filter(n => n.startsWith(picked));

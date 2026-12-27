@@ -213,7 +213,7 @@ function mergedChange(root: string, remote: string, packet: PacketChange, target
   let at = -1;
   for (const tip of [merged, ...log('--merges', '--topo-order', '--ancestry-path', `${head}..${merged}`).flatMap(c => c.slice(2))]) {
     const line = tip === head ? [] : log('--first-parent', `${head}..${tip}`, `^${before}`);
-    if (tip !== head && line[line.length - 1]?.[1] !== head) { beside.push({ tip, line }); continue; }
+    if (tip !== head && line[line.length - 1]?.[1] !== head) { if (line.some(c => since.has(c[0]))) beside.push({ tip, line }); continue; }
     lines.push({ tip, line });
     if ((at = ownAt(line)) >= 0) break;
   }
@@ -275,11 +275,13 @@ export function changeToCheck(root: string, remote: string, packet: PacketChange
   if (d.empty || elsewhere) {
     const noted = packet.handed_over?.head;
     const tip = `refs/heads/${packet.branch}`;
-    if (noted && commitMergedInto(root, tip, [judged.range.targetRef])) throw new NothingToCheckError(`${packet.branch} was rewritten after the hand-over and then merged, so no folder holds its change | fix: close the bead with the owner's consent`);
+    if (noted && commitMergedInto(root, tip, [judged.range.targetRef])) throw new NothingToCheckError(`${packet.branch} was rewritten after the hand-over and then merged, so no folder holds its change${elsewhere ? `, and this folder is on ${here}` : ''} | fix: close the bead with the owner's consent`);
     const gone = noted && git(root, ['rev-parse', '--verify', '-q', tip]).status !== 0;
     const why = d.empty ? `${d.range.head.slice(0, 7)} holds no change against ${d.range.targetRef}` : `this folder is on ${here}, and its change is not the one of ${packet.branch}`;
     throw new NothingToCheckError(`${why} | fix: ${gone ? `git branch ${packet.branch} ${noted}, then ` : ''}run it in a checkout of ${packet.branch}${gone ? '; it judges the change as it was handed over' : ''}`);
   }
+  // --base names the commits the run reads; whether the packet is merged, and so which CI run counts, is the judged answer
+  if (opts.base) return judged.merged ? { ...d, merged: judged.merged } : d;
   const { base, head } = changeCommits(d);
   return { ...d, range: { ...d.range, base, head } };
 }
