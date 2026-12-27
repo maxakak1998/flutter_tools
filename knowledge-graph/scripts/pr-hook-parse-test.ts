@@ -76,6 +76,12 @@ function partD(): void {
   for (const c of ['pushd && git push', 'pushd +1 && git push', 'pushd -n wt && git push', 'popd && git push', 'pushd wt && popd +0 && git push', 'popd; cd sub && git push', '(popd) || pushd && git push']) {
     check(dirOf(c)?.startsWith('$') === true, `R-7: ${c}: a folder kg cannot tell`, String(dirOf(c)));
   }
+  // after a form kg cannot follow, what was remembered is not to be trusted either
+  for (const c of ['pushd /o && pushd && popd && git push', 'pushd a && pushd -n /o && popd && git push', 'pushd a && popd -n && popd && git push']) {
+    check(dirOf(c)?.startsWith('$') === true, `R-7: ${c}: a folder kg cannot tell`, String(dirOf(c)));
+  }
+  const more: Array<[string, string]> = [['cd && git push', '~'], ['cd a && cd && git push', '~'], ["cd /o && bash -c 'cd src && git push'", '/o/src'], ["cd /o && bash -c 'git push'", '/o'], ["cd /o && bash -c 'git -C src push'", '/o/src']];
+  for (const [c, want] of more) check(dirOf(c) === want, `R-7: ${c}: folder ${want}`, String(dirOf(c)));
 }
 
 async function partB(): Promise<void> {

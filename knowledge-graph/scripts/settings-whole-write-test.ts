@@ -152,10 +152,31 @@ async function removeHooks(): Promise<void> {
   r = run(locked.root);
   assert(r.status === 0 && read(locked.file) === kept, 'E-23: after the unlock the same command finishes the work', `${r.status} ${read(locked.file)} ${r.stderr.slice(-300)}`);
 
+  for (const odd of ['[]\n', '{ "note": 1 }\n']) {
+    const o = at();
+    writeFileSync(o.file, odd);
+    r = run(o.root);
+    assert(r.status === 0 && read(o.file) === odd && /could not update/.test(r.stdout), `remove-hooks: ${odd.trim()} holds no record of artifacts: left as it is, with the warning`, `${r.status} ${read(o.file)}`);
+  }
+
   const broken = at();
   writeFileSync(broken.file, '{ cut');
   r = run(broken.root);
   assert(r.status === 0 && read(broken.file) === '{ cut' && /could not update \.knowledge-graph\/installed\.json/.test(r.stdout + r.stderr), 'remove-hooks: an installed.json that does not parse is left as it is, with the warning', `${r.status} ${read(broken.file)}`);
+}
+
+/** The two commands that add the ignore line to a project set up before it. */
+function ignoreCommands(): void {
+  console.error('\n📋 kg init and kg change setup add the ignore line to an existing project (R-5)');
+  for (const command of [['init'], ['change', 'setup']]) {
+    const p = project();
+    spawnSync('git', ['init', '-q', p.root]);
+    writeFileSync(join(p.root, '.knowledge-graph', 'config.json'), json({ project_id: 'x', name: 'x', version: 2 }));
+    writeFileSync(join(p.root, '.gitignore'), 'own-line\n');
+    const r = spawnSync(TSX, [CLI, ...command], { cwd: p.root, env: { ...env, KG_NO_DAEMON: '1' }, encoding: 'utf-8' });
+    const lines = read(join(p.root, '.gitignore'))!.split('\n');
+    assert(lines.filter(l => l === '.knowledge-graph/.write-*.tmp').length === 1 && lines.includes('own-line'), `R-5: kg ${command.join(' ')} adds the line once`, `${r.status} ${r.stderr.slice(-300)}`);
+  }
 }
 
 async function keeps(): Promise<void> {
@@ -290,6 +311,7 @@ async function main(): Promise<void> {
   try {
     await eachWrite();
     await removeHooks();
+  ignoreCommands();
   await keeps();
     writeProtected();
     ignored();
