@@ -148,6 +148,9 @@ async function removeHooks(): Promise<void> {
   chmodSync(locked.file, 0o400);
   r = run(locked.root);
   assert(r.status !== 0 && read(locked.file) === record && mode(locked.file) === 0o400 && /installed\.json/.test(r.stderr) && /EACCES|EPERM/.test(r.stderr), 'R-4 / E-19: remove-hooks: a write-protected installed.json is unchanged and the reason is printed', `${r.status} ${r.stderr.slice(-300)}`);
+  chmodSync(locked.file, 0o600);
+  r = run(locked.root);
+  assert(r.status === 0 && read(locked.file) === kept, 'E-23: after the unlock the same command finishes the work', `${r.status} ${read(locked.file)} ${r.stderr.slice(-300)}`);
 
   const broken = at();
   writeFileSync(broken.file, '{ cut');

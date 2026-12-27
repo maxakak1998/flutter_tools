@@ -404,6 +404,8 @@ async function otherRepositories(): Promise<void> {
 
   const moved = await c.at(`pushd ${other} >/dev/null && gh pr ready --undo 1 && ${c.push}`);
   assert(moved.code === 2 && moved.lines.some(l => l.startsWith('S3 push')) && c.armed(), 'R-7: after pushd into another repository the push is judged and the ready record stays', show(moved));
+  const back = await c.at(`pushd ${other} >/dev/null && popd >/dev/null && gh pr ready --undo 1 && ${c.push}`);
+  assert(back.code === 0 && !c.armed(), 'E-22: after popd the command is about this repository again', show(back));
 
   console.error('\n📋 R-7, E-12: from those folders, a command that names this repository');
   for (const [dir, label] of away) {
@@ -458,6 +460,9 @@ async function otherRepositories(): Promise<void> {
     const r = await c.at(`cd ${other} && gh pr ready --undo ${named} && ${c.push}`);
     assert(r.code === 2 && c.armed(), `R-7 / E-16: ${named} from another folder: the push is judged and the record stays`, show(r));
   }
+
+  const strange = await skipped(`${skip} gh pr ready https://github.com/acme/other/pull/1`);
+  assert(strange.r.code === 0 && strange.bypass === 0 && !strange.ready && strange.r.lines.some(l => l.startsWith('kg-pr-gate: bypassed (why)')), "E-24: no remote, a skip with another repository's address: no record in the packet", `${show(strange.r)} bypass=${strange.bypass} ready=${strange.ready}`);
 
   console.error('\n📋 R-9: the folder of another kg project');
   {
