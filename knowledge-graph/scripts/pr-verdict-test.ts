@@ -182,6 +182,17 @@ assert(p.problems.length === 1 && p.problems[0].endsWith('write each issue with 
 p = section(['None.', 'HIGH: x'], other);
 assert(p.ok, 'E-9: a word the set does not declare is no sign', JSON.stringify(p.problems));
 
+// knowle-5grc3ck: a part named again in one issue adds to the part (R-1, R-2)
+p = section(['* [HIGH] a', '* Evidence: "one"', '* Evidence: "two"', 'more of two', '* Expected: x', '* Expected: y', '* Actual: z', '* Actual: w', '* [LOW] b', '* Evidence: "three"']);
+assert(p.ok && p.issues[0]?.evidence === '"one"\n"two"\nmore of two' && p.issues[0].expected === 'x\ny' && p.issues[0].actual === 'z\nw', 'R-1: each part keeps the text of every line that names it, in order', JSON.stringify(p.issues));
+assert(p.issues.length === 2 && p.issues[1].evidence === '"three"', 'E-1: the next issue starts with empty parts', JSON.stringify(p.issues));
+p = section(['* [HIGH] a', '* Evidence: one', '* Actual: z', '', '- Evidence: two']);
+assert(p.issues[0]?.evidence === 'one\ntwo' && p.issues[0].actual === 'z', 'E-2: another part and a blank line may stand between the two', JSON.stringify(p.issues));
+p = section(['* [HIGH] a', '* Evidence:', '* Evidence: one', '* Evidence:']);
+assert(p.issues[0]?.evidence === 'one', 'E-3: a part line without text adds nothing, no empty line', JSON.stringify(p.issues));
+p = section(['* [HIGH] a', '* Evidence: "one"', '* Evidence:', 'two', '* Actual:', 'z']);
+assert(p.issues[0]?.evidence === '"one"\ntwo' && p.issues[0].actual.trim() === 'z', 'E-4: a part line without text adds no text of its own, the lines below go on in its part', JSON.stringify(p.issues));
+
 const missingAs = (line: string) => parse(answer().replace('### Missing Evidence\nNone.', () => `### Missing Evidence\n${line}`));
 for (const mark of ['1.', '1)', '(1)']) {
   p = missingAs(`${mark} R-4 has no test`);
@@ -202,6 +213,7 @@ stored.forEach((a, i) => {
 const doc = (path: string): string[] => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').split('\n');
 assert(doc('.claude/rules/pr-flow.md').filter(l => l.startsWith('- ') && ['issue line', 'asks again', 'note'].every(w => l.includes(w))).length === 1, 'R-12: one bullet of .claude/rules/pr-flow.md names the issue line, when kg asks again and the note');
 assert(doc('docs/key-files.md').some(l => l.includes('src/pr/verdict.ts') && l.includes('issue line')), 'R-12: the row of src/pr/verdict.ts in docs/key-files.md names the issue line');
+assert(doc('.claude/rules/pr-flow.md').some(l => l.startsWith('- Issue lines') && l.includes('A part named again in the same issue adds a line to it.')), 'R-9 (knowle-5grc3ck): the bullet Issue lines says that a part named again adds to the part');
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

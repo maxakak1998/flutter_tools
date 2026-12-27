@@ -196,6 +196,10 @@ async function partE(): Promise<void> {
       console.error(r.lines.map(l => `     ${l}`).join('\n'));
       assert(r.exitCode === 4 && r.lines.join('\n').includes(problem) && copies(g).length === 0 && readPacket(g.dir).feedback_marked.length === 0, `R-9: a file with ${name} is refused with exit 4, the problem is printed, nothing is copied or stored`, `exit ${r.exitCode}, ${copies(g).length} copies`);
     }
+    const two = join(g.repo.tmp, 'two.md');
+    writeFileSync(two, answer({ issues: ['* [HIGH] Boundary not tested', '* Evidence: no test at 500', '* Evidence: no test at 501'] }));
+    const t = await runFeedback({ root: g.root, file: two, sessionId: '', userFile: userFileOf(g), env: {} });
+    assert(t.exitCode === 0 && t.lines.join('\n').includes('no test at 500\nno test at 501'), 'R-3: a returned file: a finding with two evidence lines keeps both (knowle-5grc3ck)', t.lines.join(' / ').slice(0, 400));
   } finally { g.cleanup(); }
 }
 
