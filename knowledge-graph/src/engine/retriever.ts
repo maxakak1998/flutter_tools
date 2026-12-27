@@ -14,6 +14,10 @@ import {
   log,
 } from '../types.js';
 
+/** A hit that is a bead names its ref and status. */
+const beadFields = (c: StoredChunk): { issue_ref?: string; status?: string } =>
+  c.category === 'issue' ? { issue_ref: c.issue_ref, status: c.issue_status } : {};
+
 /** Max governing rules returned beside the (limit-capped) chunks. */
 const MAX_GOVERNING_RULES = 3;
 
@@ -177,8 +181,8 @@ export class Retriever {
     }
 
     // Cap to top-N by relevance AFTER sort+filter, so the cut never drops a high-scoring
-    // chunk. Default 25 keeps the network-neighborhood shape while bounding output size
-    // (the full-neighborhood return was ~40-70 full-content chunks ≈ 80KB per query).
+    // chunk. Default 25 keeps the network-neighborhood shape. It bounds the count, not the size:
+    // the answer for a session is cut to size in client.ts (sessionAnswer).
     const limit = filters?.limit ?? 25;
     postFiltered = postFiltered.slice(0, limit);
 
@@ -218,6 +222,7 @@ export class Retriever {
       ...(similarity.has(chunk.id) ? { similarity: similarity.get(chunk.id)! } : {}),
       ...(supersedes.has(chunk.id) ? { supersedes: supersedes.get(chunk.id)! } : {}),
       ...doubtField(chunk),
+      ...beadFields(chunk),
     }));
 
     return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };
@@ -388,6 +393,7 @@ export class Retriever {
       score: Math.round(score * 1000) / 1000,
       ...(supersedes.has(chunk.id) ? { supersedes: supersedes.get(chunk.id)! } : {}),
       ...doubtField(chunk),
+      ...beadFields(chunk),
     }));
 
     return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };

@@ -117,7 +117,9 @@ Search the knowledge base using hybrid retrieval: vector similarity + keyword ma
 | `filters.since` | string | no | ISO timestamp — only chunks updated after this date |
 | `filters.limit` | number | no | Max results to return (default 25). Applied AFTER sort+filter, so it always keeps the highest-scoring chunks. Raise it to widen recall for a broad topic. |
 
-**Returns**: `{ chunks: QueryChunk[], total, governing_rules: GoverningRule[] }` (`total === chunks.length` — the post-cap count)
+**Returns**: `{ chunks: QueryChunk[], total, governing_rules: GoverningRule[], left_out? }` (`total` — the post-cap count)
+
+The answer of the MCP tool is built by `sessionAnswer` (`src/client.ts`) and holds at most 49,000 characters, because Claude Code moves an answer over 50,000 to a file. It has no indentation. A bead comes with the first 700 characters of its text after the title and, when that cuts it, `… [700 of <n> characters, the rest: issue_show <ref>]`; every other chunk and the governing rules keep their full text. Chunks that still do not fit are left out from the lowest rank up, and `left_out` (absent when 0) counts them: `total = chunks.length + left_out`. The daemon's own answer (`kg query`, the hooks, the dashboard) is not cut.
 
 Archived versions (the snapshot `knowledge_evolve` leaves, tag `archived`) are never returned.
 
@@ -125,9 +127,10 @@ Archived versions (the snapshot `knowledge_evolve` leaves, tag `archived`) are n
 
 Each `QueryChunk` contains:
 - `id` — chunk identifier
-- `content` — full knowledge text
+- `content` — full knowledge text (a bead in a session's answer: the start of it, see above)
 - `metadata` — includes all `ChunkMetadata` fields (summary, keywords, domain, category, importance, entities, tags, source, layer) plus: `version`, `created_at`, `updated_at`, `confidence` (raw stored value — no temporal decay applied), `lifecycle`, `validation_count`, `access_count`
 - `score` — relevance score (0-1)
+- `issue_ref`, `status` — ref and status of a bead; absent on every other chunk
 - `supersedes` — ids of the chunks this hit supersedes (`SUPERSEDES` edges, evolve archives left out); absent when none. A chunk that another chunk supersedes is never returned (nor in `governing_rules`); `knowledge_list` still lists it
 - `similarity` — cosine similarity to the query (1 - distance) of a vector hit, unrounded; absent for a hit added by graph expansion or by the keyword-only fallback (consult-push: the pre-edit block compares it with `links.meaning_floor`)
 
