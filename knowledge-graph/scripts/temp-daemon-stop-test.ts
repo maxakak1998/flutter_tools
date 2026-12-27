@@ -10,13 +10,15 @@
  * and stop() must stop the daemon that serves the project NOW, not the address it captured at start.
  * Needs `npm run build` (temp daemon from dist/, the fake Ollama, temp HOME and KG_SESSIONS_DIR).
  */
-import { mkdirSync, writeFileSync, realpathSync, readFileSync } from 'fs';
+import { mkdirSync, writeFileSync, realpathSync, readFileSync, readdirSync } from 'fs';
 import { createServer } from 'http';
 import { join } from 'path';
 import dc from 'diagnostics_channel';
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { startTempDaemon, shutdownAndWait } from './fixtures/pr-daemon.js';
+import { commitAll, gitc, makeRepo } from './fixtures/pr-git.js';
+import { itemFiles } from './fixtures/sync-files.js';
 import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
@@ -144,6 +146,24 @@ async function main(): Promise<void> {
   child.kill('SIGKILL');
   stub.closeAllConnections();
   await new Promise<void>(r => stub.close(() => r()));
+
+  // knowle-l0ek4cj: a started test daemon leaves a temporary name whose file is gone in sync/chunks, so a test that opens every name fails
+  const repo = makeRepo('kg-stop-temp-name-');
+  const chunks = join(repo.root, '.knowledge-graph', 'sync', 'chunks');
+  mkdirSync(join(repo.root, '.knowledge-graph'));
+  writeFileSync(join(repo.root, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'stop-test-i', project_name: 'stop-test-i' }));
+  await (await startTempDaemon(repo.root)).stop();
+  const d7 = await startTempDaemon(repo.root); // a second start in the same project
+  try {
+    writeFileSync(join(chunks, 'a.json'), '{}');
+    let openAll = '';
+    try { for (const n of readdirSync(chunks)) readFileSync(join(chunks, n)); } catch (err) { openAll = (err as NodeJS.ErrnoException).code ?? ''; }
+    assert(openAll === 'ENOENT', 'the temporary name: opening every name of sync/chunks fails with ENOENT', openAll || 'no error');
+    assert(itemFiles(chunks).join() === 'a.json', 'itemFiles gives the .json names only', itemFiles(chunks).join());
+    commitAll(repo.root, 'chore: all files');
+    const tracked = gitc(repo.root, 'ls-files', '.knowledge-graph/sync/chunks');
+    assert(tracked === '.knowledge-graph/sync/chunks/a.json', 'git add -A in a scratch project takes the item file and not the temporary name', tracked);
+  } finally { await d7.stop(); repo.cleanup(); }
 
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed\n`);
   process.exit(failed > 0 ? 1 : 0);

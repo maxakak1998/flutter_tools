@@ -7,7 +7,7 @@
  *   Part B (built dist/ + temp daemon + fake Ollama): kg prime prints the Files line and the Full list line
  *     for an anchored bead, and "not checked" past links.git_timeout_ms. Run `npm run build` first.
  */
-import { mkdtempSync, rmSync, realpathSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'fs';
+import { mkdtempSync, rmSync, realpathSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join, resolve, dirname } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
@@ -15,6 +15,7 @@ import { execFileSync } from 'child_process';
 import { makeRepo, commitAll } from './fixtures/pr-git.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { itemFiles } from './fixtures/sync-files.js';
 import { beadFiles } from '../src/links/related.js';
 import { LINKS_DEFAULTS } from '../src/links/config.js';
 import { withBeadFiles } from '../src/client.js';
@@ -93,7 +94,7 @@ async function partB(): Promise<void> {
     await d.rpc('state_set_context', { focus: `working ${ref}`, current_issue: ref });
     const dir = join(fx.kgDir, 'sync', 'chunks');
     const end = Date.now() + 20000;
-    while (Date.now() < end && !(existsSync(dir) && readdirSync(dir).some(f => readFileSync(join(dir, f), 'utf-8').includes(ref)))) await new Promise(r => setTimeout(r, 250));
+    while (Date.now() < end && !itemFiles(dir).some(f => readFileSync(join(dir, f), 'utf-8').includes(ref))) await new Promise(r => setTimeout(r, 250));
     const text = prime(fx.root, d.sessionId, { KG_PUSH_NO_DEADLINE: '1' }); // a check of the line's content: git has no deadline (test-only switch, src/cli.ts)
     assert(text.includes(`Files of ${ref}: lib/export.dart`), 'prime: the Files line of the anchored bead', text.slice(-600));
     assert(text.includes(`Commits on this branch end with: Refs: ${ref}`) && text.includes(`Full list: kg links ${ref}`), 'prime: the Refs line and the Full list line', text.slice(-600));

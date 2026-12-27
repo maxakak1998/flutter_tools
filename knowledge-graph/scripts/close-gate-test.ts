@@ -12,6 +12,7 @@ import { makeGoodPacket, makePrProject } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 import { existsSync, realpathSync, rmSync } from 'fs';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { itemFiles } from './fixtures/sync-files.js';
 import { closeParams } from '../src/close-gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
@@ -369,13 +370,12 @@ async function partF(): Promise<void> {
     const mk = async (t: string) => (await d.rpc('issue_create', { title: t }) as { issue_ref: string }).issue_ref;
     const [a, b, u1, u2, u3, u4, u5] = [await mk('A'), await mk('B'), await mk('U1'), await mk('U2'), await mk('U3'), await mk('U4'), await mk('U5')];
     // issue_show hides tags: read the bead as the daemon exports it (the export is queued, so wait for the closed chunk)
-    const { readdirSync } = await import('fs');
     const chunkDir = join(dx.kgDir, 'sync', 'chunks');
     const view = async (r: string, wantClosed = true) => {
       const text = JSON.stringify(await d.rpc('issue_show', { issue_ref: r }));
       const deadline = Date.now() + 10_000;
       for (;;) {
-        for (const f of existsSync(chunkDir) ? readdirSync(chunkDir) : []) {
+        for (const f of itemFiles(chunkDir)) {
           const j = JSON.parse(readFileSync(join(chunkDir, f), 'utf-8')) as { issue_ref?: string; issue_status?: string; tags?: string[] };
           if (j.issue_ref === r && (j.issue_status === 'closed') === wantClosed) return `${text} TAGS:${(j.tags ?? []).join(',')}`;
         }
@@ -502,13 +502,12 @@ async function partFCoverage(): Promise<void> {
   try {
     const mk = async (t: string) => (await d.rpc('issue_create', { title: t }) as { issue_ref: string }).issue_ref;
     const [a, b, u1, u2, u3] = [await mk('A'), await mk('B'), await mk('U1'), await mk('U2'), await mk('U3')];
-    const { readdirSync } = await import('fs');
     const chunkDir = join(dx.kgDir, 'sync', 'chunks');
     const view = async (r: string, wantClosed = true) => {
       const text = JSON.stringify(await d.rpc('issue_show', { issue_ref: r }));
       const deadline = Date.now() + 10_000;
       for (;;) {
-        for (const f of existsSync(chunkDir) ? readdirSync(chunkDir) : []) {
+        for (const f of itemFiles(chunkDir)) {
           const j = JSON.parse(readFileSync(join(chunkDir, f), 'utf-8')) as { issue_ref?: string; issue_status?: string; tags?: string[] };
           if (j.issue_ref === r && (j.issue_status === 'closed') === wantClosed) return `${text} TAGS:${(j.tags ?? []).join(',')}`;
         }
@@ -594,13 +593,12 @@ async function partH(): Promise<void> {
   try {
     const make = async (title: string): Promise<string> => (await d.rpc('issue_create', { title }) as { issue_ref: string }).issue_ref;
     // issue_show hides tags: read the bead as the daemon exports it (the export is queued, so wait for the file of this version)
-    const { readdirSync } = await import('fs');
     const chunkDir = join(fx.kgDir, 'sync', 'chunks');
     const stamps = async (ref: string): Promise<string[]> => {
       const { version } = (await d.rpc('issue_show', { issue_ref: ref }) as { issue: { version: number } }).issue;
       const deadline = Date.now() + 10_000;
       for (;;) {
-        for (const f of existsSync(chunkDir) ? readdirSync(chunkDir) : []) {
+        for (const f of itemFiles(chunkDir)) {
           const j = JSON.parse(readFileSync(join(chunkDir, f), 'utf-8')) as { issue_ref?: string; version?: number; tags?: string[] };
           if (j.issue_ref === ref && j.version === version) return (j.tags ?? []).filter(t => t.startsWith('closed-at:')).map(t => t.slice('closed-at:'.length));
         }

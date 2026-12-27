@@ -6,10 +6,22 @@
  * session the Claude Code connection is that client, so this helper registers the test process the same way, and the daemon stays
  * up while the test runs. `{ client: false }` skips the registration for a test of the idle rule itself (sync-idle-daemon-test).
  */
-import { readFileSync } from 'fs';
+import { lstatSync, mkdirSync, readFileSync, symlinkSync } from 'fs';
 import { request as httpRequest } from 'http';
 import { dirname, join } from 'path';
 import { startFakeOllama, type FakeOllamaControl } from '../fake-ollama.js';
+
+/**
+ * A save of the daemon has a second file `.write-<pid>.tmp` beside the item file for a moment (src/sync/write-file.ts). This puts a
+ * name of that shape in sync/chunks whose file is gone (a link to nothing): a test that reads every name of the folder, not only the
+ * item files (`itemFiles`, ./sync-files.ts), gets the ENOENT in each run and not once in a while.
+ */
+function leaveTempName(kgDir: string): void {
+  const chunks = join(kgDir, 'sync', 'chunks');
+  mkdirSync(chunks, { recursive: true });
+  const name = join(chunks, '.write-1.tmp');
+  if (!lstatSync(name, { throwIfNoEntry: false })) symlinkSync('gone', name); // there already after an earlier start in the project
+}
 
 export interface TempDaemon { url: string; sessionId: string; rpc(method: string, params: Record<string, unknown>): Promise<unknown>; stop(): Promise<void> }
 
@@ -40,6 +52,7 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
   const cfg = { version: 1, created_at: '2026-12-09T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {}, ...raw };
   const project = { projectId: cfg.project_id, projectName: cfg.project_name, projectDir: projectRoot, kgDir, dbPath: join(kgDir, 'data', 'knowledge'), configPath: join(kgDir, 'config.json'), daemonPortFile: join(kgDir, 'daemon.port'), daemonPidFile: join(kgDir, 'daemon.pid'), config: cfg };
   process.env.KG_SESSIONS_DIR ??= join(projectRoot, '..', 'sessions'); // the forked daemon inherits it
+  leaveTempName(kgDir);
   const fake = await startFakeOllama(control);
   const config = loadConfig();
   config.ollama.url = fake.url;

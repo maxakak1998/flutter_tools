@@ -14,6 +14,7 @@ import { findingKey, findingsOf, lifeStoreCall, runFeedback, type Finding } from
 import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { answer } from './fixtures/validation-answer.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { itemFiles } from './fixtures/sync-files.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 
@@ -174,7 +175,7 @@ async function partD(): Promise<void> {
     assert(!plain.chunks.some(c => ids.includes(c.id)), 'without the layer filter the query returns none of them (11.1)');
     await new Promise(res => setTimeout(res, 3000)); // let a debounced export run, if one were queued
     const syncChunks = join(g.kgDir, 'sync', 'chunks');
-    const exported = existsSync(syncChunks) ? readdirSync(syncChunks).map(n => readFileSync(join(syncChunks, n), 'utf-8')).filter(t => t.includes('pr-finding')) : [];
+    const exported = itemFiles(syncChunks).map(n => readFileSync(join(syncChunks, n), 'utf-8')).filter(t => t.includes('pr-finding'));
     assert(exported.length === 0, 'the learnings stay local: none reaches .knowledge-graph/sync/ (11.3, EXCLUDED_LAYERS)');
   } finally { await d.stop(); g.cleanup(); }
 }
