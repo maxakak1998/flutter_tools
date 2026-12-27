@@ -122,6 +122,39 @@ async function eachWrite(): Promise<void> {
 }
 
 /** R-4 and its cases, through the public writers. */
+/** The tenth write: `kg remove-hooks` drops the hook keys from installed.json. */
+async function removeHooks(): Promise<void> {
+  console.error('\n📋 kg remove-hooks saves installed.json the same way (R-3, R-4)');
+  const record = json({ artifacts: { '.claude/hooks/kg-run.sh': '1', '.claude/settings.json#hooks': '2', '.claude/rules/knowledge-graph.md': '3' } });
+  const kept = json({ artifacts: { '.claude/rules/knowledge-graph.md': '3' } });
+  const at = (): { root: string; file: string } => { const p = project(); mkdirSync(join(p.root, '.claude')); return { root: p.root, file: join(p.root, '.knowledge-graph', 'installed.json') }; };
+  const run = (root: string) => spawnSync(TSX, [CLI, 'remove-hooks'], { cwd: root, env: { ...env, PWD: root }, encoding: 'utf-8' });
+
+  const held = at();
+  let out = '';
+  await heldOpen(held.file, record, () => { const r = run(held.root); out = r.stdout; }, () => kept, 'kg remove-hooks');
+  assert(out.includes('Dropped the hook and registration keys from .knowledge-graph/installed.json'), 'R-3: remove-hooks prints the same line', out.slice(-300));
+
+  const linked = at();
+  const real = join(dir, 'real-installed.json');
+  writeFileSync(real, record);
+  chmodSync(real, 0o640);
+  symlinkSync(real, linked.file);
+  let r = run(linked.root);
+  assert(r.status === 0 && lstatSync(linked.file).isSymbolicLink() && read(real) === kept && mode(real) === 0o640, 'R-4: remove-hooks: the link and the permissions stay', `${r.status} ${mode(real).toString(8)} ${read(real)}`);
+
+  const locked = at();
+  writeFileSync(locked.file, record);
+  chmodSync(locked.file, 0o400);
+  r = run(locked.root);
+  assert(r.status !== 0 && read(locked.file) === record && mode(locked.file) === 0o400 && /installed\.json/.test(r.stderr) && /EACCES|EPERM/.test(r.stderr), 'R-4 / E-19: remove-hooks: a write-protected installed.json is unchanged and the reason is printed', `${r.status} ${r.stderr.slice(-300)}`);
+
+  const broken = at();
+  writeFileSync(broken.file, '{ cut');
+  r = run(broken.root);
+  assert(r.status === 0 && read(broken.file) === '{ cut' && /could not update \.knowledge-graph\/installed\.json/.test(r.stdout + r.stderr), 'remove-hooks: an installed.json that does not parse is left as it is, with the warning', `${r.status} ${read(broken.file)}`);
+}
+
 async function keeps(): Promise<void> {
   console.error('\n📋 a link, the permissions, write protection (R-4, E-4, E-5, E-6, E-17)');
   {
@@ -253,7 +286,8 @@ function docs(): void {
 async function main(): Promise<void> {
   try {
     await eachWrite();
-    await keeps();
+    await removeHooks();
+  await keeps();
     writeProtected();
     ignored();
     docs();

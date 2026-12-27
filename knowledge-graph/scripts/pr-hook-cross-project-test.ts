@@ -402,6 +402,9 @@ async function otherRepositories(): Promise<void> {
   const glab = await c.at(`cd ${other} && glab mr update 1 --draft && ${c.push}`);
   assert(glab.code === 2 && c.armed(), 'R-7: glab mr update --draft in another repository: the same', show(glab));
 
+  const moved = await c.at(`pushd ${other} >/dev/null && gh pr ready --undo 1 && ${c.push}`);
+  assert(moved.code === 2 && moved.lines.some(l => l.startsWith('S3 push')) && c.armed(), 'R-7: after pushd into another repository the push is judged and the ready record stays', show(moved));
+
   console.error('\n📋 R-7, E-12: from those folders, a command that names this repository');
   for (const [dir, label] of away) {
     for (const named of [ADDRESS, '1 -R acme/app']) {
@@ -436,6 +439,8 @@ async function otherRepositories(): Promise<void> {
     const logged = existsSync(join(c.g.kgDir, 'activity.log')) ? bypassLines() : 0;
     assert(x.r.code === 0 && x.bypass === 0 && !x.ready && x.r.lines.some(l => l.startsWith('kg-pr-gate: bypassed (why)')) && logged > 0, `R-8 / E-15: ${command.replace(other, '<other>')}: no record in the packet; the activity line and the printed line stay`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready} logged=${logged}`);
   }
+  const pushed = await skipped(`pushd ${other} && ${skip} gh pr ready 1`);
+  assert(pushed.r.code === 0 && pushed.bypass === 0 && !pushed.ready, 'R-8: a skip after pushd into another repository writes nothing in the packet', `${show(pushed.r)} bypass=${pushed.bypass} ready=${pushed.ready}`);
   let x = await skipped(`cd ${other} && ${skip} gh pr ready ${ADDRESS}`);
   assert(x.bypass === 1 && x.ready, "R-8 / E-15: the same with this change's address: gate_bypass and the ready record", `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
   x = await skipped(`cd ${other} && ${skip} gh pr merge ${ADDRESS}`);
@@ -447,6 +452,8 @@ async function otherRepositories(): Promise<void> {
     const r = await c.at(`gh pr ready --undo ${named} && git push`);
     assert(r.code === 0 && !c.armed(), `R-7 / E-14: ${named} in the project's folder: about this repository`, show(r));
   }
+  const foreign = await c.at(`gh pr ready --undo https://github.com/acme/other/pull/1 && ${c.push}`);
+  assert(foreign.code === 2 && c.armed(), "R-7 / E-14: an address of another repository than the packet recorded finds no change: the push is refused and the record stays", show(foreign));
   for (const named of ['1', ADDRESS]) {
     const r = await c.at(`cd ${other} && gh pr ready --undo ${named} && ${c.push}`);
     assert(r.code === 2 && c.armed(), `R-7 / E-16: ${named} from another folder: the push is judged and the record stays`, show(r));

@@ -153,8 +153,8 @@ async function partH2(): Promise<void> {
   const p = rawProject('h2-');
   let r = cli(['init'], p, { KG_ARTIFACTS_DIR: fx });
   assert(r.code === 0, 'H2: kg init installs the hooks', r.out + r.err);
-  const rm = spawnSync('bash', [join(ROOT, 'scripts', 'remove-hooks.sh')], { cwd: p, encoding: 'utf-8', env: { ...baseEnv(), PWD: p } });
-  assert(rm.status === 0, 'H2: remove-hooks.sh succeeds', (rm.stderr || rm.stdout).slice(-300));
+  const rm = cli(['remove-hooks'], p); // the command, not the script: it drops the installed.json keys itself
+  assert(rm.code === 0, 'H2: remove-hooks.sh succeeds', (rm.out + rm.err).slice(-300));
   const left = A.kgTriples(readJson(join(p, '.claude', 'settings.json'))).filter((t) => !/^\.?\/?hooks\//.test(t.command));
   assert(left.length === 0, 'H2: remove-hooks.sh leaves no KG registration in the shared file', JSON.stringify(left));
   const rec = Object.keys(readJson(join(p, '.knowledge-graph', 'installed.json')).artifacts);

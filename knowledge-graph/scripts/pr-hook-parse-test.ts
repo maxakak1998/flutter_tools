@@ -63,6 +63,21 @@ function partA(): void {
   check(esc.length === 1 && esc[0].kind === 'merge' && esc[0].changeRef === '84', 'E-13: an escaped backtick inside backticks: one merge of 84', JSON.stringify(esc));
 }
 
+/** `pushd` and `popd` move the folder of the commands after them, as `cd` does (knowle-d1pphpc R-7, R-8). */
+function partD(): void {
+  console.error('\n📋 pushd and popd');
+  const dirOf = (c: string) => acts(c).find(a => a.kind === 'push')?.dir ?? null;
+  const known: Array<[string, string | null]> = [
+    ['pushd wt && git push', 'wt'], ['pushd wt >/dev/null && git push', 'wt'], ['pushd a && pushd b && git push', 'a/b'],
+    ['pushd wt && popd && git push', null], ['cd a && pushd b && popd && git push', 'a'], ['pushd a && cd b && popd && git push', null],
+    ['(pushd a && git push)', 'a'], ['(pushd a) && git push', null], ['pushd a && (popd) && popd && git push', null],
+  ];
+  for (const [c, want] of known) check(dirOf(c) === want, `R-7: ${c}: folder ${want ?? 'of the hook'}`, String(dirOf(c)));
+  for (const c of ['pushd && git push', 'pushd +1 && git push', 'pushd -n wt && git push', 'popd && git push', 'pushd wt && popd +0 && git push', 'popd; cd sub && git push', '(popd) || pushd && git push']) {
+    check(dirOf(c)?.startsWith('$') === true, `R-7: ${c}: a folder kg cannot tell`, String(dirOf(c)));
+  }
+}
+
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: a real linked worktree');
   const g = await makeGoodPacketCopy();
@@ -128,6 +143,7 @@ function partC(): void {
 }
 
 partA();
+partD();
 try { await partB(); } catch (e) { check(false, 'E-14: part B ran', (e as Error).stack ?? String(e)); }
 partC();
 console.error(failed ? `\n${failed} failed` : '\nall passed');

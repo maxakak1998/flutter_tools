@@ -130,6 +130,13 @@ try {
     assert(r.status === 0 && json(shared).modules?.coverage === 'yes', 'R-1 / AC-11: a wrong value is accepted, as today', text(r));
     r = fx.kg(['settings', 'unset', 'modules.coverage', '--shared']);
     assert(r.status === 0 && json(shared).modules?.coverage === undefined && json(shared).modules?.impact?.block === true, 'E-2: unset takes the key, the other modules values stay', text(r));
+    fx.kg(['settings', 'set', 'modules.pre_edit', '"warn"', '--shared']);
+    for (const key of ['modules.impact', 'modules.pre_edit', 'modules.import_graph.path', 'modules.import_graph']) {
+      const at = (): unknown => key.split('.').reduce((o, k) => o?.[k], json(shared));
+      const had = at() !== undefined;
+      r = fx.kg(['settings', 'unset', key, '--shared']);
+      assert(had && r.status === 0 && at() === undefined && (key !== 'modules.import_graph.path' || json(shared).modules.import_graph.command === 'madge'), `R-1: unset ${key}`, text(r));
+    }
     assert(fx.kg(['settings', 'set', 'modules.import_graph', '"x"', '--shared']).status === 0, 'setup: import_graph holds a text');
     refuse('E-1: a key that runs through a text of modules', ['modules.import_graph.path', '"c"', '--shared'], [/not an object/]);
     for (const key of ['modules.coverage', 'modules.impact', 'modules.import_graph', 'modules.import_graph.path']) {
