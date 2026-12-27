@@ -15,7 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { delimiter, join } from 'path';
 import { fileURLToPath } from 'url';
-import { copyGoodPacket, makeGoodPacketCopy, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { copyGoodPacket, epicDescription, fakeReviews, FIX_TITLE, makeGoodPacketCopy, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
 import { answer } from './fixtures/validation-answer.js';
 import { writeExe } from './fixtures/exe.js';
@@ -764,6 +764,14 @@ async function partH1(): Promise<void> {
 }
 
 async function partH2(): Promise<void> {
+  // EV-2 waits for a CI run, as a real packet's row does: the code check reads the CI proofs of such rows before it starts
+  const ciRow: SceneOptions = {
+    before: g => {
+      const file = join(g.dir, 'OUTPUT.md');
+      writeFileSync(file, readFileSync(file, 'utf-8').replace('Authorization test', 'Authorization test on CI: `gh run view`'));
+      fakeReviews(g, g.set(), { title: FIX_TITLE, description: epicDescription(g.set()) });
+    },
+  };
   await withScene('E-27', async s => {
     targetMerge(s);
     const merge = gitc(s.g.root, 'rev-parse', 'HEAD');
@@ -774,7 +782,8 @@ async function partH2(): Promise<void> {
     const after = await s.gate();
     assert(before.rules === 'pass' && after.rules === 'pass', 'E-27, R-7: the CI proof tested the merge of the target: passes before and after the merge', `${show(before)} ${show(after)}`);
     assert(!(await rerun(s)).includes('CI run:'), 'E-27, R-7: rerun asks for no new CI run');
-  });
+    await editCheckPass(s, 'E-27, R-5, R-7', 'with the CI proof on the merge of the target');
+  }, ciRow);
   await withScene('E-30', async s => {
     s.onMain(CTX, fn('void one(int renamed) {', ''));
     gitc(s.g.root, 'merge', '-q', '--no-edit', 'main');

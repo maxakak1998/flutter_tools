@@ -795,7 +795,7 @@ function rulesE(ctx: Ctx): void {
       for (const p of proofs) {
         const rowIds = row.derived ? row.evIds.join(',') : row.id;
         const fix = p.kind === 'file' ? `kg change evidence attach --row ${rowIds} --steps "<replay steps>" <file>` : `kg change evidence run --row ${rowIds} -- ${p.command ?? '<command>'}`;
-        const j = proofState(p, now, proofHead(o.project.workDir, o.packet, ctx.diff));
+        const j = proofState(p, now, proofHead(o.project.workDir, o.packet, ctx.diff, p.ci_head_sha));
         if (j.state !== 'ok') ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: j.reason, fix: failFix(p, j.state, fix, rowIds) });
         else if (p.old_code && p.kind === 'run' && p.diff_hash === now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `run ${p.id} is an old-code run made on the final code (diff ${shortHash(now)}), so it shows no old code`, fix: `record it on the commit before the fix, or kg change evidence retire ${p.id} --reason TEXT` });
       }
@@ -1079,8 +1079,8 @@ function rulesJ(ctx: Ctx): void {
   if (ctx.planning || !diff || !impactOn(o.settings)) return;
   const root = o.project.workDir;
   const paths = changedPaths(root, diff.range.base, diff.range.head);
-  // a merged change: packetDiffHash gave the recorded hand-over hash for an empty diff, so every row would read as stale
-  if (paths.length === 0 && o.packet.handed_over?.diff_hash && diff.hash === o.packet.handed_over.diff_hash) {
+  // a merged change: its range is empty, so every row would read as stale
+  if (diff.merged) {
     ctx.info.push('info: J rules skipped: the change is merged');
     return;
   }

@@ -12,6 +12,7 @@ import { syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
 import { getSetting } from './settings.js';
 import { ensureAccountFile, openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
+import { changeCommits } from './diff-hash.js';
 import { packetHash, runGate } from './gate.js';
 import { reviewLine } from './status.js';
 import { parseChangeRef } from './gate-target.js';
@@ -137,7 +138,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   const ph = packetHash(o, bead?.contentSha256 ?? null);
   const dh = gate.diff?.hash ?? '';
   // step 6: record the hashes; no export touches handed_over.ready (S3 compares against it): the gate hook writes it when it lets a mark-ready through
-  o.packet.handed_over = { head: gate.diff?.range.head ?? '', at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready: o.packet.handed_over.ready };
+  o.packet.handed_over = { head: gate.diff ? changeCommits(gate.diff).head : '', at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready: o.packet.handed_over.ready };
   writePacket(o.dir, o.packet);
   const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} recorded for ${o.packet.id}`];
   const rl = reviewLine(o.packet);

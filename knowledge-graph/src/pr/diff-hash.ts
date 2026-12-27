@@ -155,7 +155,11 @@ export function rawDiff(root: string, base: string, head: string): string {
   return gitOk(root, rawDiffArgs(base, head));
 }
 
-export interface DiffHash { hash: string; short: string; empty: boolean; range: DiffRange }
+/**
+ * `merged`: the packet's change is in its target, so `range` is empty: the merged commits, or why git cannot name them. `tip` is the
+ * last merged commit of the branch: later than `head` when only the target was merged into it after the hand-over.
+ */
+export interface DiffHash { hash: string; short: string; empty: boolean; range: DiffRange; merged?: { base: string; head: string; tip: string } | { why: string } }
 
 export function diffHash(root: string, remote: string, target: string, opts: { base?: string; head?: string } = {}): DiffHash {
   return driveSync(root, diffHashSteps(remote, target, opts));
@@ -166,24 +170,98 @@ export function diffHashAsync(run: (args: string[]) => Promise<GitResult>, remot
   return driveAsync(run, diffHashSteps(remote, target, opts));
 }
 
+interface PacketChange { target: string; branch: string; bead?: { ref: string }; handed_over?: { head?: string; diff_hash?: string } }
+
+/** The own lines of a change without the function context git prints after a hunk mark: a merge of the target can move that text. */
+const ownLines = (root: string, r: DiffRange): string => normalizeDiff(rawDiff(root, r.base, r.head)).replace(/^@@.*$/gm, '@@');
+
 /**
- * BR-1 (knowle-j74is92, knowle-e4ud9au): once the packet's branch is merged into its target the merge-base diff is empty, so a
- * measure of the plain diff would see the empty hash. A packet that was handed over is then judged against the hash `kg change
- * export` recorded; a packet never handed over, or a branch not merged, keeps the diff as computed. The lint and every command
- * that measures the packet's own change call this one function.
+ * What was merged of a handed-over packet (knowle-5rcv8aq), read from git: the merge commit in the target names the commits. The
+ * branch's own commits after the hand-over count; merges after it that leave the change's lines alone do not. `why`: git cannot tell.
  */
-export function packetDiffHash(root: string, remote: string, packet: { target: string; branch: string; handed_over?: { head?: string; diff_hash?: string } }): DiffHash {
-  const d = diffHash(root, remote, packet.target); // plain-diff-hash: the plain diff is what this function corrects
+function mergedChange(root: string, remote: string, packet: PacketChange, targetRef: string): DiffHash & { tip: string } | { why: string } {
+  const head = packetHead(root, packet);
+  const log = (...args: string[]): string[][] => gitOk(root, ['log', '--format=%H %P', ...args]).split('\n').filter(Boolean).map(l => l.trim().split(' '));
+  // the oldest commit on the first-parent line of `at` that holds the hand-over is the merge that brought it in there
+  const mergeIn = (at: string): { before: string; tip: string } => {
+    const since = new Set(log('--ancestry-path', `${head}..${at}`).map(c => c[0]));
+    const [, before = '', ...sides] = log('--first-parent', `${head}..${at}`).filter(c => since.has(c[0])).pop() ?? [];
+    return { before, tip: sides.find(s => s === head || since.has(s)) ?? '' };
+  };
+  const outer = mergeIn(targetRef);
+  if (!outer.tip || outer.before === head) return { why: 'no merge commit shows which commits were merged' };
+  // the packet's branch may have come in inside another branch: go to the merge whose side is the packet's own line
+  let tip = outer.tip;
+  let line: string[][];
+  while ((line = tip === head ? [] : log('--first-parent', `${head}..${tip}`)).length && line[line.length - 1][1] !== head) tip = mergeIn(tip).tip;
+  const change = (h: string): DiffHash => diffHash(root, remote, packet.target, { base: outer.before, head: h });
+  // another branch may have started from this one: the newest commits that name only another bead are left off, down to the first own one
+  const ref = packet.bead?.ref ?? '';
+  const other = (sha: string): boolean => {
+    const refs = gitOk(root, ['log', '-1', '--format=%(trailers:key=Refs,valueonly,separator=%x20)', sha]).split(/[\s,]+/).filter(Boolean);
+    return refs.length > 0 && !refs.some(x => x === ref || x.startsWith(`${ref}/`));
+  };
+  const single = line.map(c => c.length === 2);
+  const own = line.findIndex((c, i) => single[i] && !other(c[0]));
+  if (own >= 0) { const last = line[single.slice(0, own).lastIndexOf(true) + 1][0]; return { ...change(last), tip: last }; }
+  const handed = change(head);
+  if (handed.hash !== packet.handed_over?.diff_hash) return { why: `the commits up to ${head.slice(0, 7)} give diff ${handed.short}, not the ${shortHash(packet.handed_over?.diff_hash ?? '')} handed over` };
+  if (outer.tip !== head && ownLines(root, handed.range) !== ownLines(root, change(outer.tip).range)) return { why: `a merge after ${head.slice(0, 7)} brought in other lines` };
+  return { ...handed, tip };
+}
+
+/**
+ * BR-1 (knowle-j74is92, knowle-e4ud9au, knowle-5rcv8aq): once the packet's branch is merged into its target the merge-base diff is
+ * empty, so a measure of the plain diff would see the empty hash. A packet that was handed over is then judged by what was merged
+ * (`merged`); where git cannot tell, by the hash `kg change export` recorded. A packet never handed over, or a branch not merged,
+ * keeps the diff as computed. The lint and every command that measures the packet's own change call this one function.
+ */
+export function packetDiffHash(root: string, remote: string, packet: PacketChange, head?: string): DiffHash {
+  const d = diffHash(root, remote, packet.target, { head }); // plain-diff-hash: the plain diff is what this function corrects
   const handed = packet.handed_over?.diff_hash ?? '';
-  if (!d.empty || !handed || !commitMergedInto(root, packetHead(root, packet), [d.range.targetRef])) return d;
-  return { ...d, hash: handed, short: shortHash(handed), empty: false };
+  if (!handed || !commitMergedInto(root, packetHead(root, packet), [d.range.targetRef])) return d;
+  // newer work of the packet is measured as it is; what any other folder holds says nothing about this packet
+  const here = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim();
+  if (!d.empty && (here ? here === packet.branch : commitMergedInto(root, d.range.head, [`refs/heads/${packet.branch}`, `refs/remotes/${remote}/${packet.branch}`]))) return d;
+  const m = mergedChange(root, remote, packet, d.range.targetRef);
+  const range = { ...d.range, base: d.range.head };
+  if ('why' in m) return { ...d, range, hash: handed, short: shortHash(handed), empty: false, merged: m };
+  return { ...d, range, hash: m.hash, short: m.short, empty: false, merged: { base: m.range.base, head: m.range.head, tip: m.tip } };
+}
+
+/** The commits a text or a record names for a change: a merged one's own, else those of the folder. */
+export function changeCommits(d: DiffHash): { base: string; head: string } {
+  return d.merged && !('why' in d.merged) ? d.merged : d.range;
+}
+
+/** There is no change the code check could read; the message ends with `| fix: ...`. */
+export class NothingToCheckError extends Error {}
+
+/** The change the code check reads: the folder's own, or the merged commits. `kg change validate` and the start by `kg change gate` ask here. */
+export function changeToCheck(root: string, remote: string, packet: PacketChange & { id: string }, opts: { base?: string; head?: string } = {}): DiffHash {
+  const judged = packetDiffHash(root, remote, packet, opts.head);
+  const d = opts.base ? diffHash(root, remote, packet.target, opts) : judged; // plain-diff-hash: --base names the start commit
+  if (d.merged && 'why' in d.merged) throw new NothingToCheckError(`${packet.branch} is merged, and ${d.merged.why} | fix: in a checkout of ${packetHead(root, packet).slice(0, 7)}: kg change validate --packet ${packet.id} --base <the commit of ${packet.target} it started from>; it starts only when that gives diff ${d.short}`);
+  // a result for another diff than the judged one could not count, so it is refused before the run is paid
+  if (judged.merged && d.hash !== judged.hash) throw new NothingToCheckError(`${packet.branch} is merged and judged by diff ${judged.short}, and ${d.range.base.slice(0, 7)}..${d.range.head.slice(0, 7)} gives ${d.empty ? 'no change' : d.short} | fix: --base <the commit the hand-over started from>; when no commit gives ${judged.short}, an older kg made it: close the bead with the owner's consent`);
+  if (d.empty) {
+    const noted = packet.handed_over?.head;
+    const tip = `refs/heads/${packet.branch}`;
+    if (noted && commitMergedInto(root, tip, [judged.range.targetRef])) throw new NothingToCheckError(`${packet.branch} was rewritten after the hand-over and then merged, so no folder holds its change | fix: close the bead with the owner's consent`);
+    const gone = noted && git(root, ['rev-parse', '--verify', '-q', tip]).status !== 0;
+    throw new NothingToCheckError(`${d.range.head.slice(0, 7)} holds no change against ${d.range.targetRef} | fix: ${gone ? `git branch ${packet.branch} ${noted}, then ` : ''}run it in a checkout of ${packet.branch}${gone ? '; it judges the change as it was handed over' : ''}`);
+  }
+  const { base, head } = changeCommits(d);
+  return { ...d, range: { ...d.range, base, head } };
 }
 
 /**
  * The commit a CI proof must have tested (knowle-frcnol9 BR-1): today's head, or, once a handed-over branch is merged into its
- * target (a merge commit makes today's head another commit than the one CI ran on), the head `kg change export` recorded.
+ * target (a merge commit makes today's head another commit than the one CI ran on), the last commit of the merged change, else the
+ * head `kg change export` recorded. `tested` is the commit the proof's CI run tested: the branch's last merged commit counts too.
  */
-export function proofHead(root: string, packet: { branch: string; handed_over?: { head?: string } }, d: DiffHash): string {
+export function proofHead(root: string, packet: { branch: string; handed_over?: { head?: string } }, d: DiffHash, tested?: string): string {
+  if (d.merged && !('why' in d.merged)) return tested === d.merged.tip ? tested : d.merged.head;
   const handed = packet.handed_over?.head ?? '';
   return handed && commitMergedInto(root, handed, [d.range.targetRef]) ? handed : d.range.head;
 }
