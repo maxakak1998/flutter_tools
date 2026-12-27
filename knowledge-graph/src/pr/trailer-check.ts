@@ -10,7 +10,7 @@
  *                 (text-above / text-below) or it is the whole message (subject)
  * Every fix line is editor-free: an amend, or the rebase form with GIT_SEQUENCE_EDITOR for an older commit.
  */
-import { git, diffRange } from './diff-hash.js';
+import { git, diffRange, trailerNames } from './diff-hash.js';
 import { findPacket } from './packet-store.js';
 import { analyzeCommand } from './hook-commands.js';
 import { resolveFolder } from './gate-target.js';
@@ -36,11 +36,6 @@ export function parseLog(stdout: string): Array<{ sha: string; refs: string; bod
 }
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** True when git's trailer value names the bead or one of its steps (`<ref>/...`). */
-export function trailerNames(value: string, ref: string): boolean {
-  return value.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).some(w => w === ref || w.startsWith(`${ref}/`));
-}
 
 export function refsCase(body: string, refsTrailer: string, ref: string): RefsCase {
   if (trailerNames(refsTrailer, ref)) return { kind: 'ok' };

@@ -170,6 +170,17 @@ export function diffHashAsync(run: (args: string[]) => Promise<GitResult>, remot
   return driveAsync(run, diffHashSteps(remote, target, opts));
 }
 
+/** A bead or step ref as the daemon mints it (`<prefix>-<7 base36>[/<packet>/<T-id>]`); `#149` or a ticket number is none. */
+const BEAD_WORD = /^[a-z0-9]{1,6}-[a-z0-9]{7}(\/|$)/;
+
+/** The words of git's parsed Refs value, without ending punctuation. */
+const trailerWords = (value: string): string[] => value.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).filter(Boolean);
+
+/** True when git's trailer value names the bead or one of its steps (`<ref>/...`). Rule B5 and the measure of a merged change ask here. */
+export function trailerNames(value: string, ref: string): boolean {
+  return trailerWords(value).some(w => w === ref || w.startsWith(`${ref}/`));
+}
+
 interface PacketChange { target: string; branch: string; bead?: { ref: string }; handed_over?: { head?: string; diff_hash?: string } }
 
 /** The own lines of a change without the function context git prints after a hunk mark: a merge of the target can move that text. */
@@ -198,8 +209,8 @@ function mergedChange(root: string, remote: string, packet: PacketChange, target
   // another branch may have started from this one: the newest commits that name only another bead are left off, down to the first own one
   const ref = packet.bead?.ref ?? '';
   const other = (sha: string): boolean => {
-    const refs = gitOk(root, ['log', '-1', '--format=%(trailers:key=Refs,valueonly,separator=%x20)', sha]).split(/[\s,]+/).filter(Boolean);
-    return refs.length > 0 && !refs.some(x => x === ref || x.startsWith(`${ref}/`));
+    const value = gitOk(root, ['log', '-1', '--format=%(trailers:key=Refs,valueonly,separator=%x20)', sha]);
+    return !trailerNames(value, ref) && trailerWords(value).some(w => BEAD_WORD.test(w));
   };
   const single = line.map(c => c.length === 2);
   const own = line.findIndex((c, i) => single[i] && !other(c[0]));

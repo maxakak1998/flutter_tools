@@ -374,6 +374,15 @@ async function partB4(): Promise<void> {
     assert(hasAll(before.rules, 'B5', 'V2'), 'E-25: refused before the merge', show(before));
     assert(s.judged().merged?.head === own && hasAll(after.rules, 'E2', 'V2'), 'E-25, R-1: the diff to the own commit counts: refused after the merge', `${show(s.judged().merged)} ${show(after)}`);
   });
+  // the Refs: line is read as rule B5 reads it: ending punctuation is no part of the ref, and words that are no bead ref name no bead
+  for (const [what, value] of [['ends in a full stop', 'upcozm-fix0001.'], ['names no bead', '#149']]) {
+    await withScene('E-4', async s => {
+      const own = s.commit('lib/own.dart', value);
+      s.merge();
+      const c = await s.gate();
+      assert(s.judged().merged?.head === own && hasAll(c.rules, 'E2', 'V2'), `E-4, R-1: an unchecked own commit whose Refs: line ${what} counts`, `${show(s.judged().merged)} ${show(c)}`);
+    });
+  }
   await withScene('E-26', async s => {
     s.commit('lib/foreign.dart', 'upcozm-other01');
     const before = await s.gate();
@@ -742,10 +751,21 @@ async function partH1(): Promise<void> {
         assert(!again.includes('CI run:'), 'E-13, R-7: rerun asks for no new CI run', again);
       } else {
         assert(hasAll(c.rules, 'E3', 'E7'), 'E-13, R-7: a CI proof that tested the handed-over commit does not count', show(c));
-        assert(again.includes('CI run:'), 'E-13, R-7: rerun asks for a new CI run', again);
+        assert(again.includes(`needs a CI run of ${own.slice(0, 7)}`), 'E-13, R-7: rerun asks for a CI run of the commit that counts', again);
       }
     });
   }
+  await withScene('E-8', async s => {
+    await ciProof(s, s.head);
+    assert((await s.check()).exit === 0, 'E-8: the change is checked with a CI proof of the handed-over commit');
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    gitc(s.g.root, 'merge', '-q', '--ff-only', s.g.branch);
+    gitc(s.g.root, 'push', '-q', 'origin', 'main');
+    s.commit('lib/later.dart', 'upcozm-other01'); // the folder stands past the handed-over commit
+    const c = await s.gate();
+    assert(c.rules === 'pass' && /no merge commit/.test(s.judged().merged?.why ?? ''), 'E-8, R-7: where git cannot name the commits, the CI proof of the handed-over commit counts', `${show(c)} ${show(s.judged())}`);
+    assert(!(await rerun(s)).includes('CI run:'), 'E-8, R-7: rerun asks for no new CI run');
+  });
   await withScene('E-14', async s => {
     s.commit('lib/own.dart');
     s.merge();

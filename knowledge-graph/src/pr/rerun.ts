@@ -31,7 +31,7 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, it is listed with the CI line
   const ciMismatch = (r: RunRecord): boolean => !r.old_code && !!r.ci_head_sha && r.ci_head_sha !== r.head_sha && proofState(r, hash).state === 'failed';
   const ciLines = new Set<string>();
-  const ciLine = (row: string, template: string): string => `${row} CI run: needs a CI run of ${d.range.head.slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`;
+  const ciLine = (row: string, template: string): string => `${row} CI run: needs a CI run of ${proofHead(root, o.packet, d).slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`;
   const lines: string[] = [];
   let left = 0;
   // command -> the rows it proved that are out of date; a command runs once however many rows it served
