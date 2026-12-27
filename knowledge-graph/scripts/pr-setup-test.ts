@@ -50,6 +50,7 @@ try {
   r = kg(['pr', 'setup']);
   assert(r.status === 0 && JSON.stringify(watched.map(read)) === snap, 'a second run changes nothing');
   assert((read(join(root, '.gitignore')) ?? '').split('.knowledge-graph/settings.local.json').length === 2, 'the ignore line is written once');
+  assert((read(join(root, '.gitignore')) ?? '').split('\n').filter(l => l === '.knowledge-graph/.write-*.tmp').length === 1, 'setup adds the line for the second file of a save once (knowle-d1pphpc R-5)');
   assert(!existsSync(join(kgDir, 'settings.local.json')), 'no local settings file is created');
 
   console.error('\n📋 --check (task C2)');

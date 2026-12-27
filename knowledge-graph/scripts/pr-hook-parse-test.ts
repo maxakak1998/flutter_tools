@@ -8,6 +8,7 @@
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
+import { resolveFolder } from '../src/pr/gate-target.js';
 import { readFileSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
@@ -80,7 +81,17 @@ function partD(): void {
   for (const c of ['pushd /o && pushd && popd && git push', 'pushd a && pushd -n /o && popd && git push', 'pushd a && popd -n && popd && git push']) {
     check(dirOf(c)?.startsWith('$') === true, `R-7: ${c}: a folder kg cannot tell`, String(dirOf(c)));
   }
-  const more: Array<[string, string]> = [['cd && git push', '~'], ['cd a && cd && git push', '~'], ["cd /o && bash -c 'cd src && git push'", '/o/src'], ["cd /o && bash -c 'git push'", '/o'], ["cd /o && bash -c 'git -C src push'", '/o/src']];
+  // E-25: each of these leaves a folder kg cannot tell, asked as the hook asks: the parser's folder, then `resolveFolder`
+  const here = ROOT.replace(/\/$/, '');
+  const kindOf = (c: string) => resolveFolder(here, here, dirOf(c)).kind;
+  for (const c of ['pushd /tmp && pushd && popd && git push', 'pushd src && pushd -n /tmp && popd && git push', 'cd && git push', 'cd - && git push', 'cd - && cd .. && git push',
+    'cd && cd .. && git push', 'cd $DIR && cd .. && git push', 'cd $DIR/.. && git push', 'cd ~/x && cd ../.. && git push', 'pushd src && cd && popd && git push', 'pushd src && cd - && popd && git push']) {
+    check(kindOf(c) === 'unknown', `E-25: ${c}: a folder kg cannot tell`, `${dirOf(c)} ${kindOf(c)}`);
+  }
+  for (const c of ['cd src && cd .. && git push', "cd src && bash -c 'cd pr && git push'", `cd /tmp && cd ${here} && git push`, `cd && git -C ${here} push`, 'cd src 2>&1 && git push']) {
+    check(kindOf(c) === 'ok', `E-25: ${c}: this repository`, `${dirOf(c)} ${kindOf(c)}`);
+  }
+  const more: Array<[string, string]> = [["cd /o && bash -c 'cd src && git push'", '/o/src'], ["cd /o && bash -c 'git push'", '/o'], ["cd /o && bash -c 'git -C src push'", '/o/src']];
   for (const [c, want] of more) check(dirOf(c) === want, `R-7: ${c}: folder ${want}`, String(dirOf(c)));
 }
 

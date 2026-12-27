@@ -407,6 +407,17 @@ async function otherRepositories(): Promise<void> {
   const back = await c.at(`pushd ${other} >/dev/null && popd >/dev/null && gh pr ready --undo 1 && ${c.push}`);
   assert(back.code === 0 && !c.armed(), 'E-22: after popd the command is about this repository again', show(back));
 
+  console.error('\n📋 E-25: forms after which the folder is not this repository for sure');
+  mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+  mkdirSync(join(other, 'sub'), { recursive: true });
+  const undo = 'gh pr ready --undo 1';
+  for (const lead of [`pushd ${other} && pushd && popd && ${undo}`, `pushd ${c.g.root} && pushd -n ${other} && popd && ${undo}`, `cd && ${undo}`, `cd $DIR && cd .. && ${undo}`, `cd $DIR/.. && ${undo}`, `cd ${other} && bash -c 'cd sub && ${undo}'`]) {
+    const r = await c.at(`${lead} && ${c.push}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-25: ${lead.replace(other, '<other>').replace(c.g.root, '<here>')}: the push is judged and the record stays`, show(r));
+  }
+  const inner = await c.at(`cd sub && bash -c '${undo}' && ${c.push}`);
+  assert(inner.code === 0 && !c.armed(), "E-25: cd <a folder of this project> && bash -c stays about this repository", show(inner));
+
   console.error('\n📋 R-7, E-12: from those folders, a command that names this repository');
   for (const [dir, label] of away) {
     for (const named of [ADDRESS, '1 -R acme/app']) {
