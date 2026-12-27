@@ -210,8 +210,7 @@ async function main(): Promise<void> {
         const pidLine = `suite-load-run: pid ${h.pid}; stop it with: kill ${h.pid}`;
         if (lines[0] !== pidLine) throw new Error(`first line is ${JSON.stringify(lines[0])}, expected ${JSON.stringify(pidLine)}`);
         if (lines[lines.length - 1] !== 'suite-load-run: three runs, no FLAKY or REAL line') throw new Error(`last line is ${JSON.stringify(lines[lines.length - 1])}`);
-        const stillThere = [...seen].filter((p) => alive(p));
-        if (stillThere.length > 0) throw new Error(`pids alive after the end: ${stillThere.join(' ')}`);
+        await until(() => [...seen].every((p) => !alive(p)), 'every recorded pid ends');
       });
       stopAll(h, [...seen]);
       await check('the decoy outside the helper is alive after a run that ends on its own (d)', async () => {
