@@ -178,9 +178,11 @@ async function keeps(): Promise<void> {
   } finally { process.umask(mask); }
   {
     const p = project();
-    chmodSync(join(p.root, '.knowledge-graph'), 0o555);
+    const folder = join(p.root, '.knowledge-graph');
+    const was = mode(folder);
+    chmodSync(folder, 0o555);
     const error = caught(() => set(p.root, 8));
-    chmodSync(join(p.root, '.knowledge-graph'), 0o755);
+    chmodSync(folder, was);
     assert(/EACCES|EPERM/.test(error) && read(p.shared) === json({ pr: { version: 1 } }) && leftovers().length === 0, 'E-17: a write-protected folder: the save fails with the reason, the old text stays', `${error} ${read(p.shared)}`);
   }
   {
