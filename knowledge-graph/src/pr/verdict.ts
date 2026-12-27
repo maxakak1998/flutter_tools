@@ -34,7 +34,7 @@ function namesSeverity(line: string, declared: string[]): boolean {
   const start = own.replace(/^[^\p{L}]+/u, '');
   return declared.some(w => {
     const rest = start.slice(w.length);
-    return start.startsWith(w) ? !/^[\p{L}\p{N}-]/u.test(rest) : start.toLowerCase().startsWith(w.toLowerCase()) && /^[*_)\s]*(?::|[-\u2013\u2014]\s|$)/.test(rest);
+    return start.startsWith(w) ? !/^-?[\p{L}\p{N}]/u.test(rest) : start.toLowerCase().startsWith(w.toLowerCase()) && /^[*_)\s]*(?::|[-\u2013\u2014]\s|$)/.test(rest);
   });
 }
 
@@ -119,7 +119,7 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
     }
     const m = ISSUE_LINE.exec(l);
     const sev = m && is.severities.find(s => s.word === clean(m[2]));
-    if (m && (sev || /^\*\s+\**\[/.test(l) || namesOne(m[2], sevWords))) {
+    if (m && (sev || /^\*\s+\**`?\[/.test(l) || namesOne(m[2], sevWords))) {
       open = null;
       if (!sev) { unread.push(trimmed); continue; }
       issues.push({ severity: sev.key, title: m[3].replace(/\*/g, '').trim(), evidence: '', expected: '', actual: '' });
