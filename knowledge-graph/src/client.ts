@@ -17,6 +17,7 @@ import { createStaleNotice, relayProtocolLine, staleCloseRefusal, withNotice } f
 import { ensureDaemon } from './daemon-manager.js';
 import { discoverProject, type ProjectInfo } from './project.js';
 import type { KnowledgeConfig } from './config.js';
+import type { QueryResult, QueryChunk } from './types.js';
 import {
   fillSession,
   updateSession,
@@ -228,6 +229,37 @@ export function wrapSuccess(data: unknown): { ok: true; data: unknown } {
 /** Wrap a thrown error into the failure envelope. */
 export function wrapError(e: unknown): { ok: false; error: EnvelopeError } {
   return { ok: false, error: classifyError(e) };
+}
+
+/** Claude Code moves an answer of more than 50,000 characters to a file; the last 1,000 are for the notice lines added after it. */
+const SESSION_ANSWER_MAX = 49_000;
+/** Holds the whole "In short" of 115 of the 121 Epics that had one on 2026-12-27. */
+const BEAD_TEXT_MAX = 700;
+
+/** A bead with the start of its text, without the title line (`metadata.summary` has it); any other chunk as it is. */
+function shortBead(c: QueryChunk): QueryChunk {
+  if (!c.issue_ref) return c;
+  const sep = c.content.indexOf('\n\n');
+  const text = sep === -1 ? '' : c.content.slice(sep + 2);
+  if (text.length <= BEAD_TEXT_MAX) return { ...c, content: text };
+  return { ...c, content: `${text.slice(0, BEAD_TEXT_MAX)}… [${BEAD_TEXT_MAX} of ${text.length} characters, the rest: issue_show ${c.issue_ref}]` };
+}
+
+/**
+ * The knowledge_query answer for a session, which reads it inline only up to a size: beads are short, and when the
+ * chunks still do not fit, the lowest-ranked ones are left out and counted. The daemon's own answer (hooks, `kg query`) stays whole.
+ */
+export function sessionAnswer(result: QueryResult): QueryResult & { left_out?: number } {
+  const size = (v: unknown): number => JSON.stringify(v).length;
+  let room = SESSION_ANSWER_MAX - size({ ok: true, data: { ...result, chunks: [], left_out: result.chunks.length } });
+  const chunks: QueryChunk[] = [];
+  for (const c of result.chunks.map(shortBead)) {
+    room -= size(c) + 1;
+    if (room < 0) break;
+    chunks.push(c);
+  }
+  const leftOut = result.chunks.length - chunks.length;
+  return { ...result, chunks, ...(leftOut > 0 ? { left_out: leftOut } : {}) };
 }
 
 /** Links L2 (spec 7.3, 8): RPC params of issue_relate over MCP. `by` is always agent:<this session>, never the caller's. */
@@ -510,6 +542,8 @@ export async function clientMain(
     schema: Record<string, z.ZodTypeAny>,
     methodName: string,
     prepare?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>,
+    /** The session's form of the result; it is sent without indentation. */
+    forSession?: (result: any) => unknown,
   ) {
     const actorTool = ACTOR_TOOLS.has(name);
     server.tool(name, description, actorTool ? { ...schema, agent_id: AGENT_ID_SCHEMA } : schema, async (rawParams) => {
@@ -540,7 +574,8 @@ export async function clientMain(
         });
         if (name === 'knowledge_list') topicsListed = true;
         // Success envelope: { ok:true, data }. See "Unified response envelope".
-        return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(result), null, 2) }] });
+        const text = forSession ? JSON.stringify(wrapSuccess(forSession(result))) : JSON.stringify(wrapSuccess(result), null, 2);
+        return noticed({ content: [{ type: 'text' as const, text }] });
       } catch (e) {
         // Error envelope: { ok:false, error:{code,message,retryable,hint} }.
         // isError:true stays (MCP standard) — the {ok:false} lives inside text.
@@ -580,7 +615,7 @@ export async function clientMain(
 
   proxyTool(
     'knowledge_query',
-    'Search knowledge base using semantic + graph retrieval. Archived versions (left by knowledge_evolve) are never returned. Result: { chunks, total, governing_rules }. governing_rules (max 3, outside filters.limit) are rule/decision chunks linked CONSTRAINS or GOVERNED_BY to a returned chunk and not already returned: read them before acting on the chunks.',
+    'Search knowledge base using semantic + graph retrieval. Archived versions (left by knowledge_evolve) are never returned. Result: { chunks, total, governing_rules }. governing_rules (max 3, outside filters.limit) are rule/decision chunks linked CONSTRAINS or GOVERNED_BY to a returned chunk and not already returned: read them before acting on the chunks. A bead (category issue) comes with issue_ref, status and the start of its text; issue_show gives the rest. left_out, when present: how many lower-ranked results did not fit; narrow the query or the filters to see them.',
     {
       query: z.string().describe('Natural language search query'),
       filters: z.object({
@@ -596,6 +631,8 @@ export async function clientMain(
       }).optional(),
     },
     'knowledge_query',
+    undefined,
+    sessionAnswer,
   );
 
   proxyTool(

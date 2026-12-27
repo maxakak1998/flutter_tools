@@ -235,6 +235,9 @@ export interface QueryChunk {
   supersedes?: string[];
   /** `in doubt <date>: <reason>` when the note's present text is doubted (src/verdicts.ts); absent otherwise. */
   doubt?: string;
+  /** Ref and status of a bead; absent on every other chunk. */
+  issue_ref?: string;
+  status?: string;
 }
 
 export interface StoreResult {

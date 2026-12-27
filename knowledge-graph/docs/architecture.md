@@ -373,6 +373,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Embedding cache | 10,000 LRU | `config.ts` |
 | List default limit | 50 | `daemon.ts` |
 | Query default limit | 25 (override via `filters.limit`) | `retriever.ts` |
+| Query answer for a session | 49,000 characters; a bead's text 700 | `client.ts` |
 
 | Chunk→Chunk relation types | 12 | `types.ts` |
 | Confirmation boost | 0.25 (diminishing) | `config.ts` |

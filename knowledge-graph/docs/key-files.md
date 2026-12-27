@@ -10,7 +10,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/core.ts` | Creates and wires all engine components (used by daemon) |
 | `src/daemon.ts` | Daemon process — HTTP server, DB lock owner, dashboard host |
 | `src/daemon-manager.ts` | Ensures daemon is running, spawns new one if needed |
-| `src/client.ts` | MCP stdio-to-HTTP proxy (forwards tool calls to daemon) |
+| `src/client.ts` | MCP stdio-to-HTTP proxy (forwards tool calls to daemon); `sessionAnswer`: the `knowledge_query` answer cut to what a session reads inline |
 | `src/mcp-relay.ts` | The relay `kg serve` runs for Claude Code: owns stdio, runs the client as a child server part, restarts it at the next request after an install (build id of the install record), replays the handshake, sends `tools/list_changed` only when the list differs; `RELAY_PROTOCOL`, `readRelayEnv` |
 | `src/http-utils.ts` | Shared localhost CORS/origin checks, request body reader, HTTP request error helpers |
 | `src/version.ts` | Runtime version lookup from `package.json` |
@@ -32,6 +32,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/engine/projection.ts` | Cross-session focus/task board projection (`state_projection`) |
 | `src/tools/store.ts` | Store handler — dedup, learning defaults, `near` notes |
 | `src/tools/query.ts` | Query handler — delegates to retriever |
+| `scripts/query-answer-test.ts` | The `knowledge_query` answer of a real MCP session beside the daemon's own answer |
 | `src/tools/list.ts` | List handler — effective confidence with decay |
 | `src/tools/evolve.ts` | Evolve handler — content update with confidence preservation |
 | `src/tools/validate.ts` | Validate handler — confirm/refute lifecycle state machine |
