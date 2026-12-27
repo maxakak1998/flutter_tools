@@ -193,31 +193,35 @@ const ownLines = (root: string, r: DiffRange): string => normalizeDiff(rawDiff(r
 function mergedChange(root: string, remote: string, packet: PacketChange, targetRef: string): DiffHash & { tip: string } | { why: string } {
   const head = packetHead(root, packet);
   const log = (...args: string[]): string[][] => gitOk(root, ['log', '--format=%H %P', ...args]).split('\n').filter(Boolean).map(l => l.trim().split(' '));
-  // the oldest commit on the first-parent line of `at` that holds the hand-over is the merge that brought it in there
-  const mergeIn = (at: string): { before: string; tip: string } => {
-    const since = new Set(log('--ancestry-path', `${head}..${at}`).map(c => c[0]));
-    const [, before = '', ...sides] = log('--first-parent', `${head}..${at}`).filter(c => since.has(c[0])).pop() ?? [];
-    return { before, tip: sides.find(s => s === head || since.has(s)) ?? '' };
-  };
-  const outer = mergeIn(targetRef);
-  if (!outer.tip || outer.before === head) return { why: 'no merge commit shows which commits were merged' };
-  // the packet's branch may have come in inside another branch: go to the merge whose side is the packet's own line
-  let tip = outer.tip;
-  let line: string[][];
-  while ((line = tip === head ? [] : log('--first-parent', `${head}..${tip}`)).length && line[line.length - 1][1] !== head) tip = mergeIn(tip).tip;
-  const change = (h: string): DiffHash => diffHash(root, remote, packet.target, { base: outer.before, head: h });
+  // the merge: the oldest commit on the target's first-parent line that holds the hand-over
+  const since = new Set(log('--ancestry-path', `${head}..${targetRef}`).map(c => c[0]));
+  const [, before = '', ...parents] = log('--first-parent', `${head}..${targetRef}`).filter(c => since.has(c[0])).pop() ?? [];
+  const merged = parents.find(s => s === head || since.has(s)) ?? '';
+  if (!merged || before === head) return { why: 'no merge commit shows which commits were merged' };
   // another branch may have started from this one: the newest commits that name only another bead are left off, down to the first own one
   const ref = packet.bead?.ref ?? '';
   const other = (sha: string): boolean => {
     const value = gitOk(root, ['log', '-1', '--format=%(trailers:key=Refs,valueonly,separator=%x20)', sha]);
     return !trailerNames(value, ref) && trailerWords(value).some(w => BEAD_WORD.test(w));
   };
+  const ownAt = (line: string[][]): number => line.findIndex(c => c.length === 2 && !other(c[0]));
+  // the packet's branch may have come in inside another branch, more than once: the lines from the merged commit and from each merge
+  // below it, newest first, that reach down to the hand-over; the first that holds an own commit is the packet's, else the first
+  const lines: Array<{ tip: string; line: string[][] }> = [];
+  for (const tip of [merged, ...log('--merges', '--topo-order', '--ancestry-path', `${head}..${merged}`).flatMap(c => c.slice(2))]) {
+    const line = tip === head ? [] : log('--first-parent', `${head}..${tip}`);
+    if (tip !== head && line[line.length - 1]?.[1] !== head) continue;
+    lines.push({ tip, line });
+    if (ownAt(line) >= 0) break;
+  }
+  const { tip, line } = ownAt(lines[lines.length - 1].line) >= 0 ? lines[lines.length - 1] : lines[0];
+  const change = (h: string): DiffHash => diffHash(root, remote, packet.target, { base: before, head: h });
   const single = line.map(c => c.length === 2);
-  const own = line.findIndex((c, i) => single[i] && !other(c[0]));
+  const own = ownAt(line);
   if (own >= 0) { const last = line[single.slice(0, own).lastIndexOf(true) + 1][0]; return { ...change(last), tip: last }; }
   const handed = change(head);
   if (handed.hash !== packet.handed_over?.diff_hash) return { why: `the commits up to ${head.slice(0, 7)} give diff ${handed.short}, not the ${shortHash(packet.handed_over?.diff_hash ?? '')} handed over` };
-  if (outer.tip !== head && ownLines(root, handed.range) !== ownLines(root, change(outer.tip).range)) return { why: `a merge after ${head.slice(0, 7)} brought in other lines` };
+  if (merged !== head && ownLines(root, handed.range) !== ownLines(root, change(merged).range)) return { why: `a merge after ${head.slice(0, 7)} brought in other lines` };
   return { ...handed, tip };
 }
 

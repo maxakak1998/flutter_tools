@@ -376,11 +376,11 @@ async function partB4(): Promise<void> {
   });
   // the Refs: line is read as rule B5 reads it: ending punctuation is no part of the ref, and words that are no bead ref name no bead
   for (const [what, value] of [['ends in a full stop', 'upcozm-fix0001.'], ['names no bead', '#149']]) {
-    await withScene('E-4', async s => {
+    await withScene('E-33', async s => {
       const own = s.commit('lib/own.dart', value);
       s.merge();
       const c = await s.gate();
-      assert(s.judged().merged?.head === own && hasAll(c.rules, 'E2', 'V2'), `E-4, R-1: an unchecked own commit whose Refs: line ${what} counts`, `${show(s.judged().merged)} ${show(c)}`);
+      assert(s.judged().merged?.head === own && hasAll(c.rules, 'E2', 'V2'), `E-33, R-1: an unchecked own commit whose Refs: line ${what} counts`, `${show(s.judged().merged)} ${show(c)}`);
     });
   }
   await withScene('E-26', async s => {
@@ -718,6 +718,73 @@ async function partG2(): Promise<void> {
   });
 }
 
+/** A branch of this repository takes `branch` in with a merge commit; the packet's branch is checked out after it. */
+function into(s: Scene, other: string, branch: string): void {
+  gitc(s.g.root, 'checkout', '-q', other);
+  gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', `${branch} into ${other}`, branch);
+  s.back();
+}
+
+/** The merged packet is judged up to its unchecked own commit `own`, and refused. */
+async function refused(s: Scene, ids: string, what: string, own: string): Promise<void> {
+  const c = await s.gate();
+  assert(s.judged().merged?.head === own && hasAll(c.rules, 'E2', 'V2'), `${ids}, R-1: ${what}: the own commit counts and the packet is refused`, `${show(s.judged().merged)} ${show(c)}`);
+}
+
+async function partG3(): Promise<void> {
+  // the branch came into another one twice, with an own commit between; that one reaches the target directly or inside a third one
+  for (const third of [false, true]) {
+    await withScene('E-31', async s => {
+      otherBranch(s);
+      into(s, 'feat/other', s.g.branch);
+      const own = s.commit('lib/n.dart');
+      into(s, 'feat/other', s.g.branch);
+      if (third) {
+        gitc(s.g.root, 'checkout', '-q', '-b', 'feat/third', 'main');
+        into(s, 'feat/third', 'feat/other');
+      }
+      s.merge(third ? 'feat/third' : 'feat/other');
+      await refused(s, 'E-31', third ? 'merged twice, inside a third branch' : 'merged twice into another branch', own);
+    });
+  }
+  await withScene('E-31', async s => {
+    otherBranch(s);
+    into(s, 'feat/other', s.g.branch);
+    s.commit('lib/n.dart');
+    await s.prove();
+    assert((await s.check()).exit === 0, 'E-31: the own commit is checked');
+    into(s, 'feat/other', s.g.branch);
+    s.merge('feat/other');
+    const c = await s.gate();
+    assert(c.rules === 'pass', 'E-31, R-1: proven and checked, the packet passes', `${show(s.judged().merged)} ${show(c)}`);
+  });
+}
+
+async function partG4(): Promise<void> {
+  /** A branch with its own bead, started at the handed-over commit. */
+  const second = (s: Scene): void => {
+    gitc(s.g.root, 'checkout', '-q', '-b', 'fix/second', s.head);
+    s.commit('lib/s.dart', 'upcozm-other01');
+    s.back();
+  };
+  await withScene('E-32', async s => {
+    second(s);
+    otherBranch(s);
+    const own = s.commit('lib/n.dart');
+    into(s, 'feat/other', s.g.branch);
+    into(s, 'feat/other', 'fix/second');
+    s.merge('feat/other');
+    await refused(s, 'E-32', 'a second branch from the handed-over commit came in later', own);
+  });
+  await withScene('E-32', async s => {
+    second(s);
+    const own = s.commit('lib/n.dart');
+    into(s, 'fix/second', s.g.branch);
+    s.merge('fix/second');
+    await refused(s, 'E-32', 'the second branch holds this one and is merged into the target', own);
+  });
+}
+
 // ---------------------------------------------------------------- H
 
 /** A CI proof of EV-2, taken by a fake `gh` that says the run tested `sha` and passed. */
@@ -751,7 +818,7 @@ async function partH1(): Promise<void> {
         assert(!again.includes('CI run:'), 'E-13, R-7: rerun asks for no new CI run', again);
       } else {
         assert(hasAll(c.rules, 'E3', 'E7'), 'E-13, R-7: a CI proof that tested the handed-over commit does not count', show(c));
-        assert(again.includes(`needs a CI run of ${own.slice(0, 7)}`), 'E-13, R-7: rerun asks for a CI run of the commit that counts', again);
+        assert(again.includes(`needs a CI run of ${own.slice(0, 7)}`), 'E-13, E-34, R-7: rerun asks for a CI run of the commit that counts', again);
       }
     });
   }
@@ -828,7 +895,7 @@ async function partH2(): Promise<void> {
 /** A letter runs all its parts; each numbered part takes about a minute. */
 const parts: Record<string, () => Promise<void>> = {
   A1: partA1, A2: partA2, A3: partA3, B1: partB1, B2: partB2, B3: partB3, B4: partB4, C1: partC1, C2: partC2, C3: partC3, C4: partC4,
-  D1: partD1, D2: partD2, D3: partD3, E1: partE1, F1: partF1, G1: partG1, G2: partG2, H1: partH1, H2: partH2,
+  D1: partD1, D2: partD2, D3: partD3, E1: partE1, F1: partF1, G1: partG1, G2: partG2, G3: partG3, G4: partG4, H1: partH1, H2: partH2,
 };
 const picked = process.argv[2] ?? '';
 const names = Object.keys(parts).filter(n => n.startsWith(picked));
