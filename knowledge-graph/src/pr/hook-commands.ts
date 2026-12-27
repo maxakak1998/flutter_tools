@@ -331,8 +331,8 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
   });
   return { actions, skipReason };
   /** The folder after `cd y`: `cd x && cd y` is x/y, as `git -C` below. */
-  function movedTo(y: string | null): string | null {
-    return y !== null && dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y;
+  function movedTo(y: string): string {
+    return dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y;
   }
   function runSegment(seg: Segment, index: number): void {
     // a command substitution is a command line of its own, run in the folder in force here; a push inside it is never freed by an earlier mark-draft
@@ -359,19 +359,21 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     }
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
     if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
-    if (words[0] === 'cd') { dir = movedTo(words[1] ?? null); return; }
-    // `pushd X` moves as `cd X` and remembers the folder left; any other form, and a `popd` with nothing remembered, leaves a folder kg cannot tell
-    if (words[0] === 'pushd') {
-      if (words.length === 2 && !/^[-+]/.test(words[1])) { pushed.push(dir); dir = movedTo(words[1]); } else dir = UNTOLD_DIR;
+    // three forms move to a folder kg can tell: `cd X`, `pushd X`, which remembers the folder left, and `popd` with one remembered; after any
+    // other form (`cd` alone or with an option, `pushd` alone, `popd +1`) kg can tell neither the folder nor the remembered ones
+    if (['cd', 'pushd', 'popd'].includes(words[0])) {
+      const to = words[1] !== undefined && !/^[-+]/.test(words[1]) && (words[0] === 'cd' || words.length === 2) ? words[1] : null;
+      if (words[0] !== 'popd' && to !== null) { if (words[0] === 'pushd') pushed.push(dir); dir = movedTo(to); }
+      else if (words[0] === 'popd' && words.length === 1 && pushed.length) dir = pushed.pop()!;
+      else { dir = UNTOLD_DIR; pushed = []; }
       return;
     }
-    if (words[0] === 'popd') { dir = words.length === 1 && pushed.length ? pushed.pop()! : UNTOLD_DIR; return; }
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
       if (at > 0 && words[at + 1]) {
-        const inner = analyzeCommand(words[at + 1], 1);
+        const inner = analyzeCommand(words[at + 1], 1, dir); // the inner line starts in the folder in force
         if (inner.skipReason) skipReason = inner.skipReason;
-        for (const x of inner.actions) actions.push({ ...x, index, dir: x.dir ?? dir });
+        for (const x of inner.actions) actions.push({ ...x, index });
         return;
       }
     }

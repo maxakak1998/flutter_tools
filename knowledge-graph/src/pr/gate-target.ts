@@ -7,9 +7,9 @@
  *   lookupChange   -> which packet of THIS repository recorded the change a number or an address names
  * No other file reads `--show-toplevel`, the current branch or a change address to decide what a command acts on.
  */
-import { mkdtempSync, realpathSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, resolve } from 'path';
+import { isAbsolute, join, resolve } from 'path';
 import { git } from './diff-hash.js';
 import { currentBranch, listPackets, type PacketEntry } from './packet-store.js';
 
@@ -41,6 +41,8 @@ export type FolderTarget =
  */
 export function resolveFolder(root: string, cwd: string, dir: string | null): FolderTarget {
   const where = dir ? resolve(cwd, dir) : cwd;
+  // the path as it is written must be there: `resolve` would make `$DIR/..` the hook's own folder
+  if (dir && !existsSync(isAbsolute(dir) ? dir : `${cwd}/${dir}`)) return { kind: 'unknown', dir: where };
   const mine = gitPath(root, '--git-common-dir');
   const theirs = gitPath(where, '--git-common-dir');
   const top = gitPath(where, '--show-toplevel');

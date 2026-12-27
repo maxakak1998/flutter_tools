@@ -415,7 +415,10 @@ async function otherRepositories(): Promise<void> {
     const r = await c.at(`${lead} && ${c.push}`);
     assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-25: ${lead.replace(other, '<other>').replace(c.g.root, '<here>')}: the push is judged and the record stays`, show(r));
   }
-  const inner = await c.at(`cd sub && bash -c '${undo}' && ${c.push}`);
+  // a push after `bash -c` is never joined to what runs inside it, so these two are told by the ready record of the command alone
+  const away6 = await c.at(`cd ${other} && bash -c 'cd sub && ${undo}'`);
+  assert(away6.code === 0 && c.armed(), "E-25: the same bash -c line alone: the record stays", show(away6));
+  const inner = await c.at(`cd sub && bash -c '${undo}'`);
   assert(inner.code === 0 && !c.armed(), "E-25: cd <a folder of this project> && bash -c stays about this repository", show(inner));
 
   console.error('\n📋 R-7, E-12: from those folders, a command that names this repository');
