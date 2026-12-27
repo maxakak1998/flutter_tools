@@ -19,7 +19,24 @@ export interface EarlierVerdict { id: string; verdict: 'fixed' | 'open' | 'withd
 const clean = (s: string): string => s.replace(/[*`]/g, '').trim();
 const EARLIER_LINE = /^(?:-\s*)?\[?(P\d+)\]?[\s:]+([A-Za-z_]+)\b[\s:]*(.*)$/;
 const LEADING_ID = /^\[?([A-Z]+-\d+(?:\.\d+)?)\]?(?![\w.-])/;
+/** An issue line: a severity in brackets, with no letter, quote, bar or other bracket before it. */
+const ISSUE_LINE = /^[^\p{L}"'`|[]*(`?)\[([^\]]+)\]\1\**\s*(.*)$/u;
+const LIST_MARK = /^(?:[-*]|\d+[.)]|\(\d+\))\s+/;
 const SEPARATOR = /^:?-+:?$/;
+
+const words = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const namesOne = (s: string, declared: string[]): boolean => declared.some(w => words(s).includes(words(w)));
+/** A line outside a title or a part that names a severity in brackets, or starts with one; text in backticks or double quotes is a quotation. */
+function namesSeverity(line: string, declared: string[]): boolean {
+  const own = line.replace(/`[^`]*`|"[^"]*"/g, '');
+  if ([...own.matchAll(/\[([^\]]+)\]/g)].some(m => namesOne(m[1], declared))) return true;
+  // the declared word itself, or the word in another case when a colon, a dash or the line's end follows ("Low risk overall." is a sentence)
+  const start = own.replace(/^[^\p{L}]+/u, '');
+  return declared.some(w => {
+    const rest = start.slice(w.length);
+    return start.startsWith(w) ? !/^[\p{L}\p{N}-]/u.test(rest) : start.toLowerCase().startsWith(w.toLowerCase()) && /^[*_)\s]*(?::|[-\u2013\u2014]\s|$)/.test(rest);
+  });
+}
 
 /** The headings every answer must hold. */
 export function answerHeadings(out: OutputDecl): string[] {
@@ -83,6 +100,10 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
 
   const issues: VerdictIssue[] = [];
   const is = out.issues;
+  const noneWord = (x: string): string => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const sevWords = (is?.severities ?? []).map(s => s.word);
+  const unread: string[] = []; // lines that belong to an issue kg cannot read
+  let none = false;
   // A part (Evidence, Expected, Actual) keeps the lines after it until a blank line, a finding, a part or a heading.
   let open: { issue: VerdictIssue; role: string } | null = null;
   if (is) for (const line of body(is.heading)) {
@@ -91,26 +112,35 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
     const field = is.fields.find(f => l.startsWith(f.line_prefix));
     if (field) {
       const last = issues[issues.length - 1];
+      if (!last) unread.push(trimmed);
       open = last ? { issue: last, role: field.role } : null;
       if (open) (last as unknown as Record<string, string>)[field.role] = l.slice(field.line_prefix.length).trim();
       continue;
     }
-    const m = /^\*\s+\**\[([^\]]+)\]\**\s*(.*)$/.exec(l);
-    if (m) {
+    const m = ISSUE_LINE.exec(l);
+    const sev = m && is.severities.find(s => s.word === clean(m[2]));
+    if (m && (sev || /^\*\s+\**\[/.test(l) || namesOne(m[2], sevWords))) {
       open = null;
-      const sev = is.severities.find(s => s.word === clean(m[1]));
-      if (!sev) { problems.push(`issue severity "${m[1]}" is not one of ${is.severities.map(s => s.word).join(', ')}`); continue; }
-      issues.push({ severity: sev.key, title: m[2].replace(/\*/g, '').trim(), evidence: '', expected: '', actual: '' });
+      if (!sev) { unread.push(trimmed); continue; }
+      issues.push({ severity: sev.key, title: m[3].replace(/\*/g, '').trim(), evidence: '', expected: '', actual: '' });
       continue;
     }
+    if (namesSeverity(trimmed, sevWords)) unread.push(trimmed);
+    const bare = trimmed.replace(/^[^\p{L}]+/u, '');
+    if (is.none_text !== undefined && (bare.startsWith(is.none_text) || (bare && noneWord(bare) === noneWord(is.none_text)))) none = true;
     if (!trimmed || trimmed.startsWith('#')) { open = null; continue; }
     if (open) { const rec = open.issue as unknown as Record<string, string>; rec[open.role] = `${rec[open.role]}\n${trimmed}`; }
   }
 
+  if (is) {
+    const form = `write each issue with its severity as "* [${sevWords.join('/')}] <issue>"`;
+    if (unread.length) problems.push(`${unread.length} line(s) under "${is.heading}" belong to an issue that cannot be read, the first is ${JSON.stringify(unread[0].slice(0, 80))}; ${form}`);
+    else if (hits(is.heading).length === 1 && !issues.length && !none && is.none_text !== undefined) problems.push(`"${is.heading}" holds neither an issue nor "${is.none_text}"; ${form}`);
+  }
+
   const me = out.missing_evidence;
-  const noneWord = (x: string): string => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const missing_evidence = me
-    ? body(me.heading).map(l => l.trim()).filter(l => /^[-*]\s/.test(l)).map(l => l.replace(/^[-*]\s+/, '').trim())
+    ? body(me.heading).map(l => l.trim()).filter(l => LIST_MARK.test(l)).map(l => l.replace(LIST_MARK, '').trim())
       .filter(x => x && !(me.none_text !== undefined && noneWord(x) === noneWord(me.none_text)))
     : [];
   const earlier: EarlierVerdict[] = [];
