@@ -13,7 +13,7 @@ import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, readP
 import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
-import { analyzeCommand, answerAddressRefusal, type CommitInfo, type HookAction } from './hook-commands.js';
+import { analyzeCommand, answerAddressRefusal, UNTOLD_REPO, type CommitInfo, type HookAction } from './hook-commands.js';
 import { repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
@@ -604,7 +604,8 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     const folder = folderOf(act);
     if (folder.kind === 'other-repo') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: ${folder.dir} is a different repository` }); continue; }
     if (folder.kind === 'unknown') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}` }); continue; }
-    if (act.repo && thisRepo && repoPath(act.repo) !== thisRepo) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.repo} is not this repository's ${remote}` }); continue; }
+    // a GH_REPO kg cannot tell frees nothing: a command the gate can stop is judged; only a mark-draft counts as another repository's
+    if (act.repo && thisRepo && repoPath(act.repo) !== thisRepo && (act.repo !== UNTOLD_REPO || act.kind === 'mark-draft')) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.repo} is not this repository's ${remote}` }); continue; }
 
     if (act.kind === 'commit') { // before the missing block: KG-data-only commits pass there too (M4)
       if (required) outcomes.push(...await commitCheck({ project, root, folder, settings, act, input, deps, missing }));
@@ -625,7 +626,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         const ready = found.packet.handed_over?.ready;
         if (!ready?.at) continue; // never handed over as ready: pushes are free (S3)
         // a mark-draft command of this packet, joined to the push by an unbroken `&&`: the ready record goes with it, so the push is free
-        if (actions.some(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.index) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir)) continue;
+        if (actions.some(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.id) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir)) continue;
         // the commit the push sends is read in the folder the push acts on (a linked worktree has its own HEAD); never root's HEAD instead
         const commit = git(folder.dir, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]);
         if (commit.status !== 0 || !commit.stdout.trim()) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${t.src} names no commit in ${folder.dir}` }); continue; }

@@ -54,9 +54,11 @@ export interface HookAction {
   unjudged: string | null;
   /** A `cd <dir>` earlier in the line, or `git -C <dir>`; null = the hook's cwd. */
   dir: string | null;
-  /** Position in the line (segment index). */
+  /** Position in the line (segment index); what an inner line holds has the position of the segment that holds it. */
   index: number;
-  /** The segment indexes of the `mark-draft` actions this one follows through an unbroken `&&` chain (no subshell word in between). */
+  /** A number of this action alone among all of the line, the inner ones included. */
+  id: number;
+  /** The `id`s of the `mark-draft` actions this one follows through an unbroken `&&` chain (no subshell word in between). */
   afterDraft: number[];
   /** What a bypass records: this segment's words (KG_PR_GATE_SKIP kept, other env words dropped), one line, at most 300 chars. */
   text: string;
@@ -64,17 +66,24 @@ export interface HookAction {
 
 export interface Analysis { actions: HookAction[]; skipReason: string | null }
 
-/** Value of a flag given as `--long v`, `--long=v`, `-s v` or `-sv`; null when absent. */
-function flagValue(words: string[], names: string[]): string | null {
-  for (let i = 0; i < words.length; i++) {
+/**
+ * Value of a flag given as `--long v`, `--long=v`, `-s v` or `-sv`; null when absent. Read once from left to right, as gh and glab do:
+ * the value of another flag of `valueFlags` is no flag, the last one counts.
+ */
+function flagValue(words: string[], names: string[], valueFlags: string[]): string | null {
+  let found: string | null = null;
+  for (let i = 0; i < words.length && words[i] !== '--'; i++) {
     const w = words[i];
+    let value: string | null = null;
     for (const n of names) {
-      if (w === n) return words[i + 1] ?? '';
-      if (n.startsWith('--') && w.startsWith(`${n}=`)) return w.slice(n.length + 1);
-      if (!n.startsWith('--') && n.length === 2 && w.startsWith(n) && w.length > 2 && !w.startsWith('--')) return w.slice(w[2] === '=' ? 3 : 2); // pflag: `-R=o/r` and `-Ro/r` both give o/r
+      if (w === n) value = words[i + 1] ?? '';
+      else if (n.startsWith('--') && w.startsWith(`${n}=`)) value = w.slice(n.length + 1);
+      else if (!n.startsWith('--') && n.length === 2 && w.startsWith(n) && w.length > 2) value = w.slice(w[2] === '=' ? 3 : 2); // pflag: `-R=o/r` and `-Ro/r` both give o/r
     }
+    if (value !== null) found = value;
+    if (valueFlags.includes(w)) i++;
   }
-  return null;
+  return found;
 }
 
 /** All values of a repeatable flag (`-o a -o b`, `--push-option=a`). */
@@ -115,7 +124,7 @@ function fieldsOf(words: string[]): Record<string, string> {
 }
 
 const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => ({
-  draft: false, afterDraft: [], branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
+  draft: false, id: 0, afterDraft: [], branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
 });
 
 /** `git commit` flags that take a value (a bundle letter takes the rest of the word, else the next word). */
@@ -158,6 +167,8 @@ const GLAB_MERGE_VALUE_FLAGS = ['-m', '--message', '--sha', '--squash-message', 
 /** From `glab mr update -h`. */
 const GLAB_UPDATE_VALUE_FLAGS = ['-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone', '--reviewer', '-R', '--repo', '--target-branch', '-t', '--title', '-u', '--unlabel'];
 const GH_MERGE_VALUE_FLAGS = ['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit', '-R', '--repo'];
+const GH_READY_VALUE_FLAGS = ['-R', '--repo'];
+const API_VALUE_FLAGS = ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname'];
 const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
 
 /** `--help` / `-h` as a word of its own (not the value of a flag that takes one): the command only prints usage. */
@@ -195,57 +206,58 @@ function canonicalCommand(words: string[]): string[] {
 function classify(rawWords: string[], env: Record<string, string>, index: number, dir: string | null): HookAction | null {
   const words = canonicalCommand(rawWords);
   const [w0, w1, w2] = words;
+  const flag = (valueFlags: string[], ...names: string[]): string | null => flagValue(words, names, valueFlags);
   if (w0 === 'glab' && w1 === 'mr' && w2 === 'create') {
     if (helpCall(words, 3, GLAB_VALUE_FLAGS)) return null;
     return base({ kind: 'open', tool: 'glab mr create', index, dir,
-      draft: draftFlag(words, ['--draft', '--wip']) || isDraftTitle(flagValue(words, ['--title', '-t'])),
-      branch: flagValue(words, ['--source-branch', '-s']),
-      repo: flagValue(words, ['--repo', '-R']),
+      draft: draftFlag(words, ['--draft', '--wip']) || isDraftTitle(flag(GLAB_VALUE_FLAGS, '--title', '-t')),
+      branch: flag(GLAB_VALUE_FLAGS, '--source-branch', '-s'),
+      repo: flag(GLAB_VALUE_FLAGS, '--repo', '-R'),
       pushes: has(words, ['--push', '--fill', '-f']) });
   }
   if (w0 === 'glab' && w1 === 'mr' && w2 === 'update') {
     // marks ready: `--ready`, or a new title without a draft prefix (the gate sees only the new title); `--draft` and a draft title put it back
-    const retitled = flagValue(words, ['--title', '-t']);
+    const retitled = flag(GLAB_UPDATE_VALUE_FLAGS, '--title', '-t');
     const marksReady = has(words, ['--ready', '-r']) || (retitled !== null && !isDraftTitle(retitled) && !has(words, ['--draft', '--wip']) && !words.includes('--draft=true'));
     const marksDraft = !marksReady && boolOn(words, '--draft');
     if ((!marksReady && !marksDraft) || helpCall(words, 3, GLAB_UPDATE_VALUE_FLAGS)) return null;
     const id = positionals(words, 3, GLAB_UPDATE_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^!?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: marksDraft ? 'mark-draft' : 'ready', tool: 'glab mr update', index, dir, repo: flagValue(words, ['--repo', '-R']),
+    return base({ kind: marksDraft ? 'mark-draft' : 'ready', tool: 'glab mr update', index, dir, repo: flag(GLAB_UPDATE_VALUE_FLAGS, '--repo', '-R'),
       changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'gh' && w1 === 'pr' && (w2 === 'create' || w2 === 'new')) {
     if (helpCall(words, 3, GH_CREATE_VALUE_FLAGS)) return null;
     return base({ kind: 'open', tool: `gh pr ${w2}`, index, dir,
-      draft: draftFlag(words, ['--draft', '-d']) || isDraftTitle(flagValue(words, ['--title', '-t'])),
-      branch: flagValue(words, ['--head', '-H']),
-      repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null });
+      draft: draftFlag(words, ['--draft', '-d']) || isDraftTitle(flag(GH_CREATE_VALUE_FLAGS, '--title', '-t')),
+      branch: flag(GH_CREATE_VALUE_FLAGS, '--head', '-H'),
+      repo: flag(GH_CREATE_VALUE_FLAGS, '--repo', '-R') ?? env.GH_REPO ?? null });
   }
   if (w0 === 'gh' && w1 === 'pr' && w2 === 'ready') {
-    if (helpCall(words, 3, ['-R', '--repo'])) return null;
-    const id = positionals(words, 3, ['-R', '--repo'])[0] ?? null;
+    if (helpCall(words, 3, GH_READY_VALUE_FLAGS)) return null;
+    const id = positionals(words, 3, GH_READY_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^#?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: boolOn(words, '--undo') ? 'mark-draft' : 'ready', tool: 'gh pr ready', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
+    return base({ kind: boolOn(words, '--undo') ? 'mark-draft' : 'ready', tool: 'gh pr ready', index, dir, repo: flag(GH_READY_VALUE_FLAGS, '--repo', '-R') ?? env.GH_REPO ?? null,
       changeRef: isRef ? (id as string).replace(/^#/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'gh' && w1 === 'pr' && w2 === 'merge') {
     if (boolOn(words, '--disable-auto') || helpCall(words, 3, GH_MERGE_VALUE_FLAGS)) return null; // cancelling a pending auto-merge only reduces merging
     const id = positionals(words, 3, GH_MERGE_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^#?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: 'merge', tool: 'gh pr merge', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
+    return base({ kind: 'merge', tool: 'gh pr merge', index, dir, repo: flag(GH_MERGE_VALUE_FLAGS, '--repo', '-R') ?? env.GH_REPO ?? null,
       changeRef: isRef ? (id as string).replace(/^#/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'glab' && w1 === 'mr' && (w2 === 'merge' || w2 === 'accept')) { // accept is GitLab's alias of merge
     if (helpCall(words, 3, GLAB_MERGE_VALUE_FLAGS)) return null;
     const id = positionals(words, 3, GLAB_MERGE_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^!?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: 'merge', tool: `glab mr ${w2}`, index, dir, repo: flagValue(words, ['--repo', '-R']),
+    return base({ kind: 'merge', tool: `glab mr ${w2}`, index, dir, repo: flag(GLAB_MERGE_VALUE_FLAGS, '--repo', '-R'),
       changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
   }
   if ((w0 === 'glab' || w0 === 'gh') && w1 === 'api') {
-    const path = (positionals(words, 2, ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname'])[0] ?? '').split('?')[0].replace(/\/+$/, '');
+    const path = (positionals(words, 2, API_VALUE_FLAGS)[0] ?? '').split('?')[0].replace(/\/+$/, '');
     const fields = fieldsOf(words);
-    const method = (flagValue(words, ['-X', '--method']) ?? (Object.keys(fields).length ? 'POST' : 'GET')).toUpperCase();
+    const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (Object.keys(fields).length ? 'POST' : 'GET')).toUpperCase();
     if (method !== 'POST') return null;
     if (w0 === 'glab' && path.endsWith('/merge_requests')) {
       const proj = /^\/?projects\/([^/]+)\/merge_requests$/.exec(path)?.[1] ?? null;
@@ -265,7 +277,7 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     let k = 1;
     let gitDir = dir;
     while (k < words.length && words[k].startsWith('-')) {
-      if (words[k] === '-C') { const y = words[k + 1] ?? null; gitDir = y !== null && dir !== null && !y.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${y}` : y; k += 2; continue; } // `cd x && git -C y` is x/y
+      if (words[k] === '-C') { const y = words[k + 1] ?? null; gitDir = y !== null && gitDir !== null && !y.startsWith('/') ? `${gitDir.replace(/\/+$/, '')}/${y}` : y; k += 2; continue; } // `cd x && git -C y -C z` is x/y/z
       if (words[k] === '-c') { k += 2; continue; }
       k++;
     }
@@ -306,24 +318,75 @@ export function oneLine(s: string): string {
   return s.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
-const WRAPPERS = ['env', 'command', 'time', 'nohup'];
-
 const LEADERS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', '(', 'sudo'];
 const SHELLS = ['bash', 'sh', 'zsh', 'dash'];
 /** A folder no one can read, as `cd $DIR` leaves: the text after `$` names no path of the line. */
 const UNTOLD_DIR = '$DIRSTACK';
+/** A `GH_REPO` no one can read: it names no repository, so a mark-draft command or a skip is never counted as this repository's. */
+export const UNTOLD_REPO = '$GH_REPO';
 const isAssign = (w: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
+/** `GH_REPO` itself as a word, or an assignment to it; `$GH_REPO` in an argument is neither. */
+const namesGhRepo = (w: string): boolean => /^GH_REPO(\+?=|$)/.test(w);
+/** The words that run the command after them, each with its options that take a value. */
+const WRAPPERS: Record<string, string[]> = { builtin: [], command: [], nohup: [], time: ['-o', '-f'], env: ['-u', '-C', '-P', '-S', '--unset', '--chdir'] };
+/** The shell words behind which kg follows no move, with the word that ends their block (null: the segment alone). */
+const HIDING: Record<string, string | null> = { case: 'esac', for: 'done', select: 'done', function: '}', eval: null, exec: null, trap: null, coproc: null };
+const MOVE_WORD = /(^|[\s;&|({])(cd|pushd|popd)($|[\s;&|)}])/;
+const GH_REPO_IN_TEXT = /(^|[^$A-Za-z0-9_{])GH_REPO($|[^A-Za-z0-9_])/;
 
-/** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
-export function analyzeCommand(cmd: string, depth = 0, startDir: string | null = null, startEnv: Record<string, string> = {}): Analysis {
+/** The command a segment runs, with the leading words, assignments and wrappers taken off. */
+interface Bare {
+  words: string[];
+  /** Assignments in front of the command: the prefix form. */
+  set: Record<string, string>;
+  /** What the wrappers' options say: `ran` false for `command -v`, `cleared` for an `env` that drops variables, `moved` for `env -C`. */
+  ran: boolean; cleared: boolean; moved: boolean;
+  /** The words of those options, which may name `GH_REPO`. */
+  options: string[];
+}
+
+function unwrap(all: string[]): Bare {
+  const out: Bare = { words: all, set: {}, ran: true, cleared: false, moved: false, options: [] };
+  let words = all;
+  for (;;) {
+    const w = words[0];
+    if (w === undefined) break;
+    const bracket = /^[({]+/.exec(w);
+    if (LEADERS.includes(w)) words = words.slice(1);
+    else if (isAssign(w)) { out.set[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); words = words.slice(1); }
+    else if (bracket && w.length > bracket[0].length) words = [w.slice(bracket[0].length), ...words.slice(1)];
+    else if (Object.prototype.hasOwnProperty.call(WRAPPERS, w)) {
+      words = words.slice(1);
+      while (words[0]?.startsWith('-')) {
+        const o = words[0];
+        const n = WRAPPERS[w].includes(o) ? 2 : 1;
+        out.options.push(...words.slice(0, n));
+        words = words.slice(n);
+        if (w === 'command' && /^-[a-zA-Z]*[vV]/.test(o)) out.ran = false;
+        if (w === 'env' && /^(-$|-i|-u|--unset|--ignore-environment)/.test(o)) out.cleared = true;
+        if (w === 'env' && /^(-C|--chdir)/.test(o)) out.moved = true;
+        if (o === '--') break;
+      }
+    } else break;
+  }
+  out.words = words;
+  return out;
+}
+
+/**
+ * Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. The forms
+ * read are a closed list (knowle-d1pphpc R-7): after anything else the folder or `GH_REPO` cannot be told.
+ */
+export function analyzeCommand(cmd: string, depth = 0, startDir: string | null = null, startEnv: Record<string, string> = {}, ids = { n: 0 }): Analysis {
   const actions: HookAction[] = [];
   let skipReason = null as string | null;
   let dir = startDir;
   const exported: Record<string, string> = { ...startEnv };
   const mut = { seen: false, specs: [] as string[], whole: false };
-  let chain: number[] = []; // the mark-draft segments still joined to the current one by `&&` alone
+  let chain: number[] = []; // the mark-draft actions still joined to the current segment by `&&` alone
   const dirStack: { dir: string | null; pushed: (string | null)[] }[] = []; // the folder in force at each open bracket: a `cd` inside brackets ends at the closing one
   let pushed: (string | null)[] = []; // the folders `pushd` remembers, for `popd`
+  const blocks: { end: string; hides: boolean }[] = []; // the open shell blocks, innermost last
   splitSegments(cmd).forEach((seg: Segment, index) => {
     for (let k = 0; k < seg.opens; k++) dirStack.push({ dir, pushed: [...pushed] });
     runSegment(seg, index);
@@ -334,51 +397,71 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
   function movedTo(y: string): string {
     return dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y;
   }
+  function lose(): void { dir = UNTOLD_DIR; pushed = []; }
+  /**
+   * `cd X`, `pushd X`, which remembers the folder left, and `popd` with one remembered move to a folder kg can tell; after any other
+   * form (`cd` alone or with an option, `pushd` alone, `popd +1`) it can tell neither the folder nor the remembered ones.
+   */
+  function move(words: string[]): void {
+    const to = words[1] !== undefined && !/^[-+]/.test(words[1]) && (words[0] === 'cd' || words.length === 2) ? words[1] : null;
+    if (words[0] !== 'popd' && to !== null) { if (words[0] === 'pushd') pushed.push(dir); dir = movedTo(to); }
+    else if (words[0] === 'popd' && words.length === 1 && pushed.length) dir = pushed.pop()!;
+    else lose();
+  }
+  /** Follows the shell blocks of the line; true when this segment is a `case`, `eval` or the like, or lies in the block of one. */
+  function behindShellWord(word: string, opener: string): boolean {
+    const hides = Object.prototype.hasOwnProperty.call(HIDING, word);
+    const behind = hides || blocks.some(b => b.hides);
+    const end = hides ? HIDING[word] : opener === 'while' || opener === 'until' ? 'done' : null; // a loop's `done` must not end the block around it
+    if (end) blocks.push({ end, hides });
+    else if (word === blocks[blocks.length - 1]?.end) blocks.pop();
+    return behind;
+  }
+  /** `export A=v` sets; any other statement with `GH_REPO` as a word leaves its value unknown. */
+  function exportOrForget(bare: Bare, env: Record<string, string>): boolean {
+    const [command, ...rest] = bare.words;
+    const plain = command === 'export' && !rest.some(w => w.startsWith('-'));
+    if (command === 'export') for (const w of rest) if (isAssign(w)) exported[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1);
+    const other = [...bare.options, ...bare.words].some(w => namesGhRepo(w) && !(plain && w.startsWith('GH_REPO=')));
+    if (other || (command === undefined && bare.set.GH_REPO !== undefined)) exported.GH_REPO = UNTOLD_REPO;
+    if (bare.cleared) env.GH_REPO = UNTOLD_REPO;
+    return command === 'export';
+  }
   function runSegment(seg: Segment, index: number): void {
     // a command substitution is a command line of its own, run in the folder in force here with the exported variables (the shell expands it
     // before it sets a prefix variable); a push inside it is never freed by an earlier mark-draft
     for (const sub of seg.subs) {
-      const inner = analyzeCommand(sub, depth, dir, exported);
+      const inner = analyzeCommand(sub, depth, dir, exported, ids);
       if (inner.skipReason) skipReason = inner.skipReason;
       for (const x of inner.actions) actions.push({ ...x, index, afterDraft: [] });
     }
     const subshell = seg.opens > 0 || seg.closes > 0 || seg.words.some(w => w.startsWith('$('));
     if (seg.sep !== '&&' || subshell) chain = [];
-    const env = { ...exported, ...seg.env };
-    let words = seg.words;
-    for (;;) {
-      if (words.length && LEADERS.includes(words[0])) { words = words.slice(1); continue; }
-      if (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); continue; }
-      const m = /^[({]+/.exec(words[0] ?? '');
-      if (m && words[0].length > m[0].length) { words = [words[0].slice(m[0].length), ...words.slice(1)]; continue; }
-      break;
-    }
+    const bare = unwrap(seg.words);
+    bare.set = { ...seg.env, ...bare.set };
+    const env = { ...exported, ...bare.set };
+    const words = bare.words;
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
-    while (words.length && WRAPPERS.includes(words[0])) {
-      words = words.slice(1);
-      while (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); }
+    if (!bare.ran) return;
+    const behind = behindShellWord(words[0] ?? '', seg.words[0] ?? '');
+    const isExport = exportOrForget(bare, env);
+    if (behind) { // whether and where a move or an assignment there happens is not known
+      if (seg.words.some(w => MOVE_WORD.test(w))) lose();
+      if (seg.words.some(w => GH_REPO_IN_TEXT.test(w))) exported.GH_REPO = env.GH_REPO = UNTOLD_REPO;
     }
-    if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
-    if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
-    // three forms move to a folder kg can tell: `cd X`, `pushd X`, which remembers the folder left, and `popd` with one remembered; after any
-    // other form (`cd` alone or with an option, `pushd` alone, `popd +1`) kg can tell neither the folder nor the remembered ones
-    if (['cd', 'pushd', 'popd'].includes(words[0])) {
-      const to = words[1] !== undefined && !/^[-+]/.test(words[1]) && (words[0] === 'cd' || words.length === 2) ? words[1] : null;
-      if (words[0] !== 'popd' && to !== null) { if (words[0] === 'pushd') pushed.push(dir); dir = movedTo(to); }
-      else if (words[0] === 'popd' && words.length === 1 && pushed.length) dir = pushed.pop()!;
-      else { dir = UNTOLD_DIR; pushed = []; }
-      return;
-    }
+    if (isExport) return;
+    if (['cd', 'pushd', 'popd'].includes(words[0])) { if (!behind) move(words); return; }
+    const here = bare.moved ? UNTOLD_DIR : dir;
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
       if (at > 0 && words[at + 1]) {
-        const inner = analyzeCommand(words[at + 1], 1, dir, env); // the inner line starts in the folder and with the variables in force
+        const inner = analyzeCommand(words[at + 1], 1, here, env, ids); // the inner line starts in the folder and with the variables in force
         if (inner.skipReason) skipReason = inner.skipReason;
         for (const x of inner.actions) actions.push({ ...x, index });
         return;
       }
     }
-    const a = classify(words, env, index, dir);
+    const a = classify(words, env, index, here);
     if (a?.commit) { a.commit.after = mut.seen; a.commit.addSpecs = mut.seen && !mut.whole ? mut.specs : null; }
     if (!a && words[0] === 'git') {
       let k = 1;
@@ -393,7 +476,7 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
       }
     }
     // after `||`, `|` or `&` a mark-draft command may never run while the push does: it starts no chain
-    if (a) { a.afterDraft = [...chain]; if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(index); }
+    if (a) { a.id = ++ids.n; a.afterDraft = [...chain]; if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(a.id); }
     if (a) { a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' ')); actions.push(a); }
   }
 }
