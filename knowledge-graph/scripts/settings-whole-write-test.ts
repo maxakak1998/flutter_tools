@@ -276,6 +276,29 @@ function writeProtected(): void {
   chmodSync(installed, 0o644);
 }
 
+function localProtected(): void {
+  console.error('\n📋 a write-protected settings.local.json that holds an old setting name (E-27)');
+  const repo = join(dir, 'locked-local');
+  mkdirSync(repo);
+  spawnSync('git', ['init', '-q', repo]);
+  const kg = (args: string[]) => spawnSync(TSX, [CLI, ...args], { cwd: repo, env, encoding: 'utf-8' });
+  const first = kg(['init']);
+  assert(first.status === 0, 'setup: kg init', first.stderr);
+  const local = join(repo, '.knowledge-graph', 'settings.local.json');
+  const old = json({ pr: { validator: { timeout_seconds: 5 } } });
+  writeFileSync(local, old);
+  chmodSync(local, 0o444);
+  const told = (err: string): boolean => /EACCES|EPERM/.test(err) && err.includes(local);
+  const setup = kg(['change', 'setup']);
+  assert(setup.status !== 0 && told(setup.stderr) && read(local) === old, 'E-27: kg change setup exits non-zero with the path and the reason, text unchanged', `${setup.status} ${setup.stderr.slice(-400)}`);
+  const init = kg(['init']);
+  assert(init.status === 0 && /warning: the pr section was not written/.test(init.stderr) && told(init.stderr) && read(local) === old, 'E-27: kg init goes on with a warning that holds the path and the reason, text unchanged', `${init.status} ${init.stderr.slice(-400)}`);
+  chmodSync(local, 0o644);
+  writeFileSync(local, '{ cut');
+  const broken = kg(['change', 'setup']);
+  assert(broken.status === 0 && read(local) === '{ cut' && !broken.stderr.includes('settings.local.json') && !/(renamed|removed) [^\n]*settings\.local\.json/.test(broken.stdout), 'E-27: a settings.local.json that does not parse is left as it is, without a message', `${broken.status} ${broken.stdout} ${broken.stderr.slice(-400)}`);
+}
+
 function ignored(): void {
   console.error('\n📋 git ignores a second file a killed kg left (R-5, E-8)');
   const repo = join(dir, 'ignore');
@@ -314,6 +337,7 @@ async function main(): Promise<void> {
   ignoreCommands();
   await keeps();
     writeProtected();
+    localProtected();
     ignored();
     docs();
   } finally {

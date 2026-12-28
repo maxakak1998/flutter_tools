@@ -95,6 +95,21 @@ function partD(): void {
   for (const [c, want] of more) check(dirOf(c) === want, `R-7: ${c}: folder ${want}`, String(dirOf(c)));
 }
 
+/** An inner line starts with the variables in force where it stands (knowle-d1pphpc R-7, R-8, E-26). */
+function partE(): void {
+  console.error('\n📋 the variables of an inner line');
+  const repos = (c: string) => acts(c).map(a => String(a.repo)).join(',');
+  const undo = 'gh pr ready --undo 1';
+  for (const c of [`GH_REPO=o/x bash -c '${undo}'`, `export GH_REPO=o/x && bash -c '${undo}'`, `env GH_REPO=o/x sh -c '${undo}'`, `export GH_REPO=o/x && x=$(${undo})`]) {
+    check(repos(c) === 'o/x', `E-26: ${c}: the inner command names o/x`, repos(c));
+  }
+  check(repos(`GH_REPO=o/y bash -c 'GH_REPO=o/x ${undo}'`) === 'o/x', 'E-26: a variable set inside wins over the outer one');
+  check(repos(`GH_REPO=o/x x=$(${undo})`) === 'null', 'E-26: a prefix variable does not reach a substitution of its own segment');
+  check(repos(`GH_REPO=o/x bash -c 'true' && bash -c '${undo}'`) === 'null', 'E-26: a prefix variable ends with its segment');
+  const skip = analyzeCommand(`export KG_PR_GATE_SKIP=why && bash -c 'gh pr ready 1'`);
+  check(skip.skipReason === 'why' && skip.actions[0]?.text.startsWith('KG_PR_GATE_SKIP=why ') === true, 'E-26: an exported skip reason is the inner command\'s', JSON.stringify(skip));
+}
+
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: a real linked worktree');
   const g = await makeGoodPacketCopy();
@@ -161,6 +176,7 @@ function partC(): void {
 
 partA();
 partD();
+partE();
 try { await partB(); } catch (e) { check(false, 'E-14: part B ran', (e as Error).stack ?? String(e)); }
 partC();
 console.error(failed ? `\n${failed} failed` : '\nall passed');

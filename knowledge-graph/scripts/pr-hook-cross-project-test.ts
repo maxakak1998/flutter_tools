@@ -421,6 +421,18 @@ async function otherRepositories(): Promise<void> {
   const inner = await c.at(`cd sub && bash -c '${undo}'`);
   assert(inner.code === 0 && !c.armed(), "E-25: cd <a folder of this project> && bash -c stays about this repository", show(inner));
 
+  console.error('\n📋 E-26: an inner line starts with the variables in force');
+  for (const [lead, label] of [[`GH_REPO=acme/other bash -c '${undo}'`, 'a prefix'], [`export GH_REPO=acme/other && bash -c '${undo}'`, 'an export']]) {
+    const r = await c.at(`${lead} && ${c.push}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-26: ${label} that names another repository: the push is judged and the record stays`, show(r));
+    const alone = await c.at(lead);
+    assert(alone.code === 0 && c.armed(), `E-26: ${label}, the bash -c line alone: the record stays`, show(alone));
+  }
+  for (const [lead, label] of [[`cd ${other} && GH_REPO=acme/app bash -c '${undo}'`, 'a prefix'], [`cd ${other} && export GH_REPO=acme/app && bash -c '${undo}'`, 'an export']]) {
+    const r = await c.at(lead);
+    assert(r.code === 0 && !c.armed(), `E-26: ${label} that names this repository, from another folder: the record is withdrawn`, show(r));
+  }
+
   console.error('\n📋 R-7, E-12: from those folders, a command that names this repository');
   for (const [dir, label] of away) {
     for (const named of [ADDRESS, '1 -R acme/app']) {
@@ -461,6 +473,9 @@ async function otherRepositories(): Promise<void> {
   assert(x.bypass === 1 && x.ready, "R-8 / E-15: the same with this change's address: gate_bypass and the ready record", `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
   x = await skipped(`cd ${other} && ${skip} gh pr merge ${ADDRESS}`);
   assert(x.bypass === 1, 'R-8: a skipped merge by this address is recorded', `${show(x.r)} bypass=${x.bypass}`);
+
+  const innerSkip = await skipped(`GH_REPO=acme/other ${skip} bash -c 'gh pr ready 1'`);
+  assert(innerSkip.r.code === 0 && innerSkip.bypass === 0 && !innerSkip.ready, 'E-26: a skip of a bash -c line whose GH_REPO names another repository writes nothing in the packet', `${show(innerSkip.r)} bypass=${innerSkip.bypass} ready=${innerSkip.ready}`);
 
   console.error('\n📋 R-7, E-14, E-16: a project with no pull-request remote');
   editShared(c.g.root, s => { s.pr.remote = 'none-here'; });
