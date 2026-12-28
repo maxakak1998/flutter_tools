@@ -294,8 +294,8 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
       if (refusal) return { exitCode: 2, lines: [refusal], info };
       checkStep('code_validator', { settings, workdir: o.project.workDir, env });
     } catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
-    try { assertCleanTracked(o.project.workDir); headSha = readHead(o.project.workDir); } // HEAD is read once: the copy, the question's diff and the fingerprint all use it (R-16)
-    catch (e) { if (e instanceof DirtyTreeError || e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+    try { headSha = readHead(o.project.workDir); } // HEAD is read once: the copy, the question's diff and the fingerprint all use it (R-16)
+    catch (e) { if (e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
   }
   const remote = String(getSetting(o.settings, 'pr.remote'));
   let diff: DiffHash;
@@ -303,6 +303,11 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   catch (e) {
     if (e instanceof NothingToCheckError) return { exitCode: 2, lines: [`validate: ${e.message}`], info };
     return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info };
+  }
+  // merged commits that git names are read from git, so what the folder holds uncommitted is no part of them (knowle-5rcv8aq R-6)
+  if (!v.printPrompt && !(diff.merged && !('why' in diff.merged))) {
+    try { assertCleanTracked(o.project.workDir); }
+    catch (e) { if (e instanceof DirtyTreeError || e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
   }
   const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);

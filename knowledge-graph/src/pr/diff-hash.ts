@@ -157,9 +157,12 @@ export function rawDiff(root: string, base: string, head: string): string {
 
 /**
  * `merged`: the packet's change is in its target, so `range` is empty: the merged commits, or why git cannot name them. `tip` is the
- * last merged commit of the branch: later than `head` when only the target was merged into it after the hand-over.
+ * last merged commit of the branch: later than `head` when only the target was merged into it after the hand-over. `read`: the range
+ * the last packet check before the merge saw, where the files the packet names are read (`readCommits`).
  */
-export interface DiffHash { hash: string; short: string; empty: boolean; range: DiffRange; merged?: { base: string; head: string; tip: string } | { why: string } }
+export interface DiffHash { hash: string; short: string; empty: boolean; range: DiffRange; merged?: MergedCommits | { why: string } }
+
+export interface MergedCommits { base: string; head: string; tip: string; read: { base: string; head: string } }
 
 export function diffHash(root: string, remote: string, target: string, opts: { base?: string; head?: string } = {}): DiffHash {
   return driveSync(root, diffHashSteps(remote, target, opts));
@@ -190,49 +193,54 @@ const ownLines = (root: string, r: DiffRange): string => normalizeDiff(rawDiff(r
  * What was merged of a handed-over packet (knowle-5rcv8aq), read from git: the merge commit in the target names the commits. The
  * branch's own commits after the hand-over count; merges after it that leave the change's lines alone do not. `why`: git cannot tell.
  */
-function mergedChange(root: string, remote: string, packet: PacketChange, targetRef: string): DiffHash & { tip: string } | { why: string } {
+function mergedChange(root: string, remote: string, packet: PacketChange, targetRef: string): DiffHash & { tip: string; read: MergedCommits['read'] } | { why: string } {
   const head = packetHead(root, packet);
-  const log = (...args: string[]): string[][] => gitOk(root, ['log', '--format=%H %P', ...args]).split('\n').filter(Boolean).map(l => l.trim().split(' '));
+  const log = (...args: string[]): string[][] => gitOk(root, ['log', '--no-show-signature', '--format=%H %P', ...args]).split('\n').filter(Boolean).map(l => l.trim().split(' '));
   // the merge: the oldest commit on the target's first-parent line that holds the hand-over
   const since = new Set(log('--ancestry-path', `${head}..${targetRef}`).map(c => c[0]));
   const [, before = '', ...parents] = log('--first-parent', `${head}..${targetRef}`).filter(c => since.has(c[0])).pop() ?? [];
   const merged = parents.find(s => s === head || since.has(s)) ?? '';
   if (!merged || before === head) return { why: 'no merge commit shows which commits were merged' };
-  // another branch may have started from this one: the newest commits that name only another bead are left off, down to the first own one
+  // what came in by that merge after the hand-over, newest first
   const ref = packet.bead?.ref ?? '';
-  const refsOf = (sha: string): string => gitOk(root, ['log', '-1', '--format=%(trailers:key=Refs,valueonly,separator=%x20)', sha]);
-  const other = (sha: string): boolean => {
-    const value = refsOf(sha);
-    return !trailerNames(value, ref) && trailerWords(value).some(w => BEAD_WORD.test(w));
+  const names = (value: string): string => (trailerNames(value, ref) ? 'this' : trailerWords(value).some(w => BEAD_WORD.test(w)) ? 'other' : 'none');
+  const came = new Map(gitOk(root, ['log', '--no-show-signature', '--topo-order', '--format=%H%x09%P%x09%(trailers:key=Refs,valueonly,unfold,separator=%x20)', `${head}..${merged}`, `^${before}`]).split('\n').filter(Boolean).map(l => {
+    const [sha, up, ...refs] = l.split('\t'); // a tab inside the value does not cut it
+    const parents = up.split(' ');
+    return [sha, { parents, bead: parents.length > 1 ? 'merge' : names(refs.join(' ')) }] as const;
+  }));
+  const oldestFirst = [...came.keys()].reverse();
+  const bead = (c: string): string => came.get(c)!.bead;
+  /** The oldest commit that holds the hand-over and all of `own`. */
+  const endOf = (own: Set<string>): string => {
+    const held = new Map<string, Set<string>>([[head, new Set([head])]]); // of the hand-over and `own`, those each commit holds
+    for (const c of oldestFirst) held.set(c, new Set([...(own.has(c) ? [c] : []), ...came.get(c)!.parents.flatMap(p => [...(held.get(p) ?? [])])]));
+    return [head, ...oldestFirst].find(c => held.get(c)!.size === own.size + 1) ?? head;
   };
-  const ownAt = (line: string[][]): number => line.findIndex(c => c.length === 2 && !other(c[0]));
-  // the packet's branch may have come in inside another branch, more than once: the lines from the merged commit and from each merge
-  // below it, newest first, that reach down to the hand-over; the first that holds an own commit is the packet's, else the first
-  const lines: Array<{ tip: string; line: string[][] }> = [];
-  const beside: typeof lines = []; // lines that hold the hand-over through a merge's other parent
-  let at = -1;
-  for (const tip of [merged, ...log('--merges', '--topo-order', '--ancestry-path', `${head}..${merged}`).flatMap(c => c.slice(2))]) {
-    const line = tip === head ? [] : log('--first-parent', `${head}..${tip}`, `^${before}`);
-    if (tip !== head && line[line.length - 1]?.[1] !== head) { if (line.some(c => since.has(c[0]))) beside.push({ tip, line }); continue; }
-    lines.push({ tip, line });
-    if ((at = ownAt(line)) >= 0) break;
-  }
-  let packetLine = at >= 0 ? lines[lines.length - 1] : lines[0];
-  // such a line is this branch, continued in another copy that pulled the hand-over in, or another branch: a commit that names this bead tells them apart
-  const mine = at >= 0 ? undefined : beside.find(b => b.line.some(c => c.length === 2 && trailerNames(refsOf(c[0]), ref)));
-  if (mine) { packetLine = mine; at = ownAt(mine.line); }
-  const { tip, line } = packetLine;
+  /** The lines of first parents down to `end`, each without it: the one of the merged commit and those merged in below it, newest first. */
+  const linesTo = (end: string): Array<{ tip: string; above: string[] }> => [merged, ...[...came.values()].flatMap(c => c.parents.slice(1))].flatMap(tip => {
+    const above: string[] = [];
+    let c = tip;
+    for (; c !== end && came.has(c); c = came.get(c)!.parents[0]) above.push(c);
+    return c === end ? [{ tip, above }] : [];
+  });
+  // own commits: those that name this bead, and those without a bead's name on a line that goes on from there
+  const own = new Set(oldestFirst.filter(c => bead(c) === 'this'));
+  for (const c of linesTo(endOf(own)).flatMap(l => l.above)) if (bead(c) === 'none') own.add(c);
+  const end = endOf(own);
+  const lines = linesTo(end);
   const change = (h: string): DiffHash => diffHash(root, remote, packet.target, { base: before, head: h });
-  const single = line.map(c => c.length === 2);
-  if (at >= 0) {
-    // up to the newest own commit and the merges directly above it, and never short of the hand-over itself
-    const last = line[Math.min(single.slice(0, at).lastIndexOf(true) + 1, line.map(c => since.has(c[0])).lastIndexOf(true))][0];
-    return { ...change(last), tip: last };
+  const read = (tip: string): MergedCommits['read'] => ({ base: gitOk(root, ['merge-base', tip, before]).trim(), head: tip });
+  if (own.size) {
+    // with the merges standing directly on it, on whichever line: another branch may have started there and have brought this one in
+    const onEnd = new Set(lines.flatMap(({ above }) => above.slice(above.map(c => bead(c) !== 'merge').lastIndexOf(true) + 1)));
+    const last = oldestFirst.filter(c => onEnd.has(c)).pop() ?? end;
+    return { ...change(last), tip: last, read: read(last) };
   }
   const handed = change(head);
   if (handed.hash !== packet.handed_over?.diff_hash) return { why: `the commits up to ${head.slice(0, 7)} give diff ${handed.short}, not the ${shortHash(packet.handed_over?.diff_hash ?? '')} handed over` };
   if (merged !== head && ownLines(root, handed.range) !== ownLines(root, change(merged).range)) return { why: `a merge after ${head.slice(0, 7)} brought in other lines` };
-  return { ...handed, tip };
+  return { ...handed, tip: lines[0].tip, read: read(lines[0].tip) };
 }
 
 /**
@@ -246,17 +254,27 @@ export function packetDiffHash(root: string, remote: string, packet: PacketChang
   const handed = packet.handed_over?.diff_hash ?? '';
   if (!handed || !commitMergedInto(root, packetHead(root, packet), [d.range.targetRef])) return d;
   // newer work of the packet is measured as it is; what any other folder holds says nothing about this packet
-  const here = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim();
+  const here = headBranch(root);
   if (!d.empty && (here ? here === packet.branch : commitMergedInto(root, d.range.head, [`refs/heads/${packet.branch}`, `refs/remotes/${remote}/${packet.branch}`]))) return d;
   const m = mergedChange(root, remote, packet, d.range.targetRef);
   const range = { ...d.range, base: d.range.head };
   if ('why' in m) return { ...d, range, hash: handed, short: shortHash(handed), empty: false, merged: m };
-  return { ...d, range, hash: m.hash, short: m.short, empty: false, merged: { base: m.range.base, head: m.range.head, tip: m.tip } };
+  return { ...d, range, hash: m.hash, short: m.short, empty: m.empty, merged: { base: m.range.base, head: m.range.head, tip: m.tip, read: m.read } };
+}
+
+/** The branch the folder has checked out ('' for none), from its full ref name: `--short` says `heads/x` when a tag is named `x` too. */
+export function headBranch(root: string, timeoutMs?: number): string {
+  return git(root, ['symbolic-ref', '-q', 'HEAD'], timeoutMs).stdout.trim().replace(/^refs\/(heads|remotes)\//, '');
 }
 
 /** The commits a text or a record names for a change: a merged one's own, else those of the folder. */
 export function changeCommits(d: DiffHash): { base: string; head: string } {
   return d.merged && !('why' in d.merged) ? d.merged : d.range;
+}
+
+/** Where the files the packet names are read (X1, X2, X4): as the last packet check before a merge read them, whatever the folder holds. */
+export function readCommits(d: DiffHash): { base: string; head: string } {
+  return d.merged && !('why' in d.merged) ? d.merged.read : d.range;
 }
 
 /** There is no change the code check could read; the message ends with `| fix: ...`. */
@@ -267,23 +285,25 @@ export function changeToCheck(root: string, remote: string, packet: PacketChange
   const judged = packetDiffHash(root, remote, packet, opts.head);
   const d = opts.base ? diffHash(root, remote, packet.target, opts) : judged; // plain-diff-hash: --base names the start commit
   if (d.merged && 'why' in d.merged) throw new NothingToCheckError(`${packet.branch} is merged, and ${d.merged.why} | fix: in a checkout of ${packetHead(root, packet).slice(0, 7)}: kg change validate --packet ${packet.id} --base <the commit of ${packet.target} it started from>; it starts only when that gives diff ${d.short}`);
+  if (judged.merged && judged.empty) throw new NothingToCheckError(`${packet.branch} is merged, and its merged commits hold no change | fix: close the bead with the owner's consent`);
   // a result for another diff than the judged one could not count, so it is refused before the run is paid
   if (judged.merged && d.hash !== judged.hash) throw new NothingToCheckError(`${packet.branch} is merged and judged by diff ${judged.short}, and ${d.range.base.slice(0, 7)}..${d.range.head.slice(0, 7)} gives ${d.empty ? 'no change' : d.short} | fix: --base <the commit the hand-over started from>; when no commit gives ${judged.short}, an older kg made it: close the bead with the owner's consent`);
   // a change that is not merged is read in its own branch: another branch's folder holds another change
-  const here = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim();
+  const here = headBranch(root);
   const elsewhere = !judged.merged && !!here && here !== packet.branch;
+  // a branch rewritten after the hand-over and then merged: no result could count in a folder whose commit it holds, also with --base
+  const noted = packet.handed_over?.head;
+  const tip = `refs/heads/${packet.branch}`;
+  const rewritten = !judged.merged && !!noted && !commitMergedInto(root, noted, [judged.range.targetRef]) && commitMergedInto(root, tip, [judged.range.targetRef]);
+  if (rewritten && (d.empty || elsewhere || commitMergedInto(root, 'HEAD', [tip]))) throw new NothingToCheckError(`${packet.branch} was rewritten after the hand-over and then merged, so no folder holds its change${elsewhere ? `; this folder is on ${here}` : ''} | fix: close the bead with the owner's consent`);
   if (d.empty || elsewhere) {
-    const noted = packet.handed_over?.head;
-    const tip = `refs/heads/${packet.branch}`;
-    if (noted && commitMergedInto(root, tip, [judged.range.targetRef])) throw new NothingToCheckError(`${packet.branch} was rewritten after the hand-over and then merged, so no folder holds its change${elsewhere ? `, and this folder is on ${here}` : ''} | fix: close the bead with the owner's consent`);
     const gone = noted && git(root, ['rev-parse', '--verify', '-q', tip]).status !== 0;
     const why = d.empty ? `${d.range.head.slice(0, 7)} holds no change against ${d.range.targetRef}` : `this folder is on ${here}, and its change is not the one of ${packet.branch}`;
     throw new NothingToCheckError(`${why} | fix: ${gone ? `git branch ${packet.branch} ${noted}, then ` : ''}run it in a checkout of ${packet.branch}${gone ? '; it judges the change as it was handed over' : ''}`);
   }
-  // --base names the commits the run reads; whether the packet is merged, and so which CI run counts, is the judged answer
-  if (opts.base) return judged.merged ? { ...d, merged: judged.merged } : d;
   const { base, head } = changeCommits(d);
-  return { ...d, range: { ...d.range, base, head } };
+  // with --base the commits are the folder's, and a CI proof is still asked for the merged change
+  return { ...d, ...(judged.merged ? { merged: judged.merged } : {}), range: { ...d.range, base, head } };
 }
 
 /**
@@ -294,7 +314,8 @@ export function changeToCheck(root: string, remote: string, packet: PacketChange
 export function proofHead(root: string, packet: { branch: string; handed_over?: { head?: string } }, d: DiffHash, tested?: string): string {
   if (d.merged && !('why' in d.merged)) return tested === d.merged.tip ? tested : d.merged.head;
   const handed = packet.handed_over?.head ?? '';
-  return handed && commitMergedInto(root, handed, [d.range.targetRef]) ? handed : d.range.head;
+  // a merged answer says it is in the target; with `--base` the range's target is that commit, which does not hold the hand-over
+  return handed && (d.merged || commitMergedInto(root, handed, [d.range.targetRef])) ? handed : d.range.head;
 }
 
 /** Files the KG itself rewrites while it runs (kg_format raise, artifact versions); never a reason for a dirty tree. */

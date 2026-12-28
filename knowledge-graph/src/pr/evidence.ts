@@ -8,7 +8,7 @@ import { dropGitCache, withGitCache } from '../git-cache.js';
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { basename, extname, join } from 'path';
-import { canonicalJson, changeCommits, packetDiffHash, proofHead, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex, shortHash } from './diff-hash.js';
+import { canonicalJson, changeCommits, commitMergedInto, diffHash, packetDiffHash, packetHead, proofHead, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex, shortHash, type DiffHash } from './diff-hash.js';
 import { getRuntimeVersion } from '../version.js';
 import { firstSymlink, writePacket, type PacketJson } from './packet-store.js';
 import { checkProofCommand, formatProofProblems } from './proof-command.js';
@@ -181,6 +181,17 @@ function noteOriginHash(packetDir: string, packet: PacketJson, hash: string): vo
   }
 }
 
+/**
+ * R-11 (knowle-5rcv8aq): the diff an ordinary proof (no CI run) is recorded for. A merged packet's hash is the same in every folder, so
+ * it counts only where the folder holds the end of the change and nothing of its own; elsewhere the record gets the folder's own diff.
+ */
+function proofHash(root: string, remote: string, packet: PacketJson, d: DiffHash): string {
+  if (!d.merged) return d.hash;
+  const own = diffHash(root, remote, packet.target); // plain-diff-hash: what this folder holds of its own
+  const end = 'why' in d.merged ? packetHead(root, packet) : d.merged.head;
+  return own.empty && commitMergedInto(root, end, ['HEAD']) ? d.hash : own.hash;
+}
+
 export function captureRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {
   return withGitCache(() => captureRunRun(o));
 }
@@ -192,6 +203,7 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
   const dirty = isDirty(o.root);
   if (dirty && !o.allowDirty) throw new DirtyTreeError('the working tree has changes outside the KG data folders; commit them, or pass --allow-dirty (such a run never proves a row)');
   const d = packetDiffHash(o.root, o.remote, o.packet);
+  const held = proofHash(o.root, o.remote, o.packet, d); // of the folder as the command finds it
   const started = new Date();
   const chunks: Buffer[] = [];
   const exitCode = await new Promise<number>((resolveExit) => {
@@ -220,7 +232,7 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
     schema: 'kg-pr-run/1', kind: 'run', rows: o.rows, command,
     exit_code: exitCode, started_at: started.toISOString(), duration_ms: Math.round(Date.now() - started.getTime()),
     output_sha256: sha256Hex(output), output_bytes: output.length, tail,
-    diff_hash: d.hash, head_sha: headSha, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}),
+    diff_hash: ciSha ? d.hash : held, head_sha: headSha, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}),
   }, output);
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return { record, exitCode };
@@ -231,7 +243,7 @@ export function recordManual(o: { root: string; packetDir: string; packet: Packe
   const record = saveRecord(o.packetDir, {
     schema: 'kg-pr-run/1', kind: 'manual', rows: o.rows, steps: o.steps, observed: o.observed, by: o.by,
     exit_code: o.held ? 0 : 1, started_at: new Date().toISOString(), duration_ms: 0,
-    diff_hash: d.hash, head_sha: d.range.head, dirty: isDirty(o.root), kg_version: getRuntimeVersion(),
+    diff_hash: proofHash(o.root, o.remote, o.packet, d), head_sha: d.range.head, dirty: isDirty(o.root), kg_version: getRuntimeVersion(),
   });
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return record;
@@ -375,7 +387,7 @@ export function attachFile(o: AttachOptions): RunRecord {
     schema: 'kg-pr-run/1', kind: 'file', rows: o.rows, steps, by: o.by,
     file_name: `${EVIDENCE_DIR}/${stored}`, file_kind: fileKindOf(safe), file_sha256: sha, file_bytes: st.size,
     exit_code: 0, started_at: new Date().toISOString(), duration_ms: 0,
-    diff_hash: d.hash, head_sha: d.range.head, dirty: isDirty(o.root), kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}),
+    diff_hash: proofHash(o.root, o.remote, o.packet, d), head_sha: d.range.head, dirty: isDirty(o.root), kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}),
   });
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return record;
@@ -758,7 +770,9 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
 
   const tr = sectionOf(pf, 'test_result');
   if (tr) {
-    const body = renderTestResultBody({ hash: d.hash, targetRef: d.range.targetRef, base: at.base, head: at.head, records, retired: ledger.retired });
+    // a merged change keeps the name of the target its line has: which ref kg measures against depends on the folder
+    const named = d.merged && /^Diff hash: \S+ \(base (\S+) /.exec(tr.body[0]?.text ?? '')?.[1];
+    const body = renderTestResultBody({ hash: d.hash, targetRef: named || d.range.targetRef, base: at.base, head: at.head, records, retired: ledger.retired });
     // the packet hash covers this line: while the hash is unchanged keep the base and head already printed, so a sync after the merge (or the one a rerun ends with) does not change what a hand-over approval binds
     const had = DIFF_LINE.exec(tr.body[0]?.text ?? '');
     if (had && had[1] === d.hash) {
