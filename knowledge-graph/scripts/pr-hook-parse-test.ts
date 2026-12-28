@@ -9,8 +9,10 @@
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
 import { resolveFolder } from '../src/pr/gate-target.js';
-import { readFileSync, writeFileSync, rmSync } from 'fs';
-import { join } from 'path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
@@ -110,6 +112,79 @@ function partE(): void {
   check(skip.skipReason === 'why' && skip.actions[0]?.text.startsWith('KG_PR_GATE_SKIP=why ') === true, 'E-26: an exported skip reason is the inner command\'s', JSON.stringify(skip));
 }
 
+/** The closed list of forms (knowle-d1pphpc R-7, E-28, E-29), and a crossed table compared with what bash does. */
+function partF(): void {
+  console.error('\n📋 flags, GH_REPO, moves, joins');
+  const last = (c: string) => acts(c)[0];
+  check(last('gh pr ready 1 -R a/b -R c/d').repo === 'c/d', 'E-28: of several -R the last counts', show('gh pr ready 1 -R a/b -R c/d'));
+  check(last('glab mr update 1 --draft -d "-Ra/b" -R c/d').repo === 'c/d', 'E-28: the value of another flag is no flag');
+  check(last('gh -R a/b pr ready 1 -R c/d').repo === 'c/d', 'E-28: a flag before the verb counts in its place');
+  for (const c of ['GH_REPO=a/b; gh pr ready 1', 'unset GH_REPO; gh pr ready 1', 'export GH_REPO; gh pr ready 1', 'export -n GH_REPO=a/b; gh pr ready 1', 'typeset -x GH_REPO=a/b; gh pr ready 1',
+    'GH_REPO+=b; gh pr ready 1', 'env -u GH_REPO gh pr ready 1', 'env -i gh pr ready 1', 'for r in a; do export GH_REPO=a/b; done; gh pr ready 1', 'eval "export GH_REPO=a/b"; gh pr ready 1']) {
+    check(last(c)?.repo === '$GH_REPO', `E-28: ${c}: GH_REPO cannot be told`, show(c));
+  }
+  check(last('unset GH_REPO; export GH_REPO=a/b; gh pr ready 1').repo === 'a/b', 'E-28: the next plain export tells it again');
+  check(last('echo $GH_REPO; gh pr ready 1').repo === null, 'E-28: $GH_REPO in an argument is no such word');
+  for (const c of ['case x in x) cd o;; esac; git push', 'case x in a) true;; x) cd o;; esac; git push', 'eval "cd o"; git push', "trap 'cd o' EXIT; git push", 'exec cd o; git push',
+    'for i in 1; do cd o; done; git push', 'function f { cd o; }; f; git push', 'env -C o gh pr ready 1']) {
+    check(acts(c)[0]?.dir?.startsWith('$') === true, `E-28: ${c}: the folder cannot be told`, show(c));
+  }
+  for (const c of ['for i in 1; do true; done; cd o && git push', 'case x in x) true;; esac; cd o && git push', 'command -v cd x; cd o && git push']) {
+    check(acts(c)[0]?.dir === 'o', `E-28: ${c}: a move after the block is read`, show(c));
+  }
+  check(kinds('for b in x; do git push; done') === 'push', 'E-28: a command inside a loop is still judged', show('for b in x; do git push; done'));
+  check(acts('git -C a -C b push')[0].dir === 'a/b' && acts('git -C /a -C . push')[0].dir === '/a/.', 'E-29: several git -C add up', show('git -C /a -C . push'));
+  const joined = acts("bash -c 'gh pr ready --undo 1 && git push'");
+  check(joined[1].afterDraft.join() === String(joined[0].id), 'E-29: a push is joined to the mark-draft of its own inner line', JSON.stringify(joined));
+  const apart = acts("gh pr ready --undo 1; bash -c 'gh pr ready --undo 9 -R o/o && git push'");
+  check(!apart[2].afterDraft.includes(apart[0].id) && new Set(apart.map(a => a.id)).size === 3, 'E-29: and never to one of the outer line', JSON.stringify(apart));
+}
+
+/**
+ * The folder and the repository a form of a line gives, crossed, against bash: a stand-in `gh` writes down where it ran, with which
+ * GH_REPO and which words. Where kg says "this repository", bash must reach this repository.
+ */
+function partG(): void {
+  console.error('\n📋 the crossed table against bash');
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'kg-parse-table-')));
+  const here = join(base, 'here'), other = join(base, 'other'), bin = join(base, 'bin'), log = join(base, 'gh.log');
+  for (const d of [here, other, bin]) mkdirSync(d);
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nprintf '%s|%s|%s\\n' "$(pwd -P)" "$GH_REPO" "$*" > "${log}"\n`, { mode: 0o755 });
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  delete env.GH_REPO;
+  const mine = 'acme/app', theirs = 'acme/other';
+  const folders = ['', `cd ${other} && `, `cd ${other}; cd ${here} && `, `builtin cd ${other} && `, `command -p cd ${other} && `, `time -p cd ${other} && `,
+    `pushd ${other} >/dev/null && `, `case x in x) cd ${other};; esac; `, `eval "cd ${other}"; `, `for i in 1; do cd ${other}; done; `];
+  const repos: Array<[string, string]> = [['', ''], ['', ` -R ${theirs}`], ['', ` -R ${mine} -R ${theirs}`], ['', ` -R ${theirs} -R ${mine}`], [`GH_REPO=${theirs} `, ''],
+    [`export GH_REPO=${theirs} && `, ''], [`GH_REPO=${theirs}; export GH_REPO; `, ''], [`export GH_REPO=${mine}; GH_REPO=${theirs}; `, ''], [`declare -x GH_REPO=${theirs}; `, ''],
+    [`export GH_REPO=${mine} && unset GH_REPO && `, ''], [`env GH_REPO=${theirs} `, '']];
+  let lines = 0, agreed = 0;
+  const wrong: string[] = [];
+  for (const folder of folders) {
+    for (const [lead, flag] of repos) {
+      for (const wrap of [false, true]) {
+        const plain = `${folder}${lead}gh pr ready --undo 1${flag}`;
+        // the `env` prefix and the wrappers work in front of the command of the line; inside `bash -c` the whole line is the inner one
+        const line = wrap ? `bash -c '${plain}'` : plain;
+        rmSync(log, { force: true });
+        spawnSync('bash', ['-c', line], { cwd: here, env, encoding: 'utf-8' });
+        if (!existsSync(log)) continue;
+        const [pwd, ghRepo, args] = readFileSync(log, 'utf-8').trim().split('|');
+        const named = [...args.matchAll(/-R (\S+)/g)].pop()?.[1] ?? ghRepo;
+        const truth = named ? named === mine : pwd === here;
+        const action = analyzeCommand(line).actions[0];
+        const at = action?.dir ? resolve(here, action.dir) : here;
+        const says = !!action && (action.repo ? action.repo === mine : !action.dir?.startsWith('$') && at === here);
+        lines++;
+        if (says && truth) agreed++;
+        if (says && !truth) wrong.push(line.split(base).join(''));
+      }
+    }
+  }
+  rmSync(base, { recursive: true, force: true });
+  check(lines > 200 && agreed > 20 && wrong.length === 0, `E-28: ${lines} crossed lines: kg says "this repository" only where bash reaches it (${agreed} agree)`, wrong.join('\n'));
+}
+
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: a real linked worktree');
   const g = await makeGoodPacketCopy();
@@ -177,6 +252,8 @@ function partC(): void {
 partA();
 partD();
 partE();
+partF();
+partG();
 try { await partB(); } catch (e) { check(false, 'E-14: part B ran', (e as Error).stack ?? String(e)); }
 partC();
 console.error(failed ? `\n${failed} failed` : '\nall passed');

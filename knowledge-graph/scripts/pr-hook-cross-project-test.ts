@@ -477,6 +477,64 @@ async function otherRepositories(): Promise<void> {
   const innerSkip = await skipped(`GH_REPO=acme/other ${skip} bash -c 'gh pr ready 1'`);
   assert(innerSkip.r.code === 0 && innerSkip.bypass === 0 && !innerSkip.ready, 'E-26: a skip of a bash -c line whose GH_REPO names another repository writes nothing in the packet', `${show(innerSkip.r)} bypass=${innerSkip.bypass} ready=${innerSkip.ready}`);
 
+  console.error('\n📋 E-28: the forms kg reads are a closed list');
+  {
+    const mine = 'acme/app', theirs = 'acme/other';
+    const gh = 'gh pr ready --undo 1';
+    const foreign = [
+      `${gh} -R ${mine} -R ${theirs}`,
+      `glab mr update 1 --draft -d "-R${mine}" -R ${theirs}`,
+      `gh -R ${mine} pr ready --undo 1 -R ${theirs}`,
+      `GH_REPO=${theirs}; export GH_REPO; ${gh}`,
+      `export GH_REPO=${mine}; GH_REPO=${theirs}; ${gh}`,
+      `declare -x GH_REPO=${theirs}; ${gh}`,
+      `cd ${other} && export GH_REPO=${mine} && unset GH_REPO && ${gh}`,
+      `builtin cd ${other} && ${gh}`,
+      `command -p cd ${other} && ${gh}`,
+      `time -p cd ${other} && ${gh}`,
+      `case x in x) cd ${other};; esac; ${gh}`,
+      `eval "cd ${other}"; ${gh}`,
+    ];
+    const short = (line: string): string => line.split(other).join('<other>').split(c.g.root).join('<here>');
+    for (const line of foreign) {
+      const r = await c.at(`${line} && ${c.push}`);
+      assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-28: ${short(line)}: the push is judged and the record stays`, show(r));
+      const x = await skipped(`export ${skip}; ${line.replace(' --undo', '').replace(' --draft', ' --ready')}`);
+      assert(x.bypass === 0 && !x.ready, `E-28: ${short(line)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+    }
+    const ours = [
+      `${gh} -R ${theirs} -R ${mine}`,
+      `glab mr update 1 --draft -d "-R${theirs}" -R ${mine}`,
+      `gh -R ${theirs} pr ready --undo 1 -R ${mine}`,
+      `export GH_REPO=${theirs}; export GH_REPO=${mine}; ${gh}`,
+      `cd ${other} && builtin cd ${c.g.root} && ${gh}`,
+      `cd ${other} && command -p cd ${c.g.root} && ${gh}`,
+      `cd ${other} && time -p cd ${c.g.root} && ${gh}`,
+    ];
+    for (const line of ours) {
+      const r = await c.at(`${line} && ${c.push}`);
+      assert(r.code === 0 && !c.armed(), `E-28: ${short(line)}: the push is free`, show(r));
+      const x = await skipped(`export ${skip}; ${line.replace(' --undo', '').replace(' --draft', ' --ready')}`);
+      assert(x.bypass === 1, `E-28: ${short(line)}, skipped: the skip is recorded`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+    }
+    // a GH_REPO kg cannot tell opens no gate: a mark-ready is still judged
+    const ready = await c.at('unset GH_REPO; gh pr ready 99');
+    assert(ready.code === 2, 'E-28: after unset GH_REPO a mark-ready is still judged', show(ready));
+
+    console.error('\n📋 E-29: joins inside one bash -c line, and several git -C');
+    for (const line of [`bash -c 'cd ${c.g.root}/sub && ${gh} && ${c.push}'`, `cd sub && bash -c 'cd ${c.g.root}/sub && ${gh} && ${c.push}'`]) {
+      const r = await c.at(line);
+      assert(r.code === 0 && !c.armed(), `E-29: ${short(line)}: free`, show(r));
+    }
+    const judged = `bash -c '${gh} -R ${theirs} && ${c.push}; ${gh}'`;
+    const r = await c.at(judged);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-29: ${short(judged)}: the push is judged`, show(r));
+    for (const line of [`git -C ${other} -C sub push origin ${c.g.branch}`, `git -C ${other} -C . push origin ${c.g.branch}`]) {
+      const x = await skipped(`${skip} ${line}`);
+      assert(x.bypass === 0 && !x.ready, `E-29: ${short(line)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+    }
+  }
+
   console.error('\n📋 R-7, E-14, E-16: a project with no pull-request remote');
   editShared(c.g.root, s => { s.pr.remote = 'none-here'; });
   for (const named of ['1', '1 -R some/other', ADDRESS]) {
