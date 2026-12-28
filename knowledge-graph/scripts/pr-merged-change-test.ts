@@ -10,23 +10,32 @@
  *   Part F: the docs (R-9).
  *   Part G: a branch that came in inside another branch, or started from this one (E-17, E-22 to E-24).
  *   Part H: CI proofs and the module rules (E-13, E-14, E-27, E-30, E-34).
- *   Part I: a branch continued in another copy that pulled the hand-over in, CI proofs in the main folder, another branch's folder (E-35 to E-38).
- * Usage: npx tsx scripts/pr-merged-change-test.ts [A|B|C|D|E|F|G|H|I][n]  (a letter runs all its parts, B2 one part)
+ *   Part I: a branch continued in another copy that pulled the hand-over in, CI proofs in the main folder, another branch's folder (E-35 to E-38, E-40, E-41).
+ *   Part J: helper branches, two lines from the hand-over, the sealed copy, a folded trailer, a change with no difference, a CI proof by hand (E-39, E-42, E-43, E-45 to E-48).
+ *   Part L: the files the packet cites and the ordinary proofs, from any folder (E-49, E-50).
+ *   Part M: the module rules, the tip on another line, the name of the target, a tag, a rewritten branch with --base, an uncommitted edit, a sub-folder (E-51 to E-57).
+ *   Part K: a fixed number of histories made at random from a fixed seed (E-44).
+ * Usage: npx tsx scripts/pr-merged-change-test.ts [A|B|C|D|E|F|G|H|I|J|K|L|M][n]  (a letter runs all its parts, B2 one part)
  */
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { createHash } from 'crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
 import { fileURLToPath } from 'url';
-import { copyGoodPacket, epicDescription, fakeReviews, FIX_TITLE, makeGoodPacketCopy, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
-import { commitAll, gitc } from './fixtures/pr-git.js';
+import { copyGoodPacket, epicDescription, fakeReviews, FIX_TITLE, makeGoodPacketCopy, withRefs, writeBead, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { answer } from './fixtures/validation-answer.js';
 import { writeExe } from './fixtures/exe.js';
 import { runGate, packetHash } from '../src/pr/gate.js';
 import { runExport } from '../src/pr/export.js';
 import { runValidate } from '../src/pr/validate.js';
-import { fullTemplateCheck, runLint } from '../src/pr/lint.js';
+import { fullTemplateCheck, lintOpened, runLint } from '../src/pr/lint.js';
 import { rerunEvidence } from '../src/pr/rerun.js';
 import { validatorStart } from '../src/pr/commands/checks.js';
-import { openPacket, readPacket } from '../src/pr/packet-store.js';
+import { openPacket, readPacket, refreshBead } from '../src/pr/packet-store.js';
+import { readBead } from '../src/pr/bead.js';
+import { attachFile, captureRun, recordManual } from '../src/pr/evidence.js';
 import { diffHash, packetDiffHash, proofHead } from '../src/pr/diff-hash.js';
 
 let passed = 0;
@@ -70,12 +79,13 @@ interface Scene {
 
 const fn = (head: string, extra: string): string => `${head}\n  a();\n  a2();\n  a3();\n  a4();\n  a5();\n${extra}}\n`;
 const CTX = 'lib/ctx.dart';
+const SEEN = 'seen-ctx.dart';
 const FEATURE = fn('void one() {', '  feature();\n');
 const RENAMED = fn('void one(int renamed) {', '  feature();\n');
 
 interface SceneOptions {
   /** Runs before the proofs, the code check and the hand-over, on the packet's branch. */
-  before?: (g: GoodPacket) => void;
+  before?: (g: GoodPacket) => void | Promise<void>;
   /** Runs after the hand-over and before the records are read. */
   after?: (g: GoodPacket) => void;
 }
@@ -86,7 +96,7 @@ function around(g: GoodPacket): Scene {
   const bin = join(g.repo.tmp, 'bin');
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
-  writeExe(join(bin, 'claude'), `#!/bin/sh\n[ "$1" = --version ] && exit 0\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  writeExe(join(bin, 'claude'), `#!/bin/sh\n[ "$1" = --version ] && exit 0\n[ -f ${CTX} ] && cp ${CTX} "${join(g.repo.tmp, SEEN)}"\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
   writeFileSync(answers, JSON.stringify([answer()]));
   const env: NodeJS.ProcessEnv = { ...g.env, PATH: `${bin}${delimiter}${g.env.PATH}`, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers };
   const runs = (): number => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
@@ -154,7 +164,7 @@ async function handedOver(o: SceneOptions): Promise<GoodPacket> {
   // the line the change is added to is on main first, so the diff of the change holds the added line alone
   s.onMain(CTX, fn('void one() {', ''));
   gitc(g.root, 'merge', '-q', '--no-edit', 'main');
-  o.before?.(g);
+  await o.before?.(g);
   writeFileSync(join(g.root, CTX), FEATURE);
   commitAll(g.root, withRefs('ctx feature', g.beadRef));
   await s.prove();
@@ -652,7 +662,7 @@ async function partF1(): Promise<void> {
   one('docs/cli.md', /kg change validate/, /merged commits/);
   one('docs/key-files.md', /src\/pr\/diff-hash\.ts/, /merged commits/);
   one('docs/key-files.md', /pr-merged-change-test/, /merge/);
-  one('docs/testing.md', /pr-merged-change-test/, /\[A\|B\|C\|D\|E\|F\|G\|H\|I\]/);
+  one('docs/testing.md', /pr-merged-change-test/, /\[A\|B\|C\|D\|E\|F\|G\|H\|I\|J\|K\|L\|M\]/);
 }
 
 // ---------------------------------------------------------------- G
@@ -1045,18 +1055,7 @@ async function partI4(): Promise<void> {
 }
 
 async function partI5(): Promise<void> {
-  // the other direction of E-35: a commit that names this bead and does not hold the hand-over is merged into the branch
-  await withScene('E-35', async s => {
-    gitc(s.g.root, 'checkout', '-q', '-b', 'side', `${s.head}~1`);
-    s.commit('lib/x.dart');
-    s.back();
-    gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', 'take the side branch in', 'side');
-    s.merge();
-    const c = await s.gate();
-    assert(c.rules === 'pass' && s.judged().hash === s.hash && /brought in other lines/.test(s.judged().merged?.why ?? ''), 'E-35, R-3: a line that does not hold the hand-over is not looked at: the exported hash counts', `${show(c)} ${show(s.judged())}`);
-    await noStart(s, 'E-35', /brought in other lines/);
-  });
-  await withScene('E-37', async s => {
+  await withScene('E-41', async s => {
     writeFileSync(join(s.g.root, CTX), fn('void one() {', '  feature2();\n'));
     gitc(s.g.root, 'add', '-A');
     gitc(s.g.root, 'commit', '-q', '--amend', '--no-edit');
@@ -1065,20 +1064,626 @@ async function partI5(): Promise<void> {
     unnamed(s, 'lib/u.dart');
     const c = await s.check();
     assert(c.exit === 2 && c.runs === 0 && c.text.includes(s.g.branch) && c.text.includes('feat/third') && c.text.includes('rewritten') && c.text.includes('owner\'s consent'),
-      'E-37, R-5: rewritten and merged, a third branch checked out: both branches and the owner\'s consent are named', show(c));
+      'E-41, R-5: rewritten and merged, a third branch checked out: both branches and the owner\'s consent are named', show(c));
   });
 }
 
 async function partI6(): Promise<void> {
-  await withScene('E-36', async s => {
+  await withScene('E-40', async s => {
     s.commit('lib/own.dart');
     await s.prove();
     const own = gitc(s.g.root, 'rev-parse', 'HEAD');
     await ciProof(s, own);
     s.merge();
-    const c = await s.check(s.g.root, { base: s.start });
-    assert(c.exit === 0 && c.runs > 0, 'E-36, R-5, R-7: with --base the code check counts the CI proof of the end commit, as the packet check does', show(c));
+    const c = await s.check(s.folder(own, 'end'), { base: s.start });
+    assert(c.exit === 0 && c.runs > 0, 'E-40, R-5, R-7: with --base the code check counts the CI proof of the end commit, as the packet check does', show(c));
   }, ciRow);
+}
+
+// ---------------------------------------------------------------- J
+
+/** A helper branch from `from` with one commit, merged into the packet's branch; the merge commit is returned. */
+function helper(s: Scene, from: string, x: 'named' | 'unnamed'): string {
+  gitc(s.g.root, 'checkout', '-q', '-b', 'helper', from);
+  if (x === 'named') s.commit('lib/h.dart'); else unnamed(s, 'lib/h.dart');
+  s.back();
+  gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', 'take the helper branch in', 'helper');
+  return gitc(s.g.root, 'rev-parse', 'HEAD');
+}
+
+async function partJ1(): Promise<void> {
+  console.error('\nPart J: helper branches, several lines, the sealed copy');
+  await withScene('E-39', async s => {
+    const m = helper(s, `${s.head}~1`, 'named');
+    s.merge();
+    await refused(s, 'E-39', 'a helper from before the hand-over whose commit names this bead', m);
+  });
+  await withScene('E-39', async s => {
+    const m = helper(s, `${s.head}~1`, 'named');
+    await provenPasses(s, 'E-39', 'a helper from before the hand-over', m);
+  });
+  await withScene('E-39', async s => {
+    helper(s, `${s.head}~1`, 'unnamed');
+    s.merge();
+    const c = await s.gate();
+    assert(c.rules === 'pass' && s.judged().hash === s.hash && /brought in other lines/.test(s.judged().merged?.why ?? ''), 'E-39, R-3: its commit names no bead: the exported hash counts and the unedited packet passes', `${show(c)} ${show(s.judged())}`);
+    await noStart(s, 'E-39', /brought in other lines/);
+  });
+}
+
+async function partJ2(): Promise<void> {
+  await withScene('E-39', async s => {
+    helper(s, s.head, 'unnamed');
+    const own = gitc(s.g.root, 'rev-parse', 'helper');
+    s.merge();
+    await refused(s, 'E-39', 'a helper from the handed-over commit, its commit names no bead', own);
+  });
+  await withScene('E-39', async s => {
+    helper(s, s.head, 'unnamed');
+    await provenPasses(s, 'E-39', 'a helper from the handed-over commit', gitc(s.g.root, 'rev-parse', 'helper'));
+  });
+  await withScene('E-45', async s => {
+    unnamed(s, 'lib/o.dart');
+    gitc(s.g.root, 'checkout', '-q', '-b', 'helper', s.head);
+    unnamed(s, 'lib/h.dart');
+    s.back();
+    gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', 'take the helper branch in', 'helper');
+    const m = gitc(s.g.root, 'rev-parse', 'HEAD');
+    s.merge();
+    await refused(s, 'E-45', 'two lines from the hand-over, no commit names a bead', m);
+  });
+}
+
+async function partJ3(): Promise<void> {
+  await withScene('E-43', async s => {
+    const own = s.commit('lib/own.dart');
+    await s.prove();
+    assert((await s.check()).exit === 0, 'E-43: the first own commit is checked');
+    gitc(s.g.root, 'checkout', '-q', '-b', 'copy', `${s.head}~1`);
+    unnamed(s, 'lib/x.dart');
+    gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', 'Merge the remote branch', own);
+    const c = s.commit('lib/c.dart');
+    push(s);
+    s.merge();
+    await refused(s, 'E-43', 'another copy pulled the own commit in and added one', c);
+  });
+  await withScene('E-42', async s => {
+    s.merge();
+    writeFileSync(join(s.g.root, CTX), RENAMED);
+    commitAll(s.g.root, 'later text of the file');
+    s.edit();
+    const c = await s.check();
+    const seen = join(s.g.repo.tmp, SEEN);
+    const text = existsSync(seen) ? readFileSync(seen, 'utf-8') : '';
+    assert(c.exit === 0 && c.runs > 0 && text === FEATURE, 'E-42, R-5: in the main folder the sealed copy holds the text of the end commit, not the later one', `${show(c)} ${show(text)}`);
+  });
+}
+
+async function partJ4(): Promise<void> {
+  /** A commit after the hand-over whose `Refs:` value goes on over a second line. */
+  const folded = (s: Scene, first: string, second: string): string => {
+    writeFileSync(join(s.g.root, 'lib/f.dart'), 'void f() {}\n');
+    return commitAll(s.g.root, `folded trailer\n\nRefs: ${first},\n ${second}`);
+  };
+  const judged = (s: Scene): string => {
+    try { return show(s.judged()); } catch (e) { return `THROWS ${(e as Error).message.split('\n')[0]}`; }
+  };
+  await withScene('E-46', async s => {
+    const own = folded(s, s.g.beadRef, 'and more');
+    s.merge();
+    assert(judged(s).includes(`"head":"${own}"`), 'E-46, R-1: a folded Refs: value that names this bead: an answer, and the commit is own', `${judged(s)} ${own}`);
+    const c = await s.gate();
+    assert(hasAll(c.rules, 'E2', 'V2'), 'E-46, R-1: the own commit is refused until it is proven and checked', show(c));
+  });
+  await withScene('E-46', async s => {
+    folded(s, 'upcozm-other01', 'upcozm-other02');
+    s.merge();
+    const answer = judged(s);
+    assert(answer.includes(`"hash":"${s.hash}"`) && /brought in other lines/.test(answer), 'E-46, R-1: a folded Refs: value that names only other beads: an answer, and the commit is not own', answer);
+  });
+}
+
+async function partJ5(): Promise<void> {
+  await withScene('E-47', async s => {
+    // an own commit takes the change back: every file goes back to the text it started from
+    for (const [how, file] of gitc(s.g.root, 'diff', '--name-status', '--no-renames', s.start, s.head).split('\n').map(l => l.split('\t'))) {
+      if (how === 'A') gitc(s.g.root, 'rm', '-q', file);
+      else gitc(s.g.root, 'checkout', '-q', s.start, '--', file);
+    }
+    commitAll(s.g.root, withRefs('take the change out again', s.g.beadRef));
+    const before = await s.gate();
+    s.merge();
+    const files = RESULT_FILES.map(f => s.text(f));
+    const same = (): boolean => RESULT_FILES.every((f, i) => s.text(f) === files[i]);
+    const after = await s.gate();
+    assert(hasAll(before.rules, 'X0') && hasAll(after.rules, 'X0') && !after.start && same(), 'E-47, R-1, R-6: rule X0 refuses before and after the merge, and no code check starts', `${show(before)} ${show(after)}`);
+    const q = join(s.g.repo.tmp, 'q.txt');
+    for (const [how, extra] of [['', {}], [' with --print-prompt', { printPrompt: q }], [' with --base', { base: s.start }]] as Array<[string, Record<string, unknown>]>) {
+      const c = await s.check(s.g.root, extra);
+      assert(c.exit === 2 && c.runs === 0 && same() && !existsSync(q) && c.text.includes('hold no change') && c.text.includes('owner\'s consent'),
+        `E-47, R-5: no difference${how}: no run, no file written, the owner's consent is named`, show(c));
+    }
+  });
+}
+
+async function partJ6(): Promise<void> {
+  await withScene('E-48', async s => {
+    await ciProof(s, s.head);
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    gitc(s.g.root, 'merge', '-q', '--ff-only', s.g.branch);
+    mkdirSync(join(s.g.root, '.knowledge-graph/sync'), { recursive: true });
+    writeFileSync(join(s.g.root, '.knowledge-graph/sync/later.json'), '{}\n');
+    gitc(s.g.root, 'add', '-f', '.knowledge-graph/sync/later.json');
+    gitc(s.g.root, 'commit', '-q', '-m', 'later: KG data only');
+    gitc(s.g.root, 'push', '-q', 'origin', 'main');
+    const later = gitc(s.g.root, 'rev-parse', 'HEAD');
+    s.edit();
+    const c = await s.check(s.folder(later, 'later'), { base: s.start });
+    assert(c.exit === 0 && c.runs > 0, 'E-48, R-7: by hand with --base on a later commit, the CI proof of the handed-over commit counts and the check starts', show(c));
+  }, ciRow);
+}
+
+// ---------------------------------------------------------------- L
+
+const GONE = 'lib/gone.dart';
+/** Architecture files that `sources.json` names (G2): one the change adds, with its folder, one it deletes, one git does not track. */
+const ARCH = 'docs/architect/M01-export';
+
+function nameSource(g: GoodPacket, ...paths: string[]): void {
+  const file = join(g.dir, 'sources.json');
+  const sources = JSON.parse(readFileSync(file, 'utf-8')) as Record<string, unknown[]>;
+  sources['E-2'].push(...paths.map(path => ({ kind: 'arch', path, anchor: 'lifecycle' })));
+  writeFileSync(file, JSON.stringify(sources, null, 2));
+}
+
+/** The change adds `lib/new.dart` and a make target and deletes `lib/gone.dart`; the output contract cites the new file, the Epic a line of the deleted one; the sources name architecture files. */
+const citing: SceneOptions = {
+  before: async g => {
+    const s = around(g);
+    s.onMain(GONE, 'void a() {}\nvoid b() {}\n');
+    s.onMain(`${ARCH}/old.yaml`, 'module: M01\n');
+    gitc(g.root, 'merge', '-q', '--no-edit', 'main');
+    gitc(g.root, 'rm', '-q', GONE, `${ARCH}/old.yaml`);
+    mkdirSync(join(g.root, ARCH, 'added'));
+    writeFileSync(join(g.root, ARCH, 'added', 'notes.yaml'), 'module: M01\n');
+    nameSource(g, `${ARCH}/added/notes.yaml`, `${ARCH}/added`);
+    writeFileSync(join(g.root, 'lib/new.dart'), 'void added() {}\n');
+    writeFileSync(join(g.root, 'Makefile'), `${readFileSync(join(g.root, 'Makefile'), 'utf-8')}newcheck:\n\t@echo new\n`);
+    commitAll(g.root, withRefs('add new, delete gone', g.beadRef));
+    const description = `${epicDescription(g.set())}\n\nThe old helper is read today (source: file:${GONE}:2).`;
+    writeBead(g.kgDir, g.beadRef, FIX_TITLE, description, 1, 'Kiet');
+    const bead = (await readBead(g.project(), g.beadRef, '')).bead!;
+    const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {}, parse: true, check: fullTemplateCheck });
+    refreshBead({ packet: readPacket(g.dir), dir: g.dir, kgDir: g.kgDir, sessionId: '', set: o.set, bead, modeFiles: o.modeFiles } as Parameters<typeof refreshBead>[0]);
+    const file = join(g.dir, 'OUTPUT.md');
+    writeFileSync(file, readFileSync(file, 'utf-8').replace('Authorization test', 'Authorization test of file:lib/new.dart:1'));
+    fakeReviews(g, g.set(), { title: FIX_TITLE, description });
+  },
+};
+
+async function partL1(): Promise<void> {
+  console.error('\nPart L: what is read and what counts after the merge, in any folder');
+  await withScene('E-49', async s => {
+    await s.g.capture(['EV-2'], ['make', 'newcheck']);
+    await s.g.resync();
+    // a file that comes with a later merge of the target, cited after it
+    s.onMain('lib/late.dart', 'void late() {}\n');
+    gitc(s.g.root, 'merge', '-q', '--no-edit', 'main');
+    const todo = join(s.g.dir, 'TODO.md');
+    writeFileSync(todo, `${readFileSync(todo, 'utf-8')}\nSee file:lib/late.dart:1\n`);
+    s.merge();
+    writeFileSync(join(s.g.root, ARCH, 'local.yaml'), 'module: M01\n'); // in no commit
+    nameSource(s.g, `${ARCH}/local.yaml`);
+    const folders: Array<[string, () => void]> = [
+      ['the main folder, pulled', () => {}],
+      ['the main folder, fetched and not pulled', () => { gitc(s.g.root, 'reset', '-q', '--hard', 'HEAD^1'); }],
+      ['a branch older than the merge', () => { gitc(s.g.root, 'checkout', '-q', '-b', 'feat/older', s.start); }],
+    ];
+    for (const [where, go] of folders) {
+      go();
+      s.edit();
+      const c = await s.gate();
+      assert(!['X1', 'X2', 'X4', 'G2'].some(r => hasAll(c.rules, r)) && c.rules === 'V2' && c.start, `E-49, R-6, R-10: ${where}: no X1, X2, X4 or G2, and the code check starts`, show(c));
+      const r = await s.check();
+      const after = await s.gate();
+      assert(r.exit === 0 && r.runs > 0 && after.rules === 'pass', `E-49, R-6, R-10: ${where}: the code check runs and the packet check passes`, `${show(r)} ${show(after)}`);
+      const named = s.text('sources.json');
+      nameSource(s.g, `${ARCH}/old.yaml`);
+      const gone = await s.gate();
+      assert(hasAll(gone.rules, 'G2'), `E-49, R-10: ${where}: a named file that the change deletes gives G2`, show(gone));
+      writeFileSync(join(s.g.dir, 'sources.json'), named);
+    }
+  }, citing);
+}
+
+/** Records a test run, a manual proof and an attached file in a folder, and says whether all or none of them are for the judged change. */
+function ordinaryProofs(s: Scene) {
+  const source = join(s.g.repo.tmp, 'seen.txt');
+  writeFileSync(source, 'the export holds 500 rows\n');
+  const record = async (root: string): Promise<boolean[]> => {
+    const at = { root, packetDir: s.g.dir, packet: readPacket(s.g.dir), remote: 'origin', rows: ['EV-2'] };
+    const run = (await captureRun({ ...at, argv: ['make', 'gate'], allowDirty: false, tailLines: 5 })).record;
+    const manual = recordManual({ ...at, steps: 'open the export', observed: '500 rows', held: true, by: 'Kiet' });
+    const file = attachFile({ ...at, steps: 'open the export', source, by: 'Kiet' });
+    const judged = s.judged(root).hash;
+    return [run, manual, file].map(r => r.diff_hash === judged);
+  };
+  return {
+    async none(where: string, root: string): Promise<void> {
+      const counts = await record(root);
+      assert(counts.every(c => !c), `E-50, R-11: ${where}: none of the run, the manual proof and the file counts`, show(counts));
+    },
+    async all(where: string, root: string): Promise<void> {
+      const counts = await record(root);
+      assert(counts.every(c => c), `E-50, R-11: ${where}: the run, the manual proof and the file count`, show(counts));
+    },
+  };
+}
+
+/** A branch from `at`, a commit of the target without the change, with every file of the change picked onto it and nothing else. */
+function pickOnto(s: Scene, at: string): void {
+  gitc(s.g.root, 'checkout', '-q', '-b', 'feat/picked', at);
+  for (const [how, file] of gitc(s.g.root, 'diff', '--name-status', '--no-renames', s.start, s.head).split('\n').map(l => l.split('\t'))) {
+    if (how === 'D') gitc(s.g.root, 'rm', '-q', file);
+    else gitc(s.g.root, 'checkout', '-q', s.head, '--', file);
+  }
+  commitAll(s.g.root, 'the change, picked');
+}
+
+/** A branch with its own commit, from the target as it stands. */
+function unrelated(s: Scene): void {
+  gitc(s.g.root, 'checkout', '-q', '-b', 'feat/unrelated', 'main');
+  unnamed(s, 'lib/u.dart');
+}
+
+async function partL2(): Promise<void> {
+  await withScene('E-50', async s => {
+    const other = s.onMain('lib/late.dart', 'void late() {}\n');
+    s.merge();
+    const proofs = ordinaryProofs(s);
+    unrelated(s);
+    await proofs.none('a branch with its own commits', s.g.root);
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    gitc(s.g.root, 'reset', '-q', '--hard', 'origin/main^1');
+    await proofs.none('the main folder, not pulled', s.g.root);
+    gitc(s.g.root, 'reset', '-q', '--hard', 'origin/main');
+    await proofs.all('the main folder, pulled', s.g.root);
+    await proofs.all('a checkout of the end commit', s.folder(s.head, 'end'));
+    pickOnto(s, other);
+    await proofs.all('the change picked onto another commit of the target', s.g.root);
+  });
+}
+
+async function partL3(): Promise<void> {
+  // E-8: a fast-forward shows no merged commits, so the handed-over commit stands for the end of the change
+  await withScene('E-50', async s => {
+    // the target moved and was merged into the branch, so the target has a commit without the change to pick it onto
+    const other = s.onMain('lib/late.dart', 'void late() {}\n');
+    gitc(s.g.root, 'merge', '-q', '--no-edit', 'main');
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    const old = gitc(s.g.root, 'rev-parse', 'HEAD');
+    gitc(s.g.root, 'merge', '-q', '--ff-only', s.g.branch);
+    gitc(s.g.root, 'push', '-q', 'origin', 'main');
+    assert(/no merge commit/.test(s.judged().merged?.why ?? ''), 'E-50, E-8: the fast-forward gives a reason', show(s.judged()));
+    const proofs = ordinaryProofs(s);
+    await proofs.all('fast-forward, the main folder, pulled', s.g.root);
+    await proofs.all('fast-forward, a checkout of the handed-over commit', s.folder(s.head, 'handed'));
+    gitc(s.g.root, 'reset', '-q', '--hard', old);
+    await proofs.none('fast-forward, the main folder, not pulled', s.g.root);
+    gitc(s.g.root, 'reset', '-q', '--hard', 'origin/main');
+    unrelated(s);
+    await proofs.none('fast-forward, a branch with its own commits', s.g.root);
+    pickOnto(s, other);
+    await proofs.all('fast-forward, the change picked onto another commit of the target', s.g.root);
+  });
+}
+
+// ---------------------------------------------------------------- M
+
+/** The module rules on owners and on the import graph are on; the change brings the graph and the owners' file. */
+const graphed: SceneOptions = {
+  before: g => {
+    const s = around(g);
+    const settings = JSON.parse(readFileSync(join(g.kgDir, 'settings.json'), 'utf-8')) as Record<string, unknown>;
+    settings.modules = { coverage: 'on', import_graph: { path: 'graph.json', command: 'make graph' } };
+    s.onMain('.knowledge-graph/settings.json', JSON.stringify(settings, null, 2));
+    gitc(g.root, 'merge', '-q', '--no-edit', 'main');
+    const code = readFileSync(join(g.root, 'lib/export.dart'));
+    writeFileSync(join(g.root, 'graph.json'), JSON.stringify({ version: 1, include: ['lib/export.dart'], files: { 'lib/export.dart': { sha256: createHash('sha256').update(code).digest('hex'), imports: [] } } }));
+    // the owners' file lists sources the change does not touch, so no module has to be named on the bead
+    writeFileSync(join(g.root, 'docs/architect/arch-kit.yaml'), 'title: fixture\ncheck:\n  ownership: {include: ["owned/**"]}\n');
+    commitAll(g.root, withRefs('graph and owners', g.beadRef));
+  },
+};
+
+const SKIPPED = ['info: O rules skipped: the change is merged', 'info: D rules skipped: the change is merged'];
+
+async function partM1(): Promise<void> {
+  console.error('\nPart M: the module rules after a merge, the tip, the name of the target, a tag');
+  await withScene('E-51', async s => {
+    const graph = readFileSync(join(s.g.root, 'graph.json'), 'utf-8');
+    const kit = readFileSync(join(s.g.root, 'docs/architect/arch-kit.yaml'), 'utf-8');
+    writeFileSync(join(s.g.root, 'graph.json'), '{}');
+    writeFileSync(join(s.g.root, 'docs/architect/arch-kit.yaml'), 'title: fixture\n');
+    const open = await s.gate();
+    assert(hasAll(open.rules, 'D3', 'O0'), 'E-51, R-7: not merged, the D and O faults show as today', show(open));
+    writeFileSync(join(s.g.root, 'graph.json'), graph);
+    writeFileSync(join(s.g.root, 'docs/architect/arch-kit.yaml'), kit);
+    s.merge();
+    const folders: Array<[string, () => void]> = [
+      ['the main folder, pulled', () => {}],
+      ['a branch whose import graph is out of date', () => {
+        gitc(s.g.root, 'checkout', '-q', '-b', 'feat/stale', 'main');
+        writeFileSync(join(s.g.root, 'lib/export.dart'), 'void exportInvoices() {} // later\n');
+        commitAll(s.g.root, 'later');
+      }],
+      ['a branch older than the graph and the owners file', () => { gitc(s.g.root, 'checkout', '-q', '-b', 'feat/older', s.start); }],
+    ];
+    for (const [where, go] of folders) {
+      go();
+      s.edit();
+      const c = await s.gate();
+      const info = (await lintOf(s)).info;
+      assert(c.rules === 'V2' && c.start && SKIPPED.every(l => info.filter(x => x === l).length === 1), `E-51, R-6, R-7: ${where}: no D and no O fault, one line for each group, and the code check starts`, `${show(c)} ${show(info)}`);
+      const r = await s.check();
+      const after = await s.gate();
+      assert(r.exit === 0 && r.runs > 0 && after.rules === 'pass', `E-51, R-6, R-7: ${where}: the code check runs and the packet check passes`, `${show(r)} ${show(after)}`);
+    }
+  }, graphed);
+}
+
+async function partM2(): Promise<void> {
+  /** A folder with these faults: neither the graph nor the owners' file of the change. */
+  const stale = (s: Scene): void => { gitc(s.g.root, 'checkout', '-q', '-b', 'feat/older', s.start); };
+  await withScene('E-51', async s => {
+    gitc(s.g.root, 'checkout', '-q', '-b', 'fix/other');
+    s.commit('lib/other.dart', 'upcozm-other01');
+    s.back();
+    gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', 'PR other', 'fix/other');
+    s.merge();
+    stale(s);
+    const c = await s.gate();
+    assert(c.rules === 'pass' && /brought in other lines/.test(s.judged().merged?.why ?? ''), 'E-51, R-7: the unedited packet of E-7 passes in such a folder', `${show(c)} ${show(s.judged())}`);
+  }, graphed);
+  await withScene('E-51', async s => {
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    gitc(s.g.root, 'merge', '-q', '--ff-only', s.g.branch);
+    gitc(s.g.root, 'push', '-q', 'origin', 'main');
+    stale(s);
+    const c = await s.gate();
+    assert(c.rules === 'pass' && /no merge commit/.test(s.judged().merged?.why ?? ''), 'E-51, R-7: the unedited packet of E-8 passes in such a folder', `${show(c)} ${show(s.judged())}`);
+  }, graphed);
+}
+
+async function partM3(): Promise<void> {
+  await withScene('E-52', async s => {
+    const own = s.commit('lib/own.dart');
+    s.onMain(CTX, fn('void one(int renamed) {', ''));
+    gitc(s.g.root, 'merge', '-q', '--no-edit', 'main');
+    const merge = gitc(s.g.root, 'rev-parse', 'HEAD');
+    await s.prove();
+    assert((await s.check()).exit === 0, 'E-52: checked at the merge of the target');
+    const before = await s.gate();
+    gitc(s.g.root, 'checkout', '-q', '-b', 'fix/other', own);
+    s.commit('lib/b.dart', 'upcozm-other01');
+    gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', 'take the branch in', merge);
+    s.merge('fix/other');
+    const after = await s.gate();
+    assert(s.judged().merged?.tip === merge && before.rules === 'pass' && after.rules === 'pass', 'E-52, R-1: the tip is the merge of the target, on whichever line: passes before and after', `${show(s.judged().merged)} ${merge} ${show(before)} ${show(after)}`);
+  });
+  await withScene('E-53', async s => {
+    s.onMain(CTX, fn('void one(int renamed) {', ''));
+    gitc(s.g.root, 'merge', '-q', '--no-edit', 'main');
+    await s.handOver(); // refused; it writes the proof file
+    s.merge();
+    writeFileSync(join(s.g.root, 'lib/local.dart'), 'void local() {}\n');
+    commitAll(s.g.root, 'not pushed');
+    s.back();
+    await s.g.resync();
+    const now = s.text('EVIDENCE.md');
+    assert(now === s.evidence, 'E-53, R-4: with an unpushed commit on the local target the proof file is the one of the hand-over', `${diffLine(now)} / ${diffLine(s.evidence)}`);
+  });
+}
+
+async function partM4(): Promise<void> {
+  await withScene('E-54', async s => {
+    s.merge();
+    s.back();
+    s.commit('lib/new.dart');
+    const without = await s.gate();
+    const hash = s.judged().hash;
+    gitc(s.g.root, 'tag', s.g.branch, 'main');
+    const tagged = await s.gate();
+    assert(show(tagged) === show(without) && s.judged().hash === hash && hasAll(tagged.rules, 'E2'), 'E-54, R-8: a tag with the name of the branch changes nothing', `${show(without)} ${show(tagged)} ${hash} ${show(s.judged())}`);
+  });
+}
+
+async function partM5(): Promise<void> {
+  await withScene('E-55', async s => {
+    // the first case of E-29: the last commit was changed after the hand-over, and the branch merged with a merge commit
+    writeFileSync(join(s.g.root, CTX), fn('void one() {', '  feature2();\n'));
+    gitc(s.g.root, 'add', '-A');
+    gitc(s.g.root, 'commit', '-q', '--amend', '--no-edit');
+    const last = gitc(s.g.root, 'rev-parse', 'HEAD');
+    s.merge();
+    s.back();
+    const verdict = s.text('verdict.json');
+    for (const [where, root] of [['on the branch', s.g.root], ['in a folder with no branch on its last commit', s.folder(last, 'last')]]) {
+      const c = await s.check(root, { base: s.start });
+      assert(c.exit === 2 && c.runs === 0 && s.text('verdict.json') === verdict && c.text.includes('rewritten') && c.text.includes('owner\'s consent'),
+        `E-55, R-5: rewritten and merged, --base ${where}: no run, the result stays, the owner's consent is named`, show(c));
+    }
+    const old = s.folder(s.head, 'old');
+    for (const [how, extra] of [['with --base', { base: s.start }], ['without --base', {}]] as Array<[string, Record<string, unknown>]>) {
+      const c = await s.check(old, extra);
+      assert(c.exit === 0 && c.runs > 0, `E-55, R-5: in a folder with no branch on the old handed-over commit, ${how}: the check runs`, show(c));
+    }
+  });
+}
+
+async function partM6(): Promise<void> {
+  const uncommitted = (s: Scene): void => { writeFileSync(join(s.g.root, 'lib/export.dart'), 'void exportInvoices() {} // not committed\n'); };
+  await withScene('E-56', async s => {
+    uncommitted(s);
+    const c = await s.check();
+    assert(c.exit === 2 && c.runs === 0 && c.text.includes('lib/export.dart'), 'E-56, R-6: not merged, the check asks for a clean folder as today', show(c));
+    gitc(s.g.root, 'checkout', '-q', '--', 'lib/export.dart');
+    s.merge();
+    uncommitted(s);
+    await editCheckPass(s, 'E-56, R-6', 'in a main folder with an uncommitted edit');
+  });
+  await withScene('E-57', async s => {
+    // a project in the sub-folder p/ of its repository: the change deletes p/docs/arch.md, and the top holds docs/arch.md
+    const top = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sub-')));
+    try {
+      gitc(top, 'init', '-q');
+      for (const dir of ['docs', 'p/docs']) mkdirSync(join(top, dir), { recursive: true });
+      writeFileSync(join(top, 'docs/arch.md'), 'the top\n');
+      writeFileSync(join(top, 'p/docs/arch.md'), 'the project\n');
+      const base = commitAll(top, 'base');
+      gitc(top, 'rm', '-q', 'p/docs/arch.md');
+      mkdirSync(join(top, 'p/docs'), { recursive: true });
+      writeFileSync(join(top, 'p/docs/new.md'), 'added\n');
+      const tip = commitAll(top, 'the change');
+      gitc(top, 'checkout', '-q', '--detach', base); // a folder older than the change still holds the deleted file
+      const file = join(s.g.dir, 'sources.json');
+      writeFileSync(file, JSON.stringify({ 'E-2': ['docs/arch.md', 'docs/new.md'].map(path => ({ kind: 'arch', path, anchor: 'lifecycle' })) }));
+      const o = await openPacket({ root: s.g.root, packetId: s.g.id, sessionId: '', userFile: join(s.g.home, '.knowledge-graph', 'knowledge.json'), env: {}, parse: true, check: fullTemplateCheck });
+      const sub = { ...o, project: { ...o.project, projectDir: join(top, 'p'), workDir: join(top, 'p') } };
+      const merged = { base, head: tip, tip, read: { base, head: tip } };
+      const diff = { hash: s.hash, short: s.hash.slice(7, 19), empty: false, range: { targetRef: tip, base, head: base }, merged };
+      const g2 = lintOpened(sub, false, diff as unknown as Parameters<typeof lintOpened>[2]).violations.filter(v => v.rule === 'G2').map(v => v.reason);
+      assert(show(g2) === show(['docs/arch.md does not exist']), 'E-57, R-10: in a sub-folder a deleted architecture file gives G2 although the top holds one at that path, and an added one gives none', show(g2));
+    } finally { rmSync(top, { recursive: true, force: true }); }
+  });
+}
+
+// ---------------------------------------------------------------- K
+
+interface Made { parents: number[]; refs: string | null; files: Set<number> }
+
+/**
+ * E-44: histories from a fixed seed: the packet's branch x, three others and the target, commits of each kind, merges in each
+ * direction. A commit's number is its place in the order of making, so a parent's number is lower. The own commits are worked out
+ * here from the history, as the output contract words them, and not with src.
+ */
+function randomHistory(rnd: (n: number) => number) {
+  const BEAD = 'knowle-aaaaaaa', OTHER = 'knowle-bbbbbbb';
+  const cs: Made[] = [];
+  const at: Record<string, number> = {};
+  const story: string[] = [];
+  const add = (b: string, parents: number[], refs: string | null): number => {
+    const id = cs.length + 1;
+    const files = new Set(parents.flatMap(p => [...cs[p - 1].files]));
+    if (parents.length < 2) files.add(id);
+    cs.push({ parents, refs, files });
+    at[b] = id;
+    story.push(`${id} ${b}: ${parents.length > 1 ? `merge of ${parents.join(' and ')}` : refs ?? '-'}`);
+    return id;
+  };
+  const commit = (b: string, refs: string | null): number => add(b, at[b] ? [at[b]] : [], refs);
+  const holds = new Map<number, Set<number>>();
+  const up = (c: number): Set<number> => {
+    let set = holds.get(c);
+    if (!set) holds.set(c, (set = new Set([c, ...cs[c - 1].parents.flatMap(p => [...up(p)])])));
+    return set;
+  };
+  commit('main', null);
+  at.x = at.main;
+  const h1 = commit('x', BEAD);
+  const h = rnd(2) ? commit('x', BEAD) : h1;
+  at.b1 = rnd(2) ? h : h1;
+  at.b2 = rnd(2) ? 1 : h;
+  at.b3 = rnd(2) ? 1 : h1;
+  const all = ['x', 'b1', 'b2', 'b3', 'main'];
+  for (let i = 0, n = 3 + rnd(9); i < n; i++) {
+    const b = all[rnd(5)];
+    if (rnd(5) < 3 || (b === 'main' && !rnd(3))) commit(b, b === 'main' ? null : [BEAD, OTHER, null, `${BEAD}/p/T-1.1`, OTHER, null][rnd(6)]);
+    else if (b !== 'main') {
+      const o = all.filter(q => q !== b)[rnd(4)];
+      if (!up(at[b]).has(at[o])) add(b, [at[b], at[o]], null);
+    }
+  }
+  for (let i = 0, n = 1 + rnd(2); i < n; i++) {
+    if (rnd(3)) commit('main', null);
+    const o = all[rnd(4)];
+    if (!up(at.main).has(at[o])) add('main', [at.main, at[o]], null);
+  }
+  if (!up(at.main).has(h)) return null;
+
+  // the merge: the oldest commit on the target's first-parent line that holds the hand-over
+  let mc = at.main;
+  while (cs[mc - 1].parents[0] && up(cs[mc - 1].parents[0]).has(h)) mc = cs[mc - 1].parents[0];
+  const before = cs[mc - 1].parents[0];
+  const merged = new Set([...up(mc)].filter(c => c !== mc && !up(before).has(c)));
+  const later = [...merged].filter(c => !up(h).has(c)).sort((p, q) => p - q);
+  const single = later.filter(c => cs[c - 1].parents.length < 2);
+  const named = single.filter(c => cs[c - 1].refs?.startsWith(BEAD));
+  const anchor = [h, ...later].find(c => [h, ...named].every(n => up(c).has(n)))!;
+  // lines of first parents that end at the anchor: from the merge's other parent and from what a merge below it brought in
+  const unnamedOwn = new Set<number>();
+  for (const start of [...cs[mc - 1].parents.slice(1), ...[...merged].flatMap(c => cs[c - 1].parents.slice(1))]) {
+    const line: number[] = [];
+    let c = start;
+    for (; c !== anchor && merged.has(c); c = cs[c - 1].parents[0]) line.push(c);
+    if (c === anchor) for (const l of line) if (single.includes(l) && cs[l - 1].refs === null) unnamedOwn.add(l);
+  }
+  return { cs, main: at.main, h, before, mc, up, named, unnamed: [...unnamedOwn], story, bead: BEAD };
+}
+
+async function partK1(): Promise<void> {
+  console.error('\nPart K: histories made at random');
+  const HISTORIES = 60;
+  let state = 7919 + 1;
+  const rnd = (n: number): number => { state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff; return (state >> 8) % n; };
+  const tally: Record<string, number> = {};
+  const bad: string[] = [];
+  for (let done = 0; done < HISTORIES;) {
+    const x = randomHistory(rnd);
+    if (!x) continue;
+    done++;
+    const r = realpathSync(mkdtempSync(join(tmpdir(), 'kg-rnd-')));
+    try {
+      gitc(r, 'init', '-q');
+      let feed = '';
+      x.cs.forEach((c, i) => {
+        const message = `c${i + 1}${c.refs ? `\n\nRefs: ${c.refs}` : ''}\n`;
+        feed += `commit refs/heads/n${i + 1}\nmark :${i + 1}\ncommitter t <t@t> ${1700000000 + i * 60} +0000\ndata ${Buffer.byteLength(message)}\n${message}\n`;
+        feed += c.parents.map((p, j) => `${j ? 'merge' : 'from'} :${p}\n`).join('');
+        feed += `deleteall\n${[...c.files].map(f => `M 100644 inline f${f}.txt\ndata ${`l${f}\n`.length}\nl${f}\n\n`).join('')}\n`;
+      });
+      feed += `reset refs/heads/main\nfrom :${x.main}\n\nreset refs/remotes/origin/main\nfrom :${x.main}\n\n`;
+      const marks = join(r, '.git', 'marks');
+      const made = spawnSync('git', ['fast-import', '--quiet', '--force', `--export-marks=${marks}`], { cwd: r, input: feed, encoding: 'utf-8', env: { ...process.env, ...GIT_ENV } });
+      if (made.status !== 0) throw new Error(`fast-import: ${made.stderr}`);
+      const sha = new Map(readFileSync(marks, 'utf-8').trim().split('\n').map(l => l.split(' ')).map(([mark, hex]) => [Number(mark.slice(1)), hex] as const));
+      const id = new Map([...sha].map(([number, hex]) => [hex, number] as const));
+      const handed = diffHash(r, 'origin', 'main', { base: sha.get(x.before), head: sha.get(x.h) }).hash;
+      const d = packetDiffHash(r, 'origin', { target: 'main', branch: 'x-gone', bead: { ref: x.bead }, handed_over: { head: sha.get(x.h), diff_hash: handed } } as Parameters<typeof packetDiffHash>[2]);
+      const m = (d as unknown as { merged?: Merged }).merged;
+      const own = [...x.named, ...x.unnamed];
+      const wrong: string[] = [];
+      if (!m) wrong.push('not seen as merged');
+      else if (m.why !== undefined) {
+        tally.exported = (tally.exported ?? 0) + 1;
+        if (d.hash !== handed) wrong.push('git cannot tell, and the hash is not the exported one');
+        if (own.length && !/no merge commit/.test(m.why)) wrong.push(`the exported hash counts and ${own.join(',')} are own commits`);
+      } else {
+        const end = id.get(m.head!)!;
+        const kind = x.named.length ? 'named' : x.unnamed.length ? 'unnamed' : 'none';
+        tally[kind] = (tally[kind] ?? 0) + 1;
+        const missed = own.filter(c => !x.up(end).has(c));
+        if (missed.length) wrong.push(`judged up to ${end}, which misses ${missed.join(',')}`);
+        if (!x.up(end).has(x.h) || !x.up(x.mc).has(end)) wrong.push(`${end} does not lie between the hand-over ${x.h} and the merge ${x.mc}`);
+        if (!x.up(id.get(m.tip!)!).has(end)) wrong.push('the tip is below the end');
+      }
+      if (wrong.length) bad.push(`history ${done}, hand-over ${x.h}: ${wrong.join('; ')}\n      ${x.story.join('\n      ')}`);
+    } catch (e) {
+      bad.push(`history ${done}, hand-over ${x.h}: THROWS ${(e as Error).message.split('\n')[0]}\n      ${x.story.join('\n      ')}`);
+    } finally { rmSync(r, { recursive: true, force: true }); }
+  }
+  assert((tally.named ?? 0) > 0 && (tally.unnamed ?? 0) > 0 && (tally.exported ?? 0) > 0, 'E-44: the histories hold own commits of both kinds and cases where git cannot tell', show(tally));
+  assert(!bad.length, `E-44, R-1, R-3: ${HISTORIES} histories: an answer, each own commit judged, between hand-over and merge`, `${bad.length} bad ${show(tally)}\n    ${bad.slice(0, 2).join('\n    ')}`);
 }
 
 /** A letter runs all its parts; each numbered part takes about a minute. */
@@ -1086,6 +1691,7 @@ const parts: Record<string, () => Promise<void>> = {
   A1: partA1, A2: partA2, A3: partA3, A4: partA4, B1: partB1, B2: partB2, B3: partB3, B4: partB4, C1: partC1, C2: partC2, C3: partC3, C4: partC4,
   D1: partD1, D2: partD2, D3: partD3, E1: partE1, F1: partF1, G1: partG1, G2: partG2, G3: partG3, G4: partG4, H1: partH1, H2: partH2, H3: partH3,
   I1: partI1, I2: partI2, I3: partI3, I4: partI4, I5: partI5, I6: partI6,
+  J1: partJ1, J2: partJ2, J3: partJ3, J4: partJ4, J5: partJ5, J6: partJ6, K1: partK1, L1: partL1, L2: partL2, L3: partL3, M1: partM1, M2: partM2, M3: partM3, M4: partM4, M5: partM5, M6: partM6,
 };
 const picked = process.argv[2] ?? '';
 const names = Object.keys(parts).filter(n => n.startsWith(picked));
