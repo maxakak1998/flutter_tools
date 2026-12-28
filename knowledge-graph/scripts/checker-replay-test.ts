@@ -118,7 +118,7 @@ async function replayRuns(): Promise<void> {
   assert(first.length === 1 && /^\d{8}T\d{9}Z-/.test(first[0]) && rec.results.length === 3 && rec.results.every((x: RunResult) => x.status === 'pass' && x.answer.includes('### Validation Result') && x.verdict) && rec.instructions.code.length === 64 && rec.model.code === 'opus' && rec.runs === 3, 'R-10: one record with commit, instructions, model, runs and each full answer', JSON.stringify(Object.keys(rec)));
 
   f.reset();
-  r = await run({ ...o, caseName: 'made-clean', runs: 8, start: true, env: { ...f.env, FAKE_RUNNER_SLEEP_MS: '2000' } });
+  r = await run({ ...o, caseName: 'made-clean', runs: 8, start: true, env: { ...f.env, FAKE_RUNNER_SLEEP_MS: '2000', FAKE_RUNNER_HOLD_FOR: '4' } });
   assert(f.starts() === 8 && f.maxOpen() <= 6 && f.maxOpen() >= 4, 'R-10: N runs for --runs N, at most six open at a time', `${f.starts()} ${f.maxOpen()}`);
   assert(records(outDir).length === 2 && readFileSync(join(outDir, first[0]), 'utf-8') === JSON.stringify(rec, null, 2) + '\n', 'R-10: a new record; the older one is unchanged');
 
