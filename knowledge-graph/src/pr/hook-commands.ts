@@ -339,6 +339,8 @@ interface Bare {
   words: string[];
   /** Assignments in front of the command: the prefix form. */
   set: Record<string, string>;
+  /** `env` or `nohup` stands in front: the command runs in a process of its own, so a move there does not move the shell. */
+  apart: boolean;
   /** What the wrappers' options say: `ran` false for `command -v`, `cleared` for an `env` that drops variables, `moved` for `env -C`. */
   ran: boolean; cleared: boolean; moved: boolean;
   /** The words of those options, which may name `GH_REPO`. */
@@ -346,7 +348,7 @@ interface Bare {
 }
 
 function unwrap(all: string[]): Bare {
-  const out: Bare = { words: all, set: {}, ran: true, cleared: false, moved: false, options: [] };
+  const out: Bare = { words: all, set: {}, apart: false, ran: true, cleared: false, moved: false, options: [] };
   let words = all;
   for (;;) {
     const w = words[0];
@@ -357,6 +359,7 @@ function unwrap(all: string[]): Bare {
     else if (bracket && w.length > bracket[0].length) words = [w.slice(bracket[0].length), ...words.slice(1)];
     else if (Object.prototype.hasOwnProperty.call(WRAPPERS, w)) {
       words = words.slice(1);
+      if (w === 'env' || w === 'nohup') out.apart = true;
       while (words[0]?.startsWith('-')) {
         const o = words[0];
         const n = WRAPPERS[w].includes(o) ? 2 : 1;
@@ -409,7 +412,10 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     else lose();
   }
   /** Follows the shell blocks of the line; true when this segment is a `case`, `eval` or the like, or lies in the block of one. */
-  function behindShellWord(word: string, opener: string): boolean {
+  function behindShellWord(words: string[], opener: string): boolean {
+    const [first = '', second = ''] = words;
+    // `name() { ... }` and `name () { ... }` hide what they hold as `function` does
+    const word = /^[A-Za-z_][\w-]*\(\)/.test(first) || second.startsWith('()') ? 'function' : first;
     const hides = Object.prototype.hasOwnProperty.call(HIDING, word);
     const behind = hides || blocks.some(b => b.hides);
     const end = hides ? HIDING[word] : opener === 'while' || opener === 'until' ? 'done' : null; // a loop's `done` must not end the block around it
@@ -443,14 +449,14 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     const words = bare.words;
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
     if (!bare.ran) return;
-    const behind = behindShellWord(words[0] ?? '', seg.words[0] ?? '');
+    const behind = behindShellWord(words, seg.words[0] ?? '');
     const isExport = exportOrForget(bare, env);
     if (behind) { // whether and where a move or an assignment there happens is not known
       if (seg.words.some(w => MOVE_WORD.test(w))) lose();
       if (seg.words.some(w => GH_REPO_IN_TEXT.test(w))) exported.GH_REPO = env.GH_REPO = UNTOLD_REPO;
     }
     if (isExport) return;
-    if (['cd', 'pushd', 'popd'].includes(words[0])) { if (!behind) move(words); return; }
+    if (['cd', 'pushd', 'popd'].includes(words[0])) { if (bare.apart) lose(); else if (!behind) move(words); return; }
     const here = bare.moved ? UNTOLD_DIR : dir;
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
