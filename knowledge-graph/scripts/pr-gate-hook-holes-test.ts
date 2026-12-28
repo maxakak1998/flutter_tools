@@ -7,11 +7,15 @@
  *   Part D: the ready record is written by a mark-ready the hook lets through, never by an export. R-5, R-6, R-7.
  *   Part E: the S3 line and the two skills name the way out. R-9, R-10.
  *   Part F: an old branch without the change-flow section gets a way out that works. R-11, E-7.
+ *   Part G: where a text given with `<<<` or `<<` ends, with a table bash itself runs (bead knowle-86grcro). R-1 to R-5.
  * Every check line starts with its R or E id.
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { join } from 'path';
-import { writeFileSync, readFileSync, mkdirSync, chmodSync, statSync } from 'fs';
+import { writeFileSync, readFileSync, mkdirSync, mkdtempSync, rmSync, chmodSync, statSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { tmpdir } from 'os';
+import { writeExe } from './fixtures/exe.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
@@ -262,7 +266,93 @@ async function partF(): Promise<void> {
   }
 }
 
+/** The end marks of E-2: the word behind `<<`, and the line that ends the text. */
+const MARKS: [string, string][] = [
+  ["E'F'", 'EF'], ['\\E', 'E'], ['"E F"', 'E F'], ['E\\F', 'EF'], [`'E'"F"`, 'EF'], ["'E\\F'", 'E\\F'], ['"E\\F"', 'E\\F'], ["$'EF'", 'EF'], ['E\\\nF', 'EF'], ["''", ''],
+];
+/** The words of E-1 and E-4: what stands behind `<<<`. */
+const WORDS = ['"x"', 'x', 'x <<< y', '"$(git push)"', '$(git push)', `"'$(git push)'"`, '"`git push`"', '`git push`', `"'\`git push\`'"`, "'$(git push)'", '"\\$(git push)"', "'`git push`'", '"\\`git push\\`"'];
+const JOINS = [';', '&&', '||', '|', '&', '\n'];
+
+/** Every opening with every end mark or word and every join. The text holds a merge; a push joins the opening line and a commit follows. */
+function table(): { line: string; join: string }[] {
+  const rows: { line: string; join: string }[] = [];
+  for (const join of JOINS) {
+    for (const [mark, end] of MARKS) {
+      rows.push({ join, line: `cat <<${mark} ${join} git push\ngh pr merge 1\n${end}\ngit commit -m a` });
+      rows.push({ join, line: `cat <<-${mark} ${join} git push\n\tgh pr merge 1\n\t${end}\ngit commit -m a` });
+    }
+    for (const w of WORDS) rows.push({ join, line: `cat <<< ${w} ${join} gh pr merge 1\ngit commit -m a` });
+  }
+  return rows;
+}
+
+const count = (l: string[], k: string) => l.filter(x => x === k).length;
+const KINDS = ['push', 'merge', 'commit'];
+
+function partG(): void {
+  console.error('\n📋 Part G: where a text ends');
+  const is = (id: string, c: string, want: string[]) => {
+    const got = acts(c).map(a => a.kind);
+    check(JSON.stringify(got) === JSON.stringify(want), `${id}: ${JSON.stringify(c)} is [${want.join(', ')}]`, JSON.stringify(got));
+  };
+  is('E-1', 'cat <<< "x"; git push', ['push']);
+  is('E-1', 'cat <<<x && gh pr merge 1', ['merge']);
+  is('E-1', 'cat 0<<< x; git push', ['push']);
+  is('E-1', 'cat <<< x\ngit commit -m a', ['commit']);
+  is('E-1', 'cat <<< x <<< y; git push', ['push']);
+  is('E-1', 'git push <<< x', ['push']);
+  check(acts('git push <<< x')[0]?.refspecs.length === 0, 'E-1: git push <<< x names no branch', show('git push <<< x'));
+  for (const [mark, end] of MARKS) is('E-2', `cat <<${mark}\ngit push\n${end}\ngh pr merge 1`, ['merge']);
+  is('E-2', "cat <<-E'F'\n\tgit push\n\tEF\ngh pr merge 1", ['merge']);
+  is('E-2', "cat <<E'F'\ngit push", []);
+  is('E-3', "cat <<E'F' && git push\ngh pr merge 1\nEF", ['push']);
+  is('E-3', "cat <<A <<'B'; git push\ngh pr merge 1\nA\ngh pr merge 1\nB", ['push']);
+  for (const w of ['"$(git push)"', '$(git push)', `"'$(git push)'"`, '"`git push`"', '`git push`', `"'\`git push\`'"`]) is('E-4', `cat <<< ${w}`, ['push']);
+  for (const w of ["'$(git push)'", '"\\$(git push)"', "'`git push`'", '"\\`git push\\`"']) is('E-4', `cat <<< ${w}`, []);
+  is('E-5', 'echo "$(cat <<< x; git push)"', ['push']);
+  is('E-5', 'echo $(cat <<< ")"; git push)', ['push']);
+  for (const [mark, end] of MARKS) {
+    is('E-5', `echo "$(cat <<${mark}\ngit push\n${end}\ngh pr merge 1)"`, ['merge']);
+    is('E-5', `echo $(cat <<${mark}\ngit push )\n${end}\ngh pr merge 1)`, ['merge']);
+  }
+  is('E-6', '$((1 << 2))', []);
+  is('E-6', 'echo "a <<< b"; git push', ['push']);
+  is('E-6', '# <<< x\ngit push', ['push']);
+  // R-5 past one line: a `<<` in arithmetic or in a comment opens no text, so the next line is judged
+  is('R-5', 'echo $((1 << 2))\ngit push', ['push']);
+  is('R-5', '((x = 1 << 2))\ngit push', ['push']);
+  is('R-5', 'echo $((1 << $n))\ngit push', ['push']);
+  is('R-5', 'echo "$(echo $((1 << 2))\ngit push)"', ['push']);
+  is('R-5', 'echo "$(true # <<X\ngit push)"', ['push']);
+  is('R-5', 'echo $((1 + $(git push)))', ['push']);
+  is('R-5', '((cat <<A\ngit push\nA\n) )', []);
+
+  // the table against bash: a stand-in git and gh write down that they ran
+  const dir = mkdtempSync(join(tmpdir(), 'kg-here-'));
+  try {
+    const log = join(dir, 'ran');
+    writeExe(join(dir, 'git'), '#!/bin/sh\n[ "$1" = --version ] || echo "$1" >> "$RAN"\n');
+    writeExe(join(dir, 'gh'), '#!/bin/sh\n[ "$1" = --version ] || echo "$2" >> "$RAN"\n');
+    const bad: string[] = [];
+    const rows = table();
+    for (const { line, join: j } of rows) {
+      writeFileSync(log, '');
+      const r = spawnSync('bash', ['-c', `${line}\nwait`], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RAN: log }, stdio: 'ignore', timeout: 20000 });
+      const ran = readFileSync(log, 'utf-8').split('\n').filter(Boolean);
+      const got: string[] = acts(line).map(a => a.kind);
+      const unsure = j === '&&' || j === '||'; // kg does not know the first answer
+      const wrong = r.error || KINDS.some(k => count(got, k) < count(ran, k) || (!unsure && count(got, k) > count(ran, k)));
+      if (wrong) bad.push(`${JSON.stringify(line)} bash [${ran}] kg [${got}]`);
+    }
+    check(bad.length === 0, `E-2: all ${rows.length} lines of the table are judged as bash runs them (R-1, R-2, R-3)`, `${bad.length} wrong, first: ${bad.slice(0, 8).join(' | ')}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 partA();
+try { partG(); } catch (e) { check(false, 'R-1: part G ran', (e as Error).stack ?? String(e)); }
 try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
 try { await partC(); } catch (e) { check(false, 'R-4: part C ran', (e as Error).stack ?? String(e)); }
 try { await partD(); } catch (e) { check(false, 'R-6: part D ran', (e as Error).stack ?? String(e)); }
