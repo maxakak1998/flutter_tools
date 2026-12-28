@@ -35,16 +35,83 @@ if ! command -v node >/dev/null 2>&1 && head -n 1 "$KG_BIN" 2>/dev/null | grep -
   fi
   exit 0
 fi
-LOCAL="$ROOT/.claude/settings.local.json"
-if [ "${1:-}" = prime ] && [ -f "$LOCAL" ] && command -v jq >/dev/null 2>&1 \
-  && jq -e '[.hooks // {} | .[]? | .[]? | .hooks[]? | .command // "" | select(test("^kg\\s") or contains(".claude/hooks/kg-"))] | length > 0' "$LOCAL" >/dev/null 2>&1; then
-  WARN="KG hooks are also registered in .claude/settings.local.json and run twice: run \`kg init\` in $ROOT once"
-  OUT=$(kg "$@")
-  RC=$?
-  if ! printf '%s' "$OUT" | jq -c --arg w "$WARN" '.hookSpecificOutput.additionalContext = ($w + "\n\n" + (.hookSpecificOutput.additionalContext // ""))' 2>/dev/null; then
-    [ -n "$OUT" ] && printf '%s\n' "$OUT"
-    printf '%s\n' "$WARN"
+# A kg older than the project (KG_FORMAT in the version.js beside the file the `kg` link leads to is lower than the project's
+# kg_format): these shared hooks may call a command it does not have. `prime` then names the update and a failure without an
+# answer is no error; every other answer of kg stays as it is. The project's number is this folder's; in a linked worktree it is the higher of
+# that and the main checkout's, which is the project kg works with there. A number that is missing or cannot be read does not
+# count. kg is not started to ask it: an old kg cannot be changed, and the hooks run often.
+BEHIND=""
+NEED=""
+CLI="$KG_BIN"
+while [ -L "$CLI" ]; do LINK=$(readlink "$CLI"); case "$LINK" in /*) CLI="$LINK" ;; *) CLI="$(dirname "$CLI")/$LINK" ;; esac; done
+HAVE=$(sed -nE 's/^export const KG_FORMAT = ([0-9]+);$/\1/p' "$(dirname "$CLI")/version.js" 2>/dev/null)
+# jq, the quick filter at each hook: nothing when the folder's config.json is no one JSON object, else whether its number is higher
+kg_higher() {
+  jq -rs --argjson have "$HAVE" 'if length == 1 and (.[0] | type) == "object" then .[0].kg_format | type == "number" and . > $have else empty end' \
+    "$1/.knowledge-graph/config.json" 2>/dev/null
+}
+if [[ "$HAVE" =~ ^[0-9]{1,9}$ ]]; then
+  OWN=$(kg_higher "$ROOT")
+  MAIN=""
+  THEIRS=""
+  if [ -n "$OWN" ]; then
+    . "$(dirname "${BASH_SOURCE[0]}")/kg-lib.sh" 2>/dev/null
+    MAIN=$(kg_main_project "$ROOT" 2>/dev/null) && THEIRS=$(kg_higher "$MAIN")
   fi
+  if [ "$OWN" = true ] || [ "$THEIRS" = true ]; then
+    # jq takes files that JSON.parse refuses (a byte order mark, NaN, 048): node reads them as kg does, and that decides
+    NEED=$(node -e '
+      const read = dir => { try { const v = JSON.parse(require("fs").readFileSync(dir + "/.knowledge-graph/config.json", "utf8")); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; } };
+      const [have, own, main] = process.argv.slice(1);
+      const mine = read(own);
+      const need = mine ? Math.max(0, ...[mine, main ? read(main) : null].map(c => c && c.kg_format).filter(Number.isFinite)) : 0;
+      if (need > Number(have)) console.log(Math.ceil(need));
+    ' "$HAVE" "$ROOT" "$MAIN" 2>/dev/null)
+  fi
+fi
+if [ -n "$NEED" ]; then
+  BEHIND="This project needs a newer kg (format $NEED, this machine has $HAVE). Tell the person to run this, then restart Claude Code: curl -fsSL https://raw.githubusercontent.com/maxakak1998/flutter_tools/refs/heads/env/live/knowledge-graph/install.sh | bash"
+fi
+if [ "${1:-}" = prime ]; then
+  NOTE="$BEHIND"
+  LOCAL="$ROOT/.claude/settings.local.json"
+  if [ -f "$LOCAL" ] && command -v jq >/dev/null 2>&1 \
+    && jq -e '[.hooks // {} | .[]? | .[]? | .hooks[]? | .command // "" | select(test("^kg\\s") or contains(".claude/hooks/kg-"))] | length > 0' "$LOCAL" >/dev/null 2>&1; then
+    NOTE="${NOTE:+$NOTE
+
+}KG hooks are also registered in .claude/settings.local.json and run twice: run \`kg init\` in $ROOT once"
+  fi
+  if [ -n "$NOTE" ]; then
+    OUT=$(kg "$@")
+    RC=$?
+    if [ -n "$BEHIND" ] && { [[ ! "$OUT" =~ [^[:space:]] ]] || [ $RC -ne 0 ]; }; then
+      printf '%s\n' "$NOTE"
+    elif ! printf '%s' "$OUT" | jq -c --arg n "$NOTE" '.hookSpecificOutput.additionalContext = ($n + "\n\n" + (.hookSpecificOutput.additionalContext // ""))' 2>/dev/null; then
+      # plain text: the update line goes before it, the line about the local file alone goes after it
+      [ -n "$BEHIND" ] && printf '%s\n' "$NOTE"
+      [ -n "$OUT" ] && printf '%s\n' "$OUT"
+      [ -n "$BEHIND" ] || printf '%s\n' "$NOTE"
+    fi
+    # Claude Code passes the text of a session start on only when the hook ends with 0, and an older kg can refuse `prime`
+    [ -n "$BEHIND" ] && exit 0
+    exit $RC
+  fi
+elif [ -n "$BEHIND" ] && KG_HELD=$(mktemp -d 2>/dev/null); then
+  # held in files, not in variables, so that what passes stays byte for byte
+  # the braces keep bash's own line about a kg that a signal ended ("Segmentation fault") off stderr
+  { kg "$@" >"$KG_HELD/out" 2>"$KG_HELD/err"; } 2>/dev/null
+  RC=$?
+  # Claude Code uses the exit codes 0 and 2 and JSON on stdout; any other end is only an error notice, and an old kg gives it in
+  # several texts (a command it does not have, a part of one, a linked worktree of a newer project): no text is compared.
+  # The first character that is no white space decides; awk in the C locale takes any bytes and needs no pipe
+  if [ $RC -ne 0 ] && [ $RC -ne 2 ] \
+    && [ "$(LC_ALL=C awk '{ sub(/^[ \t\r]+/, "") } length($0) { print substr($0, 1, 1); exit }' "$KG_HELD/out")" != "{" ]; then
+    RC=0
+  else
+    cat "$KG_HELD/out"
+    cat "$KG_HELD/err" >&2
+  fi
+  rm -rf "$KG_HELD"
   exit $RC
 fi
 exec kg "$@"

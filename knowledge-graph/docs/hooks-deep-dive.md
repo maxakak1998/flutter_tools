@@ -37,6 +37,14 @@ The 9 scripts in `.claude/hooks/`: `kg-lib.sh` (sourced helper, not registered),
 
 Registrations are shared (committed `.claude/settings.json`, commands anchored on `"$CLAUDE_PROJECT_DIR"`); `kg setup-hooks --local` writes `.claude/settings.local.json` instead. `kg-run.sh` runs `kg` and exits 0 when `kg` or `node` is not on the hook's `PATH`.
 
+The wrapper and kg do not update together: the scripts come with a pull, kg is installed on each computer. So `kg-run.sh` compares two numbers it reads from files, without starting kg a second time: `KG_FORMAT` in `version.js` beside the file the `kg` link leads to, and `kg_format` in `.knowledge-graph/config.json` of the folder whose hooks run. In a linked worktree the higher one of that number and the main checkout's counts, because kg works with the main checkout there. `jq` looks at each hook; only when it finds a number higher than kg's, `node` reads the files again as kg does, and that decides. When the kg is older than the project (its number is lower):
+
+- `prime` puts one line with both numbers and the install command before what kg prints (inside the JSON when kg prints JSON) and ends with exit code 0, because Claude Code passes the text of a session start on only then; when this kg refuses or fails `prime`, the wrapper's lines stand alone and what kg wrote on stderr stays there;
+- any other command in which kg fails without an answer ends with exit code 0 and prints nothing: its exit code is neither 0 nor 2 and the first character of its stdout that is no white space is not `{`. Claude Code uses the exit codes 0 and 2 and JSON on stdout; any other end is only an error notice, and an old kg gives it in several texts (a command or a part of one it does not have, the refusal in a linked worktree of a newer project), so none is compared;
+- every other answer passes: stdout, stderr and exit code.
+
+When a number is missing or cannot be read (also without `jq` on the hook PATH), or kg is as new as the project or newer, the wrapper does neither. One exception: when `mktemp` fails, a command in which kg fails without an answer ends with its own exit code and text, because the wrapper has no place to hold the text back. The hooks that are scripts of their own do not go through this.
+
 Hook processes per event: a KG search 2 (log writer, `hook post-tool`); a store or `state_set_context` 3 (guard and those two); an edit 2; a shell command 3; a prompt, an end of turn, a session start, a subagent start and a subagent stop 1 each; a plan exit 2.
 
 ## Change check: `kg-pr-gate.sh`
