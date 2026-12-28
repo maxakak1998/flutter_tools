@@ -315,11 +315,11 @@ const UNTOLD_DIR = '$DIRSTACK';
 const isAssign = (w: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
 
 /** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
-export function analyzeCommand(cmd: string, depth = 0, startDir: string | null = null): Analysis {
+export function analyzeCommand(cmd: string, depth = 0, startDir: string | null = null, startEnv: Record<string, string> = {}): Analysis {
   const actions: HookAction[] = [];
   let skipReason = null as string | null;
   let dir = startDir;
-  const exported: Record<string, string> = {};
+  const exported: Record<string, string> = { ...startEnv };
   const mut = { seen: false, specs: [] as string[], whole: false };
   let chain: number[] = []; // the mark-draft segments still joined to the current one by `&&` alone
   const dirStack: { dir: string | null; pushed: (string | null)[] }[] = []; // the folder in force at each open bracket: a `cd` inside brackets ends at the closing one
@@ -335,9 +335,10 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     return dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y;
   }
   function runSegment(seg: Segment, index: number): void {
-    // a command substitution is a command line of its own, run in the folder in force here; a push inside it is never freed by an earlier mark-draft
+    // a command substitution is a command line of its own, run in the folder in force here with the exported variables (the shell expands it
+    // before it sets a prefix variable); a push inside it is never freed by an earlier mark-draft
     for (const sub of seg.subs) {
-      const inner = analyzeCommand(sub, depth, dir);
+      const inner = analyzeCommand(sub, depth, dir, exported);
       if (inner.skipReason) skipReason = inner.skipReason;
       for (const x of inner.actions) actions.push({ ...x, index, afterDraft: [] });
     }
@@ -371,7 +372,7 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
       if (at > 0 && words[at + 1]) {
-        const inner = analyzeCommand(words[at + 1], 1, dir); // the inner line starts in the folder in force
+        const inner = analyzeCommand(words[at + 1], 1, dir, env); // the inner line starts in the folder and with the variables in force
         if (inner.skipReason) skipReason = inner.skipReason;
         for (const x of inner.actions) actions.push({ ...x, index });
         return;

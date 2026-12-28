@@ -128,17 +128,16 @@ export function setupSettings(projectRoot: string, o: { userFile?: string } = {}
   if (!wroteSection && renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.json; commit it');
   else if (!wroteSection && filled.length) messages.push('filled the missing checker settings in .knowledge-graph/settings.json; commit it');
   // the local file: only the old names are renamed or removed; a file that does not parse is left as it is
-  try {
-    const local = readObj(localPath);
-    if (local && isObj(local.pr)) {
-      const old = renameOldChecker(local.pr);
-      if (old.renamed || old.retired.length) {
-        writeConfigWhole(localPath, `${JSON.stringify(local, null, 2)}\n`);
-        messages.push(...old.retired.map(k => removedLine(k, 'settings.local.json')));
-        if (old.renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.local.json');
-      }
+  let local: ReturnType<typeof readObj> | undefined;
+  try { local = readObj(localPath); } catch { /* left untouched */ }
+  if (local && isObj(local.pr)) {
+    const old = renameOldChecker(local.pr);
+    if (old.renamed || old.retired.length) {
+      writeConfigWhole(localPath, `${JSON.stringify(local, null, 2)}\n`);
+      messages.push(...old.retired.map(k => removedLine(k, 'settings.local.json')));
+      if (old.renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.local.json');
     }
-  } catch { /* left untouched */ }
+  }
   if (filled.length) {
     const masked = userSetFields(o.userFile ?? join(homedir(), '.knowledge-graph', 'knowledge.json'));
     for (const key of filled) {
