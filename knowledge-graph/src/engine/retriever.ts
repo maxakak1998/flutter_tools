@@ -11,6 +11,7 @@ import {
   StepEmitter,
   GoverningRule,
   isArchived,
+  matchesFilters,
   log,
 } from '../types.js';
 
@@ -115,7 +116,7 @@ export class Retriever {
         // Fetch the chunk from storage if not already in results
         try {
           const chunk = await this.storage.getChunk(graphId);
-          if (chunk && !isStepBead(chunk) && !isArchived(chunk)) {
+          if (chunk && !isStepBead(chunk) && !isArchived(chunk) && matchesFilters(chunk, filters)) {
             scoredChunks.set(graphId, { chunk, score: 0.15 });
           }
         } catch {
@@ -162,7 +163,7 @@ export class Retriever {
       return true;
     });
 
-    // Post-filters for new filter types
+    // matchesFilters has judged every candidate; what is left is the decayed confidence
     let postFiltered = filtered;
     if (filters?.min_confidence !== undefined) {
       // Use effective (decayed) confidence, not raw — consistent with knowledge_list
@@ -172,12 +173,6 @@ export class Retriever {
         const effective = computeDecay(s.chunk.confidence, s.chunk.last_validated_at, decayRate);
         return effective >= filters.min_confidence!;
       });
-    }
-    if (filters?.lifecycle && filters.lifecycle !== 'refuted') {
-      postFiltered = postFiltered.filter(s => s.chunk.lifecycle === filters.lifecycle);
-    }
-    if (filters?.since) {
-      postFiltered = postFiltered.filter(s => s.chunk.updated_at >= filters.since!);
     }
 
     // Cap to top-N by relevance AFTER sort+filter, so the cut never drops a high-scoring
@@ -312,10 +307,7 @@ export class Retriever {
     // Deduplicate and score
     const seen = new Map<string, { chunk: StoredChunk; score: number }>();
     for (const chunk of allChunks) {
-      if (isStepBead(chunk) || isArchived(chunk)) continue;
-      if (filters?.domain && chunk.domain !== filters.domain) continue;
-      if (filters?.category && chunk.category !== filters.category) continue;
-      if (filters?.importance && chunk.importance !== filters.importance) continue;
+      if (isStepBead(chunk) || isArchived(chunk) || !matchesFilters(chunk, filters)) continue;
 
       const existing = seen.get(chunk.id);
       if (existing) {
@@ -344,7 +336,7 @@ export class Retriever {
       return true;
     });
 
-    // Post-filters — use effective (decayed) confidence, consistent with knowledge_list
+    // min_confidence on the effective (decayed) confidence, consistent with knowledge_list
     if (filters?.min_confidence !== undefined) {
       sorted = sorted.filter(s => {
         const decayRate = this.learningConfig?.decayRates?.[s.chunk.category]
@@ -352,12 +344,6 @@ export class Retriever {
         const effective = computeDecay(s.chunk.confidence, s.chunk.last_validated_at, decayRate);
         return effective >= filters.min_confidence!;
       });
-    }
-    if (filters?.lifecycle && filters.lifecycle !== 'refuted') {
-      sorted = sorted.filter(s => s.chunk.lifecycle === filters.lifecycle);
-    }
-    if (filters?.since) {
-      sorted = sorted.filter(s => s.chunk.updated_at >= filters.since!);
     }
 
     // Cap to top-N by relevance (same default as the vector path) so the fallback honors limit too.

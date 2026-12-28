@@ -473,6 +473,24 @@ export interface QueryFilters {
   limit?: number;
 }
 
+/**
+ * Whether a chunk passes the filters of a search. Every way a chunk gets into the result asks this: the vector hits of both
+ * backends, the chunks linked to a hit and the keyword hits. `min_confidence` is compared with the stored value here; the
+ * retriever compares it with the decayed one too. `limit` says nothing about a chunk.
+ */
+export function matchesFilters(c: StoredChunk, f?: QueryFilters): boolean {
+  if (!f) return true;
+  if (f.domain && c.domain !== f.domain && !c.domain.startsWith(`${f.domain}.`)) return false;
+  if (f.category && c.category !== f.category) return false;
+  if (f.importance && c.importance !== f.importance) return false;
+  if (f.layer && c.layer !== f.layer) return false;
+  if (f.tags && f.tags.length > 0 && !f.tags.some((t) => c.tags.includes(t))) return false;
+  if (f.min_confidence !== undefined && c.confidence < f.min_confidence) return false;
+  if (f.lifecycle && c.lifecycle !== f.lifecycle) return false;
+  if (f.since && c.updated_at < f.since) return false;
+  return true;
+}
+
 export interface ListFilters {
   domain?: string;
   category?: string;

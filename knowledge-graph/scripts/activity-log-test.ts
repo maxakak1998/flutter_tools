@@ -99,6 +99,36 @@ function partB(): void {
     });
     assert(small.status === 0 && lines(log).length === 2 && lines(`${log}.1`)[0] === 'legacy-line', 'under the cap the tracker just appends (no rotation)');
 
+    // Claude Code hands a hook the answer of an MCP tool as a list of text blocks
+    const fire = (input: Record<string, unknown>) => {
+      writeFileSync(log, '');
+      const r = spawnSync('bash', [join(hooks, 'kg-activity-tracker.sh')], { cwd: projectDir, env: { ...env, KG_ACTIVITY_LOG_MAX_BYTES: '100000' }, encoding: 'utf-8', input: JSON.stringify({ session_id: sid, ...input }) });
+      const { ts: _ts, ...line } = lines(log).length === 1 ? JSON.parse(lines(log)[0]) : {} as Record<string, unknown>;
+      for (const [k, v] of Object.entries(line)) if (typeof v === 'string') (line as Record<string, unknown>)[k] = v.trim(); // the hook leaves a space where a line ended
+      return { line: JSON.stringify(Object.entries(line).sort()), stderr: r.stderr };
+    };
+    const kgCalls: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+      ['knowledge_query', { query: 'a'.repeat(100) + 'b'.repeat(50) }, { query: 'a'.repeat(100) }], // a question is cut at 100 characters
+      ['knowledge_store', { content: 'c', metadata: { domain: 'd', category: 'rule', source: 's', summary: 'sum' } }, { domain: 'd', category: 'rule', source: 's', summary: 'sum' }],
+      ['life_store', { content: 'c', metadata: { domain: 'd', category: 'insight', source: 's', summary: 'sum' } }, { domain: 'd', category: 'insight', source: 's', summary: 'sum' }],
+      ['knowledge_validate', { id: 'i1', action: 'confirm', evidence: 'seen' }, { id: 'i1', action: 'confirm', evidence: 'seen' }],
+      ['life_feedback', { id: 'i1', outcome: 'success', context: 'seen' }, { id: 'i1', action: 'success', evidence: 'seen' }],
+      ['knowledge_promote', { id: 'i1', reason: 'r' }, { id: 'i1', reason: 'r' }],
+      ['knowledge_evolve', { id: 'i1', new_metadata: { domain: 'd', category: 'rule' } }, { id: 'i1', domain: 'd', category: 'rule' }],
+      ['knowledge_delete', { id: 'i1', reason: 'r' }, { id: 'i1', reason: 'r' }],
+      ['life_draft_skill', { domain: 'd' }, { domain: 'd' }],
+      ['knowledge_evolve', { id: 'i1' }, { id: 'i1', domain: '', category: '' }], // no new_metadata: the keys stay
+    ];
+    for (const [name, input, want] of kgCalls) {
+      const tool = `mcp__knowledge-graph__${name}`;
+      const { line, stderr } = fire({ tool_name: tool, tool_input: input, tool_response: [{ type: 'text', text: JSON.stringify({ ok: true, data: { id: 'i9' } }) }] });
+      assert(stderr === '' && line === JSON.stringify(Object.entries({ session: sid, event: 'tool', tool, ...want }).sort()), `SL ${name === 'knowledge_query' ? 'R-7' : 'new_metadata' in input || name !== 'knowledge_evolve' ? 'R-8' : 'E-8'} ${name}: one line with the fields of the call`, `${line} ${stderr.slice(0, 120)}`);
+    }
+    // a failed call comes with `error` (PostToolUseFailure) and is logged as one
+    const failedTool = 'mcp__knowledge-graph__knowledge_query';
+    const failedCall = fire({ tool_name: failedTool, tool_input: { query: 'q' }, error: 'daemon is down' });
+    assert(failedCall.line === JSON.stringify(Object.entries({ session: sid, event: 'tool_error', tool: failedTool, error: 'daemon is down' }).sort()), 'SL E-4 a failed call is logged as tool_error with its message', failedCall.line);
+
   } finally {
     rmSync(projectDir, { recursive: true, force: true });
   }

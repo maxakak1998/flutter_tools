@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
-import type { FakeOllamaControl } from './fake-ollama.js';
+import { fakeVector, type FakeOllamaControl } from './fake-ollama.js';
 import { tempDir, track } from './fixtures/test-cleanup.js';
 
 /** Claude Code moves an answer over 50,000 characters to a file (its MCP documentation, "Character limit for text results"); 1,000 are for a notice. */
@@ -36,7 +36,7 @@ const ids = (a: Answer): string => a.chunks.map(c => c.id).join(' ');
 /**
  * A project with its own database, its temp daemon and one real session. Each database of this test holds at most the 50 chunks
  * a search looks at: with more, the index (it is approximate) leaves out others from one run to the next, and a check on what a
- * search finds fails by chance.
+ * search finds fails by chance. The one of E-7 holds more on purpose, and only its two chunks with a fixed place are checked.
  */
 async function open(name: string, control: FakeOllamaControl) {
   const root = join(realpathSync(tempDir(`kg-query-${name}-`)), 'project');
@@ -140,16 +140,25 @@ async function main(): Promise<void> {
     assert(byWord.text.length <= ANSWER_MAX && hit?.issue_ref === refs[3] && hit.status === 'open' && hit.content.endsWith(`issue_show ${refs[3]}]`), 'E-3 the keyword search gives the same form', JSON.stringify([byWord.text.length, hit?.issue_ref, hit?.content.slice(-60)]));
     control.failEmbed = false;
 
-    // a bead that only a link brings in: the domain filter binds the search by meaning, not the walk along links
-    const found = await daemon.rpc('decision_record', {
-      content: 'The linked choice holds.', summary: 'The linked choice', domain: 'linked', keywords: ['linked'], work: ['none'],
-    }) as { id: string };
-    await daemon.rpc('issue_link', { issue_ref: refs[2], chunk_id: found.id });
-    const linked = await ask('question about the answer', { domain: 'linked' });
-    const own = linked.daemon.chunks.find(c => c.metadata.summary === 'Answer bead 2') as (Chunk & { similarity?: number }) | undefined;
-    const via = beads(linked.session).find(c => c.metadata.summary === 'Answer bead 2');
-    assert(own !== undefined && own.similarity === undefined && via?.issue_ref === refs[2] && via.status === 'open' && via.content === `${epic(2).slice(0, 700)}… [700 of ${epic(2).length} characters, the rest: issue_show ${refs[2]}]`,
-      'E-7 a bead that a link brings in has ref, status and the short form', JSON.stringify([own?.similarity, via?.issue_ref, via?.status, via?.content.length]));
+    // a bead that only a link brings in: its vector is the opposite of the question's and 52 chunks are nearer, so it is no vector hit
+    const linkQuestion = 'what does the link bring';
+    const toQuestion = fakeVector(linkQuestion);
+    const link = await open('link', { vectorFor: t => t === linkQuestion || t.startsWith('The linked choice') ? toQuestion : t.startsWith('Answer bead far') ? toQuestion.map(v => -v) : undefined });
+    try {
+      const far = (await link.daemon.rpc('issue_create', { title: 'Answer bead far', description: epic(2), keywords: ['far'] }) as { issue_ref: string }).issue_ref;
+      const found = await link.daemon.rpc('decision_record', {
+        content: 'The linked choice holds.', summary: 'The linked choice', domain: 'linked', keywords: ['linked'], work: ['none'],
+      }) as { id: string };
+      await link.daemon.rpc('issue_link', { issue_ref: far, chunk_id: found.id });
+      for (let i = 0; i < 51; i++) await link.daemon.rpc('decision_record', { content: `Near choice ${i} holds.`, summary: `Near choice ${i}`, domain: 'near', keywords: ['near'], work: ['none'] });
+      const linked = await link.ask(linkQuestion);
+      const own = linked.daemon.chunks.find(c => c.metadata.summary === 'Answer bead far') as (Chunk & { similarity?: number }) | undefined;
+      const via = beads(linked.session).find(c => c.metadata.summary === 'Answer bead far');
+      assert(own !== undefined && own.similarity === undefined && via?.issue_ref === far && via.status === 'open' && via.content === `${epic(2).slice(0, 700)}… [700 of ${epic(2).length} characters, the rest: issue_show ${far}]`,
+        'E-7 a bead that a link brings in has ref, status and the short form', JSON.stringify([own?.similarity, via?.issue_ref, via?.status, via?.content.length]));
+    } finally {
+      await link.close();
+    }
 
     // more beads than one answer holds, in a database of their own
     const crowd = await open('beads', {});
@@ -163,6 +172,40 @@ async function main(): Promise<void> {
     const held = many.session.chunks.length;
     assert(many.text.length <= ANSWER_MAX && many.daemon.chunks.length === 40 && held < 40 && many.session.left_out === 40 - held && many.session.total === 40 && beads(many.session).every(c => c.issue_ref !== undefined && c.content.length < 800),
       'E-2 a search for more beads than fit keeps the limit and counts the rest', JSON.stringify([many.text.length, held, many.session.left_out, many.session.total]));
+
+    // the rest of a bead: issue_show gives its text once (bead knowle-rf5ywx3)
+    const show = async (ref: string): Promise<string> => (await request('tools/call', { name: 'issue_show', arguments: { issue_ref: ref } })).result.content[0].text;
+    const shownText = await show(refs[0]);
+    const shown = JSON.parse(shownText).data.issue;
+    const inside = (await daemon.rpc('issue_show', { issue_ref: refs[0] }) as { issue: { content: string; description: string } }).issue;
+    assert(shown.title === 'Answer bead 0' && shown.description === epic(0) && !('content' in shown), 'SL R-1 E-2 issue_show: the title and the whole text, once', JSON.stringify(Object.keys(shown)));
+    assert(shownText.length < epic(0).length + 3_000, 'SL R-1 issue_show: the answer is as long as one text and the other fields', `${shownText.length} characters`);
+    const long = words(30_000, 'long text');
+    const longText = await show((await daemon.rpc('issue_create', { title: 'Answer bead long', description: long, keywords: ['long'] }) as { issue_ref: string }).issue_ref);
+    assert(longText.length < 50_000 && JSON.parse(longText).data.issue.description === long, 'SL R-11 issue_show: the longest description fits', `${longText.length} characters`);
+    const escaped = '"'.repeat(15_000) + words(15_000, 'half text');
+    const escapedText = await show((await daemon.rpc('issue_create', { title: 'Answer bead escaped', description: escaped, keywords: ['escaped'] }) as { issue_ref: string }).issue_ref);
+    assert(escapedText.length < 50_000 && JSON.parse(escapedText).data.issue.description === escaped, 'SL R-11 issue_show: the longest description fits when half of it is quotes', `${escapedText.length} characters`);
+    const step = words(400, 'step text');
+    await daemon.rpc('issue_steps_sync', { epic_ref: refs[0], packet_id: 'pkt', steps: [{ tid: 'T-1.1', text: step, phase: 1, done: false }, { tid: 'T-1.2', text: 'short', phase: 1, done: false }] });
+    type Shown = { title: string; description: string; content?: string };
+    const shownOf = async (ref: string): Promise<Shown> => JSON.parse(await show(ref)).data.issue;
+    const stepOf = (tid: string): Promise<Shown> => shownOf(`${refs[0]}/pkt/${tid}`);
+    const longStep = await stepOf('T-1.1'), shortStep = await stepOf('T-1.2');
+    assert(longStep.title === `T-1.1 ${step}` && !('content' in longStep), 'SL R-1 E-9 issue_show: a long step comes with its whole line, once', JSON.stringify(longStep).slice(0, 200));
+    assert(shortStep.title === 'T-1.2 short' && !('content' in shortStep), 'SL R-1 E-9 issue_show: a short step gives its line once', JSON.stringify(shortStep).slice(0, 200));
+    const title = words(250, 'long title'), body = 'The body of a task with a long title.';
+    const titledRef = (await daemon.rpc('issue_create', { title, description: body, keywords: ['titled'] }) as { issue_ref: string }).issue_ref;
+    const titled = await shownOf(titledRef);
+    assert(titled.title === title && titled.description === body && !('content' in titled), 'SL R-1 E-20 issue_show: a title of 250 characters comes whole', JSON.stringify(titled).slice(0, 400));
+    for (const [ref, it] of [[`${refs[0]}/pkt/T-1.1`, longStep], [`${refs[0]}/pkt/T-1.2`, shortStep], [titledRef, titled]] as Array<[string, Shown]>) {
+      const stored = (await daemon.rpc('issue_show', { issue_ref: ref }) as { issue: { content: string } }).issue.content;
+      assert(`${it.title}${it.description ? `\n\n${it.description}` : ''}` === stored, `SL R-1 issue_show: title, blank line and description are the stored text of ${ref.split('/').pop()}`, JSON.stringify(it).slice(0, 200));
+    }
+    assert(inside.content === `Answer bead 0\n\n${epic(0)}` && inside.description === epic(0), 'SL R-2 issue_show: the daemon still gives both fields');
+
+    const showTool = (await request('tools/list', {})).result.tools.find((t: { name: string }) => t.name === 'issue_show');
+    assert(showTool.description.includes('issue.description') && !showTool.description.includes('issue.content'), 'SL R-1 the description of issue_show names issue.description and not issue.content');
 
     // a daemon of an older kg: no ref and status on a bead
     try {

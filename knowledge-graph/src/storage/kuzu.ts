@@ -1,7 +1,7 @@
 import { Database, Connection, PreparedStatement, QueryResult } from 'kuzu';
 import { mkdirSync } from 'fs';
 import { dirname } from 'path';
-import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, log } from '../types.js';
+import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log } from '../types.js';
 import { IStorage } from './interface.js';
 
 const STMT_CACHE_MAX = 256;
@@ -856,39 +856,12 @@ export class KuzuStorage implements IStorage {
       { emb: embedding, k },
     );
 
-    let results = rows.map((r) => ({
+    const results = rows.map((r) => ({
       chunk: this.flatRowToChunk(r),
       distance: r.distance as number,
     }));
 
-    // Apply post-filters
-    if (filters?.domain) {
-      results = results.filter((r) => r.chunk.domain === filters.domain || r.chunk.domain.startsWith(filters.domain + '.'));
-    }
-    if (filters?.category) {
-      results = results.filter((r) => r.chunk.category === filters.category);
-    }
-    if (filters?.importance) {
-      results = results.filter((r) => r.chunk.importance === filters.importance);
-    }
-    if (filters?.layer) {
-      results = results.filter((r) => r.chunk.layer === filters.layer);
-    }
-    if (filters?.tags && filters.tags.length > 0) {
-      results = results.filter((r) =>
-        filters.tags!.some((t) => r.chunk.tags.includes(t)),
-      );
-    }
-    if (filters?.min_confidence !== undefined) {
-      results = results.filter((r) => r.chunk.confidence >= filters.min_confidence!);
-    }
-    if (filters?.lifecycle) {
-      results = results.filter((r) => r.chunk.lifecycle === filters.lifecycle);
-    }
-    if (filters?.since) {
-      results = results.filter((r) => r.chunk.updated_at >= filters.since!);
-    }
-    return results;
+    return results.filter((r) => matchesFilters(r.chunk, filters));
   }
 
   /** Raw vector search with no metadata filters — used for dedup checks. */

@@ -482,8 +482,11 @@ npx tsx scripts/near-at-store-test.ts [A|B|C|D|E]
 # By hand (not in the suite; real Ollama with bge-m3): replay of recorded stores, counts only.
 npx tsx scripts/near-replay.ts <data folder>
 
-# The size of a knowledge_query answer (knowle-zgpp0ie): short beads, `left_out`, full decisions and rules, the daemon's answer uncut. A temp daemon, a real MCP session and a fake Ollama; run `npm run build` first.
+# The size of a knowledge_query answer (knowle-zgpp0ie): short beads, `left_out`, full decisions and rules, the daemon's answer uncut; `issue_show` sends a bead's text once. A temp daemon, a real MCP session and a fake Ollama; run `npm run build` first.
 npx tsx scripts/query-answer-test.ts
+
+# The filters of a search (knowle-rf5ywx3): linked chunks and keyword hits pass the same filters as vector hits; governing rules stay outside them. Temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/search-filter-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)

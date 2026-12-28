@@ -33,6 +33,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/tools/store.ts` | Store handler — dedup, learning defaults, `near` notes |
 | `src/tools/query.ts` | Query handler — delegates to retriever |
 | `scripts/query-answer-test.ts` | The `knowledge_query` answer of a real MCP session beside the daemon's own answer |
+| `scripts/search-filter-test.ts` | Linked chunks and keyword hits pass the filters of a search (`matchesFilters`) |
 | `src/tools/list.ts` | List handler — effective confidence with decay |
 | `src/tools/evolve.ts` | Evolve handler — content update with confidence preservation |
 | `src/tools/validate.ts` | Validate handler — confirm/refute lifecycle state machine |
