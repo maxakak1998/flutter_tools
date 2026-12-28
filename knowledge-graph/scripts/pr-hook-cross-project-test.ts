@@ -494,6 +494,9 @@ async function otherRepositories(): Promise<void> {
       `time -p cd ${other} && ${gh}`,
       `case x in x) cd ${other};; esac; ${gh}`,
       `eval "cd ${other}"; ${gh}`,
+      `f() { cd ${other}; }; f; ${gh}`,
+      `cd ${other} && env cd ${c.g.root} && ${gh}`,
+      `cd ${other}; nohup cd ${c.g.root}; ${gh}`,
     ];
     const short = (line: string): string => line.split(other).join('<other>').split(c.g.root).join('<here>');
     for (const line of foreign) {
@@ -516,6 +519,11 @@ async function otherRepositories(): Promise<void> {
       assert(r.code === 0 && !c.armed(), `E-28: ${short(line)}: the push is free`, show(r));
       const x = await skipped(`export ${skip}; ${line.replace(' --undo', '').replace(' --draft', ' --ready')}`);
       assert(x.bypass === 1, `E-28: ${short(line)}, skipped: the skip is recorded`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+    }
+    console.error('\n📋 E-30: a sourced file does not show what it does');
+    for (const line of [`source env.sh && ${gh}`, `. env.sh && ${gh}`]) {
+      const r = await c.at(`${line} && ${c.push}`);
+      assert(r.code === 0 && !c.armed(), `E-30: ${line}: read as without the first command: free`, show(r));
     }
     // a GH_REPO kg cannot tell opens no gate: a mark-ready is still judged
     const ready = await c.at('unset GH_REPO; gh pr ready 99');

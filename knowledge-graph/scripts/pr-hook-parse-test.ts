@@ -126,10 +126,10 @@ function partF(): void {
   check(last('unset GH_REPO; export GH_REPO=a/b; gh pr ready 1').repo === 'a/b', 'E-28: the next plain export tells it again');
   check(last('echo $GH_REPO; gh pr ready 1').repo === null, 'E-28: $GH_REPO in an argument is no such word');
   for (const c of ['case x in x) cd o;; esac; git push', 'case x in a) true;; x) cd o;; esac; git push', 'eval "cd o"; git push', "trap 'cd o' EXIT; git push", 'exec cd o; git push',
-    'for i in 1; do cd o; done; git push', 'function f { cd o; }; f; git push', 'env -C o gh pr ready 1']) {
+    'for i in 1; do cd o; done; git push', 'function f { cd o; }; f; git push', 'env -C o gh pr ready 1', 'env cd o; git push', 'nohup cd o; git push', 'command env cd o; git push', 'f() { cd o; }; f; git push', 'f () { cd o; }; f; git push']) {
     check(acts(c)[0]?.dir?.startsWith('$') === true, `E-28: ${c}: the folder cannot be told`, show(c));
   }
-  for (const c of ['for i in 1; do true; done; cd o && git push', 'case x in x) true;; esac; cd o && git push', 'command -v cd x; cd o && git push']) {
+  for (const c of ['for i in 1; do true; done; cd o && git push', 'case x in x) true;; esac; cd o && git push', 'command -v cd x; cd o && git push', 'f() { true; }; cd o && git push', 'source x.sh && cd o && git push', '. x.sh; cd o && git push']) {
     check(acts(c)[0]?.dir === 'o', `E-28: ${c}: a move after the block is read`, show(c));
   }
   check(kinds('for b in x; do git push; done') === 'push', 'E-28: a command inside a loop is still judged', show('for b in x; do git push; done'));
@@ -154,7 +154,8 @@ function partG(): void {
   delete env.GH_REPO;
   const mine = 'acme/app', theirs = 'acme/other';
   const folders = ['', `cd ${other} && `, `cd ${other}; cd ${here} && `, `builtin cd ${other} && `, `command -p cd ${other} && `, `time -p cd ${other} && `,
-    `pushd ${other} >/dev/null && `, `case x in x) cd ${other};; esac; `, `eval "cd ${other}"; `, `for i in 1; do cd ${other}; done; `];
+    `pushd ${other} >/dev/null && `, `case x in x) cd ${other};; esac; `, `eval "cd ${other}"; `, `for i in 1; do cd ${other}; done; `, `f() { cd ${other}; }; f; `,
+    `env cd ${other} && `, `cd ${other}; env cd ${here} && `, `cd ${other}; nohup cd ${here}; `, `cd ${other}; command cd ${here} && `];
   const repos: Array<[string, string]> = [['', ''], ['', ` -R ${theirs}`], ['', ` -R ${mine} -R ${theirs}`], ['', ` -R ${theirs} -R ${mine}`], [`GH_REPO=${theirs} `, ''],
     [`export GH_REPO=${theirs} && `, ''], [`GH_REPO=${theirs}; export GH_REPO; `, ''], [`export GH_REPO=${mine}; GH_REPO=${theirs}; `, ''], [`declare -x GH_REPO=${theirs}; `, ''],
     [`export GH_REPO=${mine} && unset GH_REPO && `, ''], [`env GH_REPO=${theirs} `, '']];
