@@ -128,12 +128,12 @@ function parenEnd(s: string, from: number): number {
   let j = from;
   const bodies: { tag: string; strip: boolean }[] = [];
   const none = (): number => { if (s.includes('<<', from)) throw new NoEnd(); return -1; }; // without a `)` a text may have hidden it, in whatever bracket or quote it stands
-  let noText = 0; // up to here (arithmetic, a comment) `<<` opens no text
+  let noText = 0; // up to here (arithmetic) `<<` opens no text
   let braces = 0; // open `${`: a `#` in there starts no comment
   let wordStart = from; // where a word surely starts: first, or behind a blank, line end or `; & | (` that this loop took as itself
   while (j < s.length) {
     const c = s[j];
-    if (c === '\\') { j += 2; continue; }
+    if (c === '\\') { if (s[j + 1] === '\n' && j === wordStart) wordStart = j + 2; j += 2; continue; } // a joined line: the word still starts behind it
     if (c === '$') {
       const n = dollarsBeforeQuote(s, j);
       if (n % 2) { const k = ansiEnd(s, j + n + 1); if (k === s.length) return none(); j = k + 1; continue; }
@@ -141,7 +141,8 @@ function parenEnd(s: string, from: number): number {
       if (s[j + 1] === '{') { braces++; j += 2; continue; }
     }
     if (c === '}' && braces) braces--;
-    if (c === '#' && !braces && j === wordStart) { const nl = s.indexOf('\n', j); noText = Math.max(noText, nl === -1 ? s.length : nl); }
+    // a comment is skipped whole: its quotes and brackets are no code (inside arithmetic a `#` is a sign, not a comment)
+    if (c === '#' && !braces && j === wordStart && j >= noText) { const nl = s.indexOf('\n', j); if (nl === -1) return none(); j = nl; continue; }
     if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2); if (k === -1) return none(); j = k + 1; continue; }
     if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return none(); j = k + 1; continue; }
     if (c === '"') { const k = dqEnd(s, j + 1); if (k === -1) return none(); j = k; continue; }
