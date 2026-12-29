@@ -139,8 +139,13 @@ try {
     const before = await hook();
     const goodStatus = run(['change', 'status']).status;
     const goodLint = run(['change', 'lint']).status;
+    const four = [['settings', 'show'], ['change', 'status'], ['change', 'setup', '--check'], ['doctor']];
+    const statuses = () => four.map(args => run(args).status).join();
+    const goodFour = statuses();
     write(bad);
     assert((await hook()) === before, 'R-7: the commit check and the session lines are the same with a mistake');
+    const badFour = statuses();
+    assert(badFour === goodFour, 'R-7: each of the four commands ends with the same exit code with a mistake', `${goodFour} / ${badFour}`);
     for (const args of [['settings', 'show'], ['change', 'status'], ['change', 'lint']]) {
       const r = run(args);
       assert(named(r.errOut) === '1,1' && named(r.out) === '0,0', `R-6: kg ${args.join(' ')} says each finding once, on the error output`, r.errOut || r.out);
@@ -281,6 +286,30 @@ try {
     assert(lines({ pr: { 'runners.claude.model': 5 } }).every(l => l.startsWith('F5 ')), 'E-6: a dotted old name below pr.runners is not judged', lines({ pr: { 'runners.claude.model': 5 } }).join(' / '));
     for (const o of [{ pr: { 'remote.x': 1 } }, { pr: { 'gate.requird': 1 } }]) assert(lines(o).length === 1 && lines(o)[0].startsWith(`F7 ${F}: `), `E-26: ${JSON.stringify(o)} is F7`, lines(o).join(' / '));
   }
+  console.error('\n📋 set refuses a finding that stands at, below or above the written key (R-8, E-28, E-29)');
+  writeFileSync(userFile, '{}');
+  for (const [held, key, value, want] of [
+    [{ pr: { api_token: 'a' } }, 'pr.api_token', 'b', 'F3'],
+    [{ modules: { coverage: 'sk-a' } }, 'modules.coverage', 'sk-b', 'F3'],
+    [{ pr: { hosts: { github: ['sk-a'] } } }, 'pr.hosts.github', ['sk-b'], 'F3'],
+    [{ pr: { code_validator: {}, 'code_validator.timeout_seconds': 'ten' } }, 'pr.code_validator.timeout_seconds', 900, 'F8'],
+    // below the written key (a name with a dot in it), and above it (the file's per-machine table)
+    [{ pr: { 'code_validator.timeout_seconds': 'ten' } }, 'pr.code_validator', { model: 'opus' }, 'F8'],
+    [{ agents: { launchers: { a: ['x'] } } }, 'agents.launchers.b', ['y'], 'F1'],
+  ] as Array<[unknown, string, unknown, string]>) {
+    writeFileSync(shared, JSON.stringify(held));
+    const was = readFileSync(shared, 'utf-8');
+    const said = set(key, value);
+    assert(said.startsWith(`${want} ${F}: `) && readFileSync(shared, 'utf-8') === was, `${want === 'F3' ? 'E-28' : want === 'F8' ? 'E-29' : 'R-8'}: set ${key} is refused with ${want} and writes nothing`, said || 'written');
+    writeFileSync(shared, was);
+    const other = set('pr.remote', 'origin');
+    assert(other === '', `R-8: the ${want} at ${key} does not refuse the write of pr.remote`, other);
+  }
+  writeFileSync(shared, JSON.stringify({ pr: { hosts: { github: ['sk-a'] } } }));
+  const repaired = set('pr.hosts.github', ['github.com']);
+  assert(repaired === '', 'R-8: a write that takes the finding away is accepted', repaired);
+  rmSync(shared);
+
   {
     const h = await makeGoodPacketCopy({ prefix: 'kg-known-dots-' });
     try {
