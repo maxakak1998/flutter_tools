@@ -771,6 +771,18 @@ async function sessionElsewhere(): Promise<void> {
     assert(here.code === 2 && same(r, here), 'AG E-13: cd $DIR/.. from a second clone is judged by this project', `${show(r)} != ${show(here)}`);
   }
 
+  console.error('\n📋 E-15: a cd from another kg project B into a third kg project C');
+  {
+    const c = await project('kg-se5-', 'fix/c', 'c.dart');
+    gitc(c.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/c.git');
+    for (const [name, label] of [['b', 'the repository of B'], ['c', 'the repository of C'], ['third', 'a third repository']] as const) {
+      const r = await session(`cd ${c.root} && gh pr merge 9 -R acme/${name}`, b.root);
+      assert(r.lines[0] === HEAD(c.root), `AG E-15: -R ${label}: C judges`, show(r));
+    }
+    const r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0].startsWith('change #99: '), "AG E-15: without a session folder a cd into B with this repository's address is judged by this project", show(r));
+  }
+
   console.error('\n📋 E-14: GH_REPO reaches an inner shell and a command substitution');
   for (const command of ['GH_REPO=acme/app bash -c "gh pr merge 99"', 'export GH_REPO=acme/app; X=$(gh pr merge 99)']) {
     const want = await run(command);
