@@ -92,13 +92,23 @@ async function rows(conn: Connection, cypher: string): Promise<Rows> {
 }
 async function run(conn: Connection, cypher: string): Promise<void> { await rows(conn, cypher); }
 
-/** The row count of every table: node tables by `MATCH (n:T)`, relationship tables by `MATCH ()-[r:T]->()`. */
+/**
+ * One query for each pair of node tables a relationship table joins, naming both ends by their keys: it reads the links
+ * whose two ends exist. Kuzu's `MATCH ()-[r:T]->() RETURN count(*)` also counts links of deleted nodes.
+ */
+async function linkQueries(conn: Connection, table: string, extra = ''): Promise<string[]> {
+  return (await rows(conn, `CALL show_connection('${table}') RETURN *`)).map((c) =>
+    `MATCH (a:${c['source table name']})-[r:${table}]->(b:${c['destination table name']}) RETURN a.${c['source table primary key']}, b.${c['destination table primary key']}${extra}`);
+}
+
+/** The row count of every table: a node table's nodes, a relationship table's links between two nodes that exist. */
 export async function countTableRows(conn: Connection): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   for (const t of await rows(conn, 'CALL show_tables() RETURN *')) {
     const name = String(t.name);
-    const cypher = t.type === 'REL' ? `MATCH ()-[r:${name}]->() RETURN count(*) AS n` : `MATCH (n:${name}) RETURN count(*) AS n`;
-    counts[name] = Number((await rows(conn, cypher))[0]?.n ?? 0);
+    if (t.type !== 'REL') { counts[name] = Number((await rows(conn, `MATCH (n:${name}) RETURN count(*) AS n`))[0]?.n ?? 0); continue; }
+    counts[name] = 0;
+    for (const q of await linkQueries(conn, name)) counts[name] += (await rows(conn, q)).length;
   }
   return counts;
 }
@@ -151,10 +161,7 @@ async function tableContents(conn: Connection): Promise<Record<string, string>> 
   const contents: Record<string, string> = {};
   for (const t of await rows(conn, 'CALL show_tables() RETURN *')) {
     const name = String(t.name);
-    const queries = t.type === 'REL'
-      ? (await rows(conn, `CALL show_connection('${name}') RETURN *`)).map((c) =>
-        `MATCH (a:${c['source table name']})-[r:${name}]->(b:${c['destination table name']}) RETURN a.${c['source table primary key']}, b.${c['destination table primary key']}, r.*`)
-      : [`MATCH (n:${name}) RETURN n.*`];
+    const queries = t.type === 'REL' ? await linkQueries(conn, name, ', r.*') : [`MATCH (n:${name}) RETURN n.*`];
     const hashes: string[] = [];
     for (const q of queries) {
       const result = await conn.query(q) as QueryResult;

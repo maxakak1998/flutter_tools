@@ -22,7 +22,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/evidence-doubt-test.ts`, `scripts/evidence-doubt-sync-test.ts` | Evidence kinds and the doubt line: model, handler, storage, tool and hook texts; two-machine merge and the upgrade |
 | `src/config.ts` | Config loading, defaults, env/CLI override resolution |
 | `src/storage/interface.ts` | IStorage abstraction + `createStorage()` backend factory |
-| `src/storage/compact.ts` | `openDatabase`, the one way kg opens a Kuzu database (no save by the engine); the rebuild `compactDatabase` of `kg compact` and of the store after a failed save (export, import into `<db>.compact-new`, rows and content compared, hard-link backup, swap mark) and `finishSwap`; the compaction mark `compact.lock` (`compactMarkLine`, `writeCompactMark`, `CompactionRunningError`), `countTableRows`, the doctor's `databaseCheck` and its two limits; kuzu is loaded only inside `openDatabase` |
+| `src/storage/compact.ts` | `openDatabase`, the one way kg opens a Kuzu database (no save by the engine); the rebuild `compactDatabase` of `kg compact` and of the store after a failed save (export, import into `<db>.compact-new`, rows and content compared, hard-link backup, swap mark) and `finishSwap`; the compaction mark `compact.lock` (`compactMarkLine`, `writeCompactMark`, `CompactionRunningError`), `countTableRows` (a link counts when both its ends exist), the doctor's `databaseCheck` and its two limits; kuzu is loaded only inside `openDatabase` |
 | `src/storage/kuzu.ts` | KuzuDB storage backend — CRUD, vector search, schema migrations |
 | `src/storage/surreal.ts` | SurrealDB storage backend — embedded mode, SCHEMAFULL tables |
 | `src/engine/embedder.ts` | Ollama embeddings with SHA256-keyed LRU cache |
