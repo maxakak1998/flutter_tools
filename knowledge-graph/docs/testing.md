@@ -203,6 +203,8 @@ npx tsx scripts/pr-evidence-show-test.ts
 npx tsx scripts/pr-old-code-test.ts
 # Proof truth (Epic knowle-frcnol9): proof-truth-test = a CI proof follows today's head (E2, rerun), the behind-target info line, the validator's facts about an attached file, E4 for a requirement, E7 and the validate stop for a CI row, the docs phrases; needs the fixture packet, no build. An old-code proof of it is recorded on the test-first commit with `--old-code`: an old-code tree builds its own dist (check out the old commit, `npm ci` or a linked node_modules, `npm run build`; never a linked dist, which a board test would write through)
 npx tsx scripts/proof-truth-test.ts
+# Red CI (Epic knowle-sbz8uap): red-ci-test = a CI proof needs the result `success` (field `ci_conclusion`: red, cancelled, unfinished and unnamed results, rerun's CI line, an older record, the coverage check U8, the docs phrases); a stand-in `gh` on PATH; needs `npm run build`
+npx tsx scripts/red-ci-test.ts
 # Real copy of dist (Epic knowle-frcnol9): dist-copy-test = `copyDist` (scripts/fixtures/dist-copy.ts) copies a linked dist as real files, board-server-test uses it; no build needed
 npx tsx scripts/dist-copy-test.ts
 

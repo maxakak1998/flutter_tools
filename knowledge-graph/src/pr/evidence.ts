@@ -41,6 +41,8 @@ export interface RunRecord {
   old_code?: boolean;
   /** A CI proof (`gh run view <run number> ...`): the commit the CI run tested, read from `headSha` in its output. Written only when found (an absent field keeps the id of older records, X3). */
   ci_head_sha?: string;
+  /** A CI proof: the result of the run, read by `ciConclusion`; `null` when the answer names none. Absent on older records (their ids stand, X3). */
+  ci_conclusion?: string | null;
 }
 
 export const RUNS_DIR = 'runs';
@@ -121,6 +123,48 @@ export function ciRunNumber(command: string | undefined): string | null {
   let w: string[];
   try { w = splitCommand(command); } catch { return null; }
   return /(^|\/)gh$/.test(w[0] ?? '') && w[1] === 'run' && w[2] === 'view' && /^\d+$/.test(w[3] ?? '') ? w[3] : null;
+}
+
+/**
+ * The result a saved GitHub answer gives for its CI run: `success` only when every answer in the text says so, else the first
+ * other one (`''`: not finished; `null`: an answer that names none); `undefined` when the text holds no answer. An answer is a
+ * JSON object with an own field `headSha` or `conclusion`: the whole text, else each line starting with `{`, alone or up to
+ * the next line starting with `}`.
+ */
+export function ciConclusion(text: string): string | null | undefined {
+  const parse = (s: string): { value: unknown } | undefined => { try { return { value: JSON.parse(s) }; } catch { return undefined; } };
+  const whole = parse(text);
+  const values: unknown[] = [];
+  if (whole) values.push(whole.value);
+  else {
+    const lines = text.split('\n');
+    lines.forEach((line, i) => {
+      if (!line.startsWith('{')) return;
+      let found = parse(line);
+      if (!found) {
+        const end = lines.findIndex((l, j) => j > i && l.startsWith('}'));
+        if (end > 0) found = parse(lines.slice(i, end + 1).join('\n'));
+      }
+      if (found) values.push(found.value);
+    });
+  }
+  const results: (string | null)[] = [];
+  for (const v of values) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    if (!Object.prototype.hasOwnProperty.call(v, 'headSha') && !Object.prototype.hasOwnProperty.call(v, 'conclusion')) continue;
+    const c = (v as { conclusion?: unknown }).conclusion;
+    results.push(typeof c === 'string' ? c : null);
+  }
+  const other = results.find(c => c !== 'success');
+  return other !== undefined ? other : results.length ? 'success' : undefined;
+}
+
+/** Why the result of its CI run keeps a current-code proof with exit code 0 from counting; null when it does not. */
+export function ciResultReason(p: RunRecord): string | null {
+  if (p.old_code || p.exit_code !== 0 || p.ci_conclusion === undefined || p.ci_conclusion === 'success') return null;
+  const run = `CI run ${ciRunNumber(p.command) ?? '?'}`;
+  if (p.ci_conclusion === null) return `the answer of ${run} names no result; record it with --json headSha,conclusion, then kg change evidence retire ${p.id} --reason TEXT`;
+  return p.ci_conclusion === '' ? `${run} has not finished` : `${run} ended ${p.ci_conclusion}`;
 }
 
 /** The command of a CI proof with its run number written `<run id>` (the key the newest proof of the same options replaces older ones by, and the text rerun prints); null for any other command. */
@@ -236,14 +280,15 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
     tail = [...named, ...last].join('\n');
   }
   const command = o.argv.map(quoteArg).join(' ');
-  const ciSha = ciRunNumber(command) ? /"headSha"\s*:\s*"([0-9a-f]{40})"/.exec(output.toString('utf-8'))?.[1] : undefined;
+  const isCi = !!ciRunNumber(command);
+  const ciSha = isCi ? /"headSha"\s*:\s*"([0-9a-f]{40})"/.exec(output.toString('utf-8'))?.[1] : undefined;
   // a CI proof of a merged change is about the merged commits, whatever this folder holds
   const headSha = ciSha && d.merged ? proofHead(o.root, o.packet, d, ciSha) : d.range.head;
   const record = saveRecord(o.packetDir, {
     schema: 'kg-pr-run/1', kind: 'run', rows: o.rows, command,
     exit_code: exitCode, started_at: started.toISOString(), duration_ms: Math.round(Date.now() - started.getTime()),
     output_sha256: sha256Hex(output), output_bytes: output.length, tail,
-    diff_hash: ciSha ? d.hash : held, head_sha: headSha, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}),
+    diff_hash: ciSha ? d.hash : held, head_sha: headSha, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}), ...(isCi ? { ci_conclusion: ciConclusion(output.toString('utf-8')) ?? null } : {}),
   }, output);
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return { record, exitCode };
@@ -531,6 +576,8 @@ export function proofState(p: RunRecord, hash: string | null, head?: string): Pr
   const fresh = hash === null || p.diff_hash === hash || !!p.old_code;
   if (!p.old_code && p.exit_code !== 0) return { state: fresh ? 'failed' : 'stale', reason: `${what} exited ${p.exit_code}` };
   if (!p.old_code && p.ci_head_sha && p.ci_head_sha !== p.head_sha) return { state: 'failed', reason: `CI run ${ciRunNumber(p.command) ?? '?'} is for commit ${p.ci_head_sha.slice(0, 7)}, recorded at ${(p.head_sha ?? '').slice(0, 7)}` };
+  const result = ciResultReason(p);
+  if (result) return { state: fresh ? 'failed' : 'stale', reason: result };
   if (p.dirty) return { state: 'dirty', reason: `${what} ran in a dirty tree` };
   if (head && !p.old_code && p.ci_head_sha && p.ci_head_sha !== head) return { state: 'stale', reason: `CI run ${ciRunNumber(p.command) ?? '?'} tested ${p.ci_head_sha.slice(0, 7)}; the head is now ${head.slice(0, 7)}` };
   if (!fresh) return { state: 'stale', reason: `${what} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(hash as string)}` };
