@@ -101,6 +101,10 @@ function rule(): void {
   const turned = found(answerOf([row('R-1', 'pass', 'reads fine')], { held: [row('R-1', 'not_proven', 'kg: names no place that was read; reads fine')] }));
   assert(turned.count === 1 && turned.rows[0].reason.startsWith('kg: names no place'), 'a passed row kg turned into not proven is a finding');
   assert(found(answerOf([row('R-1', 'pass', run)], { held: [row('R-1', 'not_proven', `kg: names no place that was read; ${run}`)] })).left.join() === 'R-1', 'the reason the AI program gave decides, not the one kg put in front');
+  const two = found(answerOf([row('R-1', 'fail', 'x'), row('R-1', 'fail', 'y')], { kinds: [broken('R-1')] }));
+  assert(two.count === 2 && two.rows.map(r => r.reason).join() === 'x,y' && two.rows.map(r => r.breaks.length).join() === '1,0', 'two counted rows with one id: each is listed, the kinds that break once', JSON.stringify(two));
+  assert(found(answerOf([row('R-1', 'pass'), row('R-1', 'pass')], { kinds: [broken('R-1')] })).count === 1, 'two passed rows of a requirement with a kind that breaks: one finding');
+  assert(found(answerOf([row('R-1', 'pass'), row('R-1', 'not_proven', 'no test')])).count === 1, 'a passed row and a row not proven with one id: one finding');
   assert(found(answerOf([row('R-1', 'pass'), row('E-3', 'fail', 'x')])).count === 1, 'a failed row of another id is a finding');
   assert(found(answerOf([row('R-1', 'not_proven', 'no test')])).count === 1, 'a requirement not proven for another reason is a finding');
   const high = found(answerOf([row('R-1', 'pass')], { issues: [fault('high'), fault('blocker'), fault('medium')] }));

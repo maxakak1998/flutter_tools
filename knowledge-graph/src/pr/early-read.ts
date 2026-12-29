@@ -116,13 +116,14 @@ export function findings(a: Answer, out: OutputDecl, requiredIds: string[]): Fin
     const required = requiredIds.includes(id);
     const breaks = a.kinds.filter(k => k.breaks && k.id === id);
     const hit = a.effects.filter(e => e.requirement === id && a.broken.has(e.number)).map(e => e.number);
-    const counted = r.result === 'fail' || (required && (breaks.length > 0
-      || hit.length > 0
-      || (r.result === 'not_proven' && !needsARun(a.asked[i]))));
+    // each row that did not hold by itself is listed; a kind or an effect that breaks is a fact of the requirement, listed once
+    const listed = rows.some(x => x.id === id);
+    const own = r.result === 'fail' || (required && r.result === 'not_proven' && !needsARun(a.asked[i]));
+    const counted = own || (required && !listed && (breaks.length > 0 || hit.length > 0));
     // holdBack names the effects in front of a passed row's reason only; the line of another row names them here
     const cause = hit.length && r.reason === a.asked[i].reason ? `kg: reported as broken: ${hit.join(', ')}; ` : '';
-    if (counted) { if (!rows.some(x => x.id === id)) rows.push({ id, reason: `${cause}${r.reason}`, breaks }); }
-    else if (required && needsARun(a.asked[i]) && !left.includes(id)) left.push(id);
+    if (counted) rows.push({ id, reason: `${cause}${r.reason}`, breaks: listed ? [] : breaks });
+    else if (required && !listed && needsARun(a.asked[i]) && !left.includes(id)) left.push(id);
   });
   const faults = a.issues.map(f => {
     const s = out.issues?.severities.find(x => x.key === f.severity);
