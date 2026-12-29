@@ -3,7 +3,7 @@
  * F7 (a setting this kg does not know) and F8 (a value of the wrong kind): said on read, refused by `kg settings set` (bead knowle-eq0modt).
  * Temp folders and its own user file; the command part starts kg from source in one fixture project. No daemon, no model.
  */
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -221,6 +221,60 @@ try {
     const was = readFileSync(shared, 'utf-8');
     const said = set(key, 2);
     assert(/^F[78] /.test(said) && !said.includes('sk-live') && readFileSync(shared, 'utf-8') === was, `E-20: set ${key.replace(/sk-.*/, '<secret>')} is refused and writes nothing`, said);
+  }
+
+  console.error('\n📋 names with dots, two secret names, a value above the key, __proto__ (E-21 to E-24)');
+  {
+    const dotted = load({ pr: { 'glpat-abc.01.TAIL9': 1 }, 'eyJabc.eyJdef.TAILSIG': {} });
+    const text = JSON.stringify(dotted.findings);
+    assert(dotted.findings.some(f => f.message.includes('pr.<hidden> is not a setting')) && dotted.findings.some(f => f.key === '<hidden>') && !text.includes('TAIL'), 'E-21: a name with dots is one <hidden>, in the line and in the key', text);
+    const two = load({ pr: { my_token: 'a', 'sk-x': 1 } }).findings;
+    assert(two.some(f => f.rule === 'F3' && f.key === 'pr.my_token') && two.some(f => f.rule === 'F7' && f.message.includes('pr.<hidden> is not')), 'E-23: F3 for one secret name keeps the F7 of the other', JSON.stringify(two));
+    assert(set('pr.sk-x', 2).startsWith('F7 '), 'E-23: set of the secret name is refused', set('pr.sk-x', 2));
+    writeFileSync(shared, JSON.stringify({ pr: { 'sk-a': 1 } }));
+    const added = readFileSync(shared, 'utf-8');
+    assert(set('pr.gate', { 'sk-b': 1 }).startsWith('F7 ') && readFileSync(shared, 'utf-8') === added, 'R-8: a second secret name a write adds is a new finding', set('pr.gate', { 'sk-b': 1 }));
+    for (const [held, key, value, want] of [
+      [{ pr: 'ghp_TAILabcdef' }, 'pr.remote', 'origin', `F8 ${F}: pr must be a group of settings, not <hidden>`],
+      [{ pr: { remote: 5 } }, 'pr.remote.y', 2, `F8 ${F}: pr.remote must be a text that is not empty, not 5`],
+      [{ pr: { remote: 'origin' } }, 'pr.remote.y', 2, 'pr.remote is not a group'],
+      // F3 refuses a secret under pr.note, so that key has no F7 line to give
+      [{ pr: { note: 'ghp_TAILabcdef' } }, 'pr.note.y', 2, 'pr.note is not a group'],
+      [{ pr: { note: 'x' } }, 'pr.note.y', 2, `F7 ${F}: pr.note is not a setting this kg knows`],
+      [{ pr: { 'sk-TAIL': 'x' } }, 'pr.sk-TAIL.y', 2, `F7 ${F}: pr.<hidden> is not a setting this kg knows`],
+    ] as Array<[unknown, string, unknown, string]>) {
+      writeFileSync(shared, JSON.stringify(held));
+      const was = readFileSync(shared, 'utf-8');
+      const said = set(key, value);
+      assert(said.includes(want) && !said.includes('TAIL') && readFileSync(shared, 'utf-8') === was, `E-22: set ${key.replace(/sk-TAIL/, '<secret>')}: ${want.replace(/^F\d [^:]*: /, '')}`, said);
+    }
+    rmSync(shared);
+    const proto = set('pr.__proto__.x', 2);
+    assert(proto.startsWith(`F7 ${F}: pr.__proto__ is not a setting this kg knows`) && !existsSync(shared) && ({} as Record<string, unknown>).x === undefined, 'E-24: set pr.__proto__.x is refused and writes no file', proto);
+    assert(set('pr.constructor.x', 2).startsWith(`F7 ${F}: pr.constructor is not`) && !existsSync(shared), 'R-8: a name the object holds by itself is judged like any other', set('pr.constructor.x', 2));
+  }
+  {
+    const h = await makeGoodPacketCopy({ prefix: 'kg-known-dots-' });
+    try {
+      const file = join(h.kgDir, 'settings.json');
+      const good = JSON.parse(readFileSync(file, 'utf-8'));
+      const commands = [['settings', 'show', '--json'], ['settings', 'show'], ['change', 'status'], ['change', 'setup', '--check'], ['doctor']];
+      const run = (args: string[]) => spawnSync(TSX, [CLI, ...args], { cwd: h.root, env: h.env, encoding: 'utf-8' });
+      // a main group of that name is in no list of settings: no command shows any part of it
+      writeFileSync(file, JSON.stringify({ ...good, 'eyJabc.eyJdef.TAILSIG': {} }, null, 2));
+      for (const args of commands) {
+        const r = run(args);
+        assert(`${r.stdout}${r.stderr}`.includes('<hidden>') && !`${r.stdout}${r.stderr}`.includes('TAIL'), `E-21: kg ${args.join(' ')} shows no part of a main group's name`, r.stdout + r.stderr);
+      }
+      // a name below a main group is listed by the rows of `settings show` and `doctor`, as before; the findings must not hold it
+      writeFileSync(file, JSON.stringify({ ...good, pr: { ...good.pr, 'glpat-abc.01.TAIL9': 1 } }, null, 2));
+      for (const args of commands) {
+        const r = run(args);
+        const all = `${r.stdout}${r.stderr}`;
+        const said = args.includes('--json') ? JSON.stringify(JSON.parse(r.stdout).findings) : all.split('\n').filter(l => l.includes('F7 ')).join('\n');
+        assert(said.includes('pr.<hidden> is not') && !said.includes('TAIL'), `E-21: the finding of kg ${args.join(' ')} shows no part of the name`, all);
+      }
+    } finally { h.cleanup(); }
   }
 
   console.error('\n📋 each finding once, whatever ends the command (R-6, E-18)');

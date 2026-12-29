@@ -9,8 +9,8 @@ import { dirname, join } from 'path';
 import { homedir } from 'os';
 import { writeConfigWhole } from '../sync/write-file.js';
 import { OLD_NAMES, policyOf } from './config.js';
-import { shownKey } from './known-settings.js';
-import { writeFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions, type SettingsFinding } from './settings.js';
+import { shownPath } from './known-settings.js';
+import { writeFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions, type NamedFinding } from './settings.js';
 
 export type WriteLayer = 'user' | 'shared' | 'local';
 export const WRITE_LAYERS: readonly WriteLayer[] = ['local', 'shared', 'user'];
@@ -65,12 +65,25 @@ function save(file: string, obj: Obj): void {
  * F7 or F8 of the written layer at the written key, below it or above it, whether it was there before or not.
  */
 function newFindings(o: WriteOptions, next: Obj): string[] {
-  const lo: LoadOptions = { projectRoot: o.projectRoot, fullPaths: o.fullPaths, userFile: o.userFile, env: o.env };
-  const before = new Set(writeFindings(lo).map(f => f.message));
-  const at = shownKey(o.key); // a finding holds the shown form of its key
-  const written = (f: SettingsFinding): boolean => f.source === SOURCE_OF[o.layer as Layer] && (f.rule === 'F7' || f.rule === 'F8')
-    && (f.key === at || f.key.startsWith(`${at}.`) || at.startsWith(`${f.key}.`));
-  return writeFindings(lo, { layer: o.layer as Layer, obj: next }).filter(f => !before.has(f.message) || written(f)).map(f => f.message);
+  const lo = loadOptions(o);
+  // by the real names: two names that are shown alike are two findings
+  const id = (f: NamedFinding): string => JSON.stringify([f.finding.rule, f.finding.source, f.names, f.finding.message]);
+  const before = new Set(writeFindings(lo).map(id));
+  const parts = o.key.split('.');
+  const written = (f: NamedFinding): boolean => isAt(f, o.layer) && f.names.slice(0, parts.length).every((n, i) => n === parts[i]);
+  return writeFindings(lo, { layer: o.layer as Layer, obj: next }).filter(f => !before.has(id(f)) || written(f)).map(f => f.finding.message);
+}
+
+const loadOptions = (o: WriteOptions): LoadOptions => ({ projectRoot: o.projectRoot, fullPaths: o.fullPaths, userFile: o.userFile, env: o.env });
+
+/** An F7 or F8 of the file of `layer`. */
+const isAt = (f: NamedFinding, layer: WriteLayer): boolean => f.finding.source === SOURCE_OF[layer as Layer] && (f.finding.rule === 'F7' || f.finding.rule === 'F8');
+
+/** Why nothing can be written below `names`, which holds a value that is no group: its own F7 or F8 line when it has one. */
+function notAGroup(o: WriteOptions, names: string[]): string {
+  const own = writeFindings(loadOptions(o)).find(f => isAt(f, o.layer) && JSON.stringify(f.names) === JSON.stringify(names));
+  const at = shownPath(names);
+  return own ? own.finding.message : `${shownPath(o.key.split('.'))}: ${at} is not a group | fix: kg settings unset ${at} --${o.layer} first`;
 }
 
 export function setSetting(o: WriteOptions, value: unknown): { file: string } {
@@ -79,6 +92,9 @@ export function setSetting(o: WriteOptions, value: unknown): { file: string } {
   if (renamed?.length === 0) throw new SettingsWriteError(`${o.key} is no longer a setting: kg decides how the validator receives the diff | fix: nothing to set; kg settings unset ${o.key} removes an old line`);
   if (renamed) throw new SettingsWriteError(`${o.key} is an old name | fix: ${renamed.map(k => `kg settings set ${k} <value>`).join(' and ')}`);
   const file = layerFile(o);
+  // a part named __proto__ is no name of an object: writing below it would change every object, and leave the file as it was
+  const proto = parts.indexOf('__proto__');
+  if (proto >= 0) throw new SettingsWriteError(`F7 ${o.fullPaths ? file : SOURCE_OF[o.layer as Layer]}: ${parts.slice(0, proto + 1).join('.')} is not a setting this kg knows | fix: correct or remove it, or update kg if a newer kg wrote it`);
   const policy = policyOf(o.key);
   if (policy === 'locked' && o.layer !== 'shared') {
     throw new SettingsWriteError(`${o.key} is a locked key: only the shared file sets it, any other layer is ignored (F2) | fix: kg settings set ${o.key} '${JSON.stringify(value)}' --shared`);
@@ -91,9 +107,9 @@ export function setSetting(o: WriteOptions, value: unknown): { file: string } {
   }
   const obj = readObject(file);
   let cur: Obj = obj;
-  for (const p of parts.slice(0, -1)) {
-    if (cur[p] === undefined) cur[p] = {};
-    if (!isObj(cur[p])) throw new SettingsWriteError(`${o.key}: ${p} holds ${JSON.stringify(cur[p])}, not an object | fix: kg settings unset <the key up to ${p}> --${o.layer} first`);
+  for (const [i, p] of parts.slice(0, -1).entries()) {
+    if (!Object.hasOwn(cur, p)) cur[p] = {};
+    if (!isObj(cur[p])) throw new SettingsWriteError(notAGroup(o, parts.slice(0, i + 1)));
     cur = cur[p] as Obj;
   }
   cur[parts[parts.length - 1]] = value;

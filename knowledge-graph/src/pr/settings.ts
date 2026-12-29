@@ -8,7 +8,7 @@ import { homedir } from 'os';
 import { basename, join } from 'path';
 import { OLD_NAMES, PR_DEFAULTS, APPROVAL_POINTS, policyOf, overrideKeyOf } from './config.js';
 import { hasSecretWord, isSecretValue } from './secrets.js';
-import { unfitSettings, shownKey } from './known-settings.js';
+import { unfitSettings } from './known-settings.js';
 
 export type Layer = 'default' | 'user' | 'shared' | 'local' | 'env' | 'flag';
 const ORDER: Layer[] = ['default', 'user', 'shared', 'local', 'env', 'flag'];
@@ -240,21 +240,24 @@ function checkFatal(raw: Record<Layer, Obj>, names: Names): SettingsFinding[] {
 }
 
 /** F7 and F8 (never fatal: a refusal would stop every command and let a commit pass as "not gated"). A key F3 names is left to F3, so no secret is printed. */
-function checkKnown(whole: Partial<Record<Layer, Obj>>, names: Names, fatal: SettingsFinding[]): SettingsFinding[] {
+function checkKnown(whole: Partial<Record<Layer, Obj>>, names: Names, fatal: SettingsFinding[]): NamedFinding[] {
   return ORDER.flatMap(l => unfitSettings(whole[l] ?? {}, SECTIONS)
-    .filter(u => !fatal.some(f => f.rule === 'F3' && f.source === SOURCE_OF[l] && shownKey(f.key) === u.key))
-    .map(u => ({ rule: u.rule, source: SOURCE_OF[l], key: u.key, fatal: false, message: `${u.rule} ${names[l]}: ${u.text} | fix: ${u.fix}` })));
+    .filter(u => !fatal.some(f => f.rule === 'F3' && f.source === SOURCE_OF[l] && f.key === u.names.join('.')))
+    .map(u => ({ names: u.names, finding: { rule: u.rule, source: SOURCE_OF[l], key: u.key, fatal: false, message: `${u.rule} ${names[l]}: ${u.text} | fix: ${u.fix}` } })));
 }
+
+/** A finding with the names of its key as they stand in the file, which no message and no `--json` answer holds. */
+export interface NamedFinding { finding: SettingsFinding; names: string[] }
 
 /**
  * The findings a write must not add (F1, F3, F4, F6, F7, F8), of the layers as they stand, or with one layer's file object swapped for
  * `replace` (what `kg settings set` would write): the write is refused when the swap adds one.
  */
-export function writeFindings(opts: LoadOptions, replace?: { layer: Layer; obj: Record<string, unknown> }): SettingsFinding[] {
+export function writeFindings(opts: LoadOptions, replace?: { layer: Layer; obj: Record<string, unknown> }): NamedFinding[] {
   const { raw, whole } = readLayers(opts);
   if (replace) { raw[replace.layer] = sections(replace.obj); whole[replace.layer] = replace.layer === 'user' ? onlySections(replace.obj) : replace.obj; }
   const fatal = checkFatal(raw, namesOf(opts));
-  return [...fatal, ...checkKnown(whole, namesOf(opts), fatal)];
+  return [...fatal.map(finding => ({ finding, names: finding.key.split('.') })), ...checkKnown(whole, namesOf(opts), fatal)];
 }
 
 /** How a project's settings are loaded: both files lie in the main checkout. */
@@ -269,7 +272,7 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
   const { maps, raw, whole } = readLayers(opts);
   const names = namesOf(opts);
   const findings: SettingsFinding[] = checkFatal(raw, names);
-  findings.push(...checkKnown(whole, names, findings));
+  findings.push(...checkKnown(whole, names, findings).map(k => k.finding));
   const renamedBy = Object.fromEntries(ORDER.map(l => [l, renameOldNames(l, maps[l], findings, names)])) as Record<Layer, Renamed>;
   const held = (l: Layer, key: string): string => renamedBy[l].get(key) ?? key;
   const overrides: { key: string; layer: Layer }[] = [];

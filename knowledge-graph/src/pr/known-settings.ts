@@ -82,7 +82,8 @@ function closest(key: string): string | null {
 const HIDDEN = '<hidden>';
 /** A name as a line or a finding shows it: one that F3 would call a secret is not repeated. */
 const shownName = (name: string): string => (hasSecretWord(name) || isSecretValue(name) ? HIDDEN : name);
-export const shownKey = (key: string): string => key.split('.').map(shownName).join('.');
+/** The names of a key as a line or a finding shows them, each judged whole: a name in a file may hold dots. */
+export const shownPath = (names: readonly string[]): string => names.map(shownName).join('.');
 
 /** A value as a line shows it: a group or a list only by its kind, a secret not at all, a long text cut. */
 function shown(v: unknown, kind: Kind): string {
@@ -93,26 +94,30 @@ function shown(v: unknown, kind: Kind): string {
   return s.length > 60 ? `${s.slice(0, 57)}...` : s;
 }
 
-/** `key` is the shown form (`shownKey`): it goes into messages and `--json`. */
-export interface Unfit { rule: 'F7' | 'F8'; key: string; text: string; fix: string }
+/** `key` is the shown form (`shownPath`): it goes into messages and `--json`. `names`, as they stand in the file, only tell keys apart. */
+export interface Unfit { rule: 'F7' | 'F8'; names: string[]; key: string; text: string; fix: string }
 
 /** The unknown keys (F7) and the values of the wrong kind (F8) of one layer. `top` holds the sections a settings file may have. */
 export function unfitSettings(layer: Record<string, unknown>, top: readonly string[]): Unfit[] {
   const out: Unfit[] = [];
-  const visit = (key: string, v: unknown): void => {
+  const found = (rule: Unfit['rule'], names: string[], text: string, fix: string): void => { out.push({ rule, names, key: shownPath(names), text, fix }); };
+  const unknown = 'correct or remove it, or update kg if a newer kg wrote it';
+  const visit = (names: string[], v: unknown): void => {
+    const key = names.join('.');
+    const shownAs = shownPath(names);
     const kind = kindOf(key) ?? (GROUPS.has(key) ? GROUP : undefined);
     if (!kind) {
-      const near = shownKey(key) === key ? closest(key) : null;
-      out.push({ rule: 'F7', key: shownKey(key), text: `${shownKey(key)} is not a setting this kg knows${near ? `; closest: ${near}` : ''}`, fix: 'correct or remove it, or update kg if a newer kg wrote it' });
+      const near = shownAs === key ? closest(key) : null;
+      found('F7', names, `${shownAs} is not a setting this kg knows${near ? `; closest: ${near}` : ''}`, unknown);
     } else if (!kind.ok(v)) {
-      out.push({ rule: 'F8', key: shownKey(key), text: `${shownKey(key)} must be ${kind.says}, not ${shown(v, kind)}`, fix: 'correct or remove it' });
+      found('F8', names, `${shownAs} must be ${kind.says}, not ${shown(v, kind)}`, 'correct or remove it');
     } else if (GROUPS.has(key) && !SETTING_KINDS.has(key)) {
-      for (const [k, x] of Object.entries(v as Record<string, unknown>)) visit(`${key}.${k}`, x);
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) visit([...names, k], x);
     }
   };
   for (const [k, v] of Object.entries(layer)) {
-    if (top.includes(k)) visit(k, v);
-    else out.push({ rule: 'F7', key: shownKey(k), text: `${shownName(k) === k ? `"${k}"` : shownName(k)} is not a group of settings this kg knows (${top.join(', ')})`, fix: 'correct or remove it, or update kg if a newer kg wrote it' });
+    if (top.includes(k)) visit([k], v);
+    else found('F7', [k], `${shownName(k) === k ? `"${k}"` : shownName(k)} is not a group of settings this kg knows (${top.join(', ')})`, unknown);
   }
   return out;
 }

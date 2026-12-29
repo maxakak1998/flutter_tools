@@ -78,7 +78,7 @@ try {
   refuse('a stricter-only key turned off in the user layer', ['pr.code_validator.required', 'false', '--user'], [/stricter/]);
   refuse('E-1: a value that is not JSON', ['pr.remote', 'origin', '--shared'], [/JSON/]);
   refuse('E-1: a key outside pr, agents and links', ['ollama.url', '"x"'], [/pr, agents|agents, links|pr\.|section/]);
-  refuse('a key that runs through a scalar', ['pr.version.deep', '1', '--shared'], [/not an object|scalar|is 1/]);
+  refuse('a key that runs through a scalar', ['pr.version.deep', '1', '--shared'], [/pr\.version is not a group/]);
   assert(fx.kg(['settings', 'set', 'pr.code_validator.required', 'true']).status === 0, 'a stricter-only key turned ON is allowed');
   assert(fx.kg(['settings', 'set', 'pr.target_branch', '"develop"', '--shared']).status === 0 && json(shared).pr.target_branch === 'develop', 'a locked key is allowed in the shared file');
   assert(fx.kg(['settings', 'set', 'pr.code_validator.required', 'false', '--shared']).status === 0, 'the team layer may turn a stricter-only key off (it defines the team value)');
@@ -137,7 +137,7 @@ try {
       assert(had && r.status === 0 && at() === undefined && (key !== 'modules.import_graph.path' || json(shared).modules.import_graph.command === 'madge'), `R-1: unset ${key}`, text(r));
     }
     writeFileSync(shared, JSON.stringify({ ...json(shared), modules: { ...json(shared).modules, import_graph: 'x' } })); // by hand: `set` refuses it
-    refuse('E-1: a key that runs through a text of modules', ['modules.import_graph.path', '"c"', '--shared'], [/not an object/]);
+    refuse('E-1: a key that runs through a text of modules', ['modules.import_graph.path', '"c"', '--shared'], [/F8 .*modules\.import_graph must be a group of settings/]);
     for (const key of ['modules.coverage', 'modules.impact', 'modules.import_graph', 'modules.import_graph.path']) {
       refuse(`R-2 / AC-2: ${key} without --shared is a locked key, fixed by --shared`, [key, '"x"'], [/locked key/, new RegExp(`kg settings set ${key.replaceAll('.', '\\.')} '"x"' --shared`)]);
     }
