@@ -464,12 +464,12 @@ async function partD(): Promise<void> {
     const log = (): number => (existsSync(join(o.kgDir, 'activity.log')) ? readFileSync(join(o.kgDir, 'activity.log'), 'utf-8').split('\n').filter(l => l.includes('pr_gate_bypass')).length : 0);
     const [bypassed, logged] = [readPacket(o.dir).gate_bypass.length, log()];
     const skip = await at(o, "x=$(git push # it's\n)\nKG_PR_GATE_SKIP=\"why\" git push");
-    check(skip.code === 0 && readPacket(o.dir).gate_bypass.length === bypassed + 1 && log() === logged + 1, 'E-15: a skip behind the comment: one record for the packet and one line in the activity log', `${j(skip)} ${readPacket(o.dir).gate_bypass.length - bypassed} ${log() - logged}`);
+    check(skip.code === 0 && j(readPacket(o.dir).gate_bypass.slice(bypassed).map(b => b.reason)) === j(['why', 'why']) && log() === logged + 1, 'E-15: a skip behind the comment: one record for each command text the readings find, and one line in the activity log', `${j(skip)} ${readPacket(o.dir).gate_bypass.length - bypassed} ${log() - logged}`);
 
     const records = () => readPacket(o.dir).gate_bypass.map(b => b.reason);
     let [had, lines] = [records().length, log()];
     const two = await at(o, 'KG_PR_GATE_SKIP="two" git push\nx=$(true # ) KG_PR_GATE_SKIP="one" git push\n)');
-    check(two.code === 0 && j(records().slice(had).sort()) === j(['one', 'two']) && log() === lines + 2, 'E-15: each reading has its own skip: two records and two lines in the activity log', `${j(two)} ${j(records().slice(had))} ${log() - lines}`);
+    check(two.code === 0 && j(records().slice(had).sort()) === j(['one', 'one', 'two']) && log() === lines + 2, 'E-15: each reading has its own skip: a record for each command text of a reading and two lines in the activity log', `${j(two)} ${j(records().slice(had))} ${log() - lines}`);
     [had, lines] = [records().length, log()];
     const worded = await at(o, 'x=$(true # ) KG_PR_GATE_SKIP="why" git push\n)\ngit push');
     check(worded.code === 2 && records().length === had && log() === lines, 'E-15: a skip word that only stands in a comment lets nothing through and is not recorded', `${j(worded)} ${records().length - had}`);
