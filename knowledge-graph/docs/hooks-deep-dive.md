@@ -57,6 +57,30 @@ For each Bash call the script first leaves the empty start mark `kg-shell-start-
 
 It is silent without a `pr` section unless the change flow is required. `KG_PR_GATE_SKIP=<reason>` bypasses the check once and records the reason. Details: `.claude/rules/pr-flow.md`.
 
+**Limits of the reading.** These pass without a check (the two order rows and the count row only change what kg knows about checked commands). The list names the forms known today: kg does not read the whole grammar of the shell.
+
+| Form | Reason |
+| --- | --- |
+| A broken or stored word: `git pu""sh`, also behind `-C` / `-c`; a word kept in a variable | The script asks for the plain words. A script that also undoes quotes needs 0.7 s for 2,000 characters. |
+| A comment inside `$(...)` with a quote or bracket, directly behind `)`, `\|`, `<`, `>` or a `(` that does not open the `$(` | kg cannot tell a comment there from a letter of a pattern, as in `[[ $title =~ (#[0-9]+) ]]`. |
+| A `#` behind a blank in a pattern inside `$(...)`: `$([[ $s == @(a #*) ]] && git push)` | To kg it is a comment, so the rest of that line inside the `$(...)` is not seen. |
+| A push joined by `&&` to a change back to draft across such a pattern: `gh pr ready --undo && x=$(...) && git push` may be refused | The second reading does not see the `&&` behind the pattern. The push passes in a call of its own. |
+| `case $x in a) git push;; esac`, and a `case` inside `$(...)` | kg does not read the grammar of `case`: the first bracket there opens nothing. |
+| A command behind `${name# #}` when the line also holds a `<<` with no findable end (a coded end mark, a shift in `$[...]`) | The first reading takes the `#` for a comment, the second stops at the `<<`. |
+| A command inside `$((` that the shell runs because it finds no calculation there | kg takes `$((` for a calculation. |
+| A `}` in quotes inside `"${...}"` (`"${t%"}"}"`) on a line with a comment inside `$(...)` that holds a quote or bracket | kg counts those braces without their quotes: what a quote means there depends on the sign in front (`%` or `:-`). 1 of 43,065 real calls holds such a brace, none with `$(` and `#`. |
+| A command inside `$(...)` in the lines of a text handed over with `<<` | The lines of a text are not read as commands. |
+| The order of a `$(...)` behind `<` or `>` | The shell runs it after the others of its step; kg lists it where it stands. |
+| The order of the commands when each reading alone misses another one | Each is checked, but no reading holds them all. |
+| How often an equal command runs when one `$(...)` holds a comment with a bracket and a text with a coded `$'...'` end mark | kg does not decode the mark, so two equal commands count as one. |
+| Merge or ready through `gh api` / `glab api` | Only opening a change is read from an api call. |
+| A change opened, merged or readied through `graphql` | kg does not read the query language. |
+| `GIT_DIR=` in front of the command | The command is judged by its folder. |
+| `--git-dir` naming a folder without files of its own (a server copy, the inner folder of a linked worktree) | It passes with a note, as the same folder behind `-C` does. |
+| A tab instead of a blank behind `gh pr` / `glab mr` | The script asks for the blank; none of 43,065 real calls has a tab. |
+| A git option git does not list today | The option list is closed, taken from git itself. |
+| A line refused before only because of a misread `#` now passes, also when a limit above hides a command in it | The misread was the only ground of the refusal. |
+
 ## Guards: `kg-tool-guard.sh`
 
 One PreToolUse registration for the KG calls with a rule or an agent id. A call that breaks a rule exits 2 with the reason on stderr; a store that breaks several rules gets the reasons of all of them in one refusal. The server checks the same six rules in the same words (`src/tools/guards.ts`), so they also hold without the hooks. The script still adds the per-helper-agent topics check, the agent id, and a refusal before the call leaves Claude Code. The server's differences: blank evidence (only spaces) is refused, and the topics list is judged per session part, which forgets it on restart.

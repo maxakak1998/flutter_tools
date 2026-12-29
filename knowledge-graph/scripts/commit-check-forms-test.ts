@@ -34,7 +34,7 @@ const kinds = (c: string): string[] => analyzeCommand(c).actions.map(a => a.kind
 const said = (c: string): string => j(analyzeCommand(c).actions.map((a: HookAction) => [a.kind, a.dir === '.' ? null : a.dir, a.branch, a.repo, a.draft, a.remote, a.refspecs, a.unjudged, a.commit, a.changeRef]));
 
 // ---------- the rows of R-1: [line, the plain line it must be read as] ----------
-const ONE_WORD = ['--no-pager', '-P', '-p', '--paginate', '--no-replace-objects', '--no-optional-locks', '--no-advice', '--literal-pathspecs', '--glob-pathspecs', '--no-lazy-fetch', '--exec-path=/x'];
+const ONE_WORD = ['--no-pager', '-P', '-p', '--paginate', '--no-replace-objects', '--no-optional-locks', '--no-advice', '--literal-pathspecs', '--glob-pathspecs', '--no-lazy-fetch', '--exec-path=/x', '--bare', '--noglob-pathspecs', '--icase-pathspecs'];
 const NEXT_WORD = ['-c a.b=c', '-C .', '--git-dir .git', '--work-tree .', '--namespace n', '--config-env a.b=HOME', '--attr-source HEAD', '--shallow-file f'];
 const SAME_WORD = ['--git-dir=.git', '--work-tree=.', '--namespace=n', '--config-env=a.b=HOME', '--attr-source=HEAD'];
 const QUOTED = ['-c "a.b=c d"', '-c a.b="c d"', '-C "."', '--work-tree "a b"', '--work-tree="a b"', '--namespace "a b"'];
@@ -176,6 +176,8 @@ function partA(): void {
   check(placeholder.length === 1 && placeholder[0].kind === 'open' && placeholder[0].repo === null, 'E-17: :owner/:repo is the repository of the folder', j(placeholder.map(a => [a.kind, a.repo])));
   check(j(kinds('gh api -f "a[]" repos/o/r/pulls')) === '["open"]', 'E-17: a field without = is a field', `[${kinds('gh api -f "a[]" repos/o/r/pulls')}]`);
   for (const line of ['gh api -h -X POST repos/o/r/pulls', 'gh api -X POST repos/o/r/pulls -f title=x --help', 'glab api -h -X POST projects/1/merge_requests']) check(kinds(line).length === 0, `E-17: ${j(line)} is nothing`, `[${kinds(line)}]`);
+  // `-h` behind a flag that takes a value is that value, also when the flag is the last of a bundle of short flags
+  for (const line of ['gh api -X POST repos/o/r/pulls -iq -h', 'gh api -X POST repos/o/r/pulls -q "-h"']) check(j(kinds(line)) === '["open"]', `E-17: ${j(line)} is one opened change`, `[${kinds(line)}]`);
   for (const line of DRAFTS) check(analyzeCommand(line).actions[0]?.draft === true, `E-8: ${j(line)} is a draft`, said(line));
 }
 

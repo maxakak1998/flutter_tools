@@ -211,7 +211,7 @@ function helpCall(words: string[], skip: number, valueFlags: string[]): boolean 
   for (let i = skip; i < words.length; i++) {
     const w = words[i];
     if (w === '--help' || w === '-h') return true;
-    if (valueFlags.includes(w)) i++;
+    if (valueFlags.includes(w) || shortFlagAt(w, valueFlags) === w.length - 1) i++;
   }
   return false;
 }
