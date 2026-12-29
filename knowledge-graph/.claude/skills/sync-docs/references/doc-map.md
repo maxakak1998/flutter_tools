@@ -21,7 +21,7 @@
 | `docs/mcp-server.md` | Layer 1: CLI, transport, startup, shutdown | Entry point path, startup lifecycle, CLI commands table |
 | `docs/tool-handlers.md` | Layer 2: Each tool handler's flow | Handler parameters, internal flows, result types |
 | `docs/engine.md` | Layer 3: Embedder, Retriever, Linker | Search pipeline steps, scoring weights, auto-link thresholds |
-| `docs/storage.md` | Layer 4: KuzuDB schema, CRUD, vector index | Table schemas, relation tables, column types, type aliases |
+| `docs/storage.md` | Layer 4: KuzuDB schema, CRUD, search by meaning | Table schemas, relation tables, column types, type aliases |
 | `docs/tools.md` | MCP tool reference (user-facing) | Tool count, parameter tables, return types, usage examples |
 | `docs/metadata.md` | Metadata schema reference | Field constraints, zod validation rules, normalization behavior |
 | `docs/claude-interaction.md` | ASCII diagrams of all flows | Architecture diagrams, project discovery, daemon lifecycle, store/query flows |

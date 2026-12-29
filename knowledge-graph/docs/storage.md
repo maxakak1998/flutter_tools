@@ -148,17 +148,15 @@ Note: Simplified example — the actual `getRelatedChunks()` implementation trav
 
 ---
 
-## Vector Index
+## Search by Meaning
 
-```cypher
-CALL CREATE_VECTOR_INDEX('Chunk', 'chunk_embedding_idx', 'embedding', metric := 'cosine')
-```
+The KuzuDB store compares the question with every stored vector: `1 - array_cosine_similarity(embedding, $vector)`, ordered by this distance and then by id, the first `k`. One private method, `nearest`, serves `vectorSearch` and `vectorSearchUnfiltered`. It is one statement, so it sees one state of the database: `updateChunk` replaces a note in a transaction that runs alone, and a search comes before or after it. The statement takes ids and distances first and reads the other columns only for the `k` notes found (reading them for all notes doubles the time). A note without a vector is left out. The time grows with the number of notes: 26 ms for 5,928 notes on an Apple M4.
 
-HNSW (Hierarchical Navigable Small World) index on the Chunk embedding column. Cosine metric. Enables efficient approximate nearest neighbor search.
+kg does not ask Kuzu's vector index (test: `scripts/vector-scan-test.ts`). Kuzu 0.11.3 does nothing in the index when a note is deleted and starts each search at the first note the index ever got. `updateChunk` with a new vector deletes a note and creates it again, so once the first note and the notes linked to it are gone, `QUERY_VECTOR_INDEX` returns no row, a new note gets no link, and it stays so.
 
-### Vector-Indexed Column Workaround
+### The Unused Index of an Old Database
 
-KuzuDB does not allow `SET` on vector-indexed columns. When a chunk's embedding changes (e.g., during evolve):
+A database made by an older kg holds the index `chunk_embedding_idx`; a new database has none. kg does not take it out: `DROP_VECTOR_INDEX` leaves the index object in the node table, a new `CREATE_VECTOR_INDEX` on that column is then refused, and after the next open the next new note ends the process with a segmentation fault. So the index stays in the file, unused, and the engine still adds new notes to it. While it is there, the engine refuses `SET` on the vector column, so a changed vector is stored this way:
 
 1. Save all existing relationships via `saveChunkRelations()`
 2. `DETACH DELETE` the old node
@@ -207,7 +205,7 @@ Daemon log lines: `KuzuStorage: checkpoint failed: <reason>`, `KuzuStorage: data
 
 ## Search Operations
 
-**vectorSearch**: `CALL QUERY_VECTOR_INDEX(...)` with post-filtering by domain/category/importance/layer/tags/min_confidence/lifecycle/since. Returns chunks sorted by cosine distance, nearest first: the query ends with `ORDER BY distance` (also in `vectorSearchUnfiltered`), because `QUERY_VECTOR_INDEX` returns its k hits in node order, where a node re-created by `updateChunk` comes last; first-hit callers such as the dedup check depend on the order (test: `scripts/vector-reembed-test.ts`). Note: The embedding column is not selected in vectorSearch results (for performance). Returned chunks have an empty embedding array (`flatRowToChunk` defaults to `[]`).
+**vectorSearch**: the `k` notes closest to the question ([Search by Meaning](#search-by-meaning)), then the filters on those `k` (domain/category/importance/layer/tags/min_confidence/lifecycle/since). Returns chunks sorted by cosine distance, nearest first and then by id (as `vectorSearchUnfiltered`); first-hit callers such as the dedup check depend on the order. The embedding column is not selected in vectorSearch results (for performance). Returned chunks have an empty embedding array (`flatRowToChunk` defaults to `[]`).
 
 **getRelatedChunks**: Variable-length path traversal across all 12 Chunk→Chunk relationship types. Configurable depth (function signature default 2, but the retriever always calls with depth 1).
 
@@ -237,13 +235,13 @@ Before a store (not of a decision or a bead), the embedding is computed and `vec
 Two helpers handle KuzuDB row format differences:
 
 - **rowToChunk**: Maps `c.*` or `related.*` prefixed columns (from MATCH queries)
-- **flatRowToChunk**: Maps unprefixed column aliases (from QUERY_VECTOR_INDEX)
+- **flatRowToChunk**: Maps unprefixed column aliases (from the search by meaning)
 
 ---
 
 ## Idempotent Schema Creation
 
-The `run()` helper catches "already exists" errors silently. This makes `initialize()` safe to call on an existing database — it won't fail on pre-existing tables or indices.
+The `run()` helper catches "already exists" errors silently. This makes `initialize()` safe to call on an existing database — it won't fail on pre-existing tables.
 
 ---
 
@@ -310,7 +308,6 @@ Uses `console.error` because `console.log` writes to stdout and would corrupt th
 - "Already exists" errors: silently ignored (idempotent schema creation)
 - Connection not initialized: throws immediately
 - Prepare failure: throws with KuzuDB error message
-- Vector index creation: wrapped in try-catch (may already exist)
 
 ---
 
@@ -340,7 +337,7 @@ A second SCHEMAFULL `session_state` table mirrors the KuzuDB SessionState table 
 | Record IDs | Plain strings | `RecordId` objects — `extractId()` strips table prefix |
 | Relation tables | UPPERCASE (e.g., `RELATES_TO`) | lowercase (e.g., `relates_to`) |
 | `REQUIRES` table | `REQUIRES` | `requires_rel` (reserved word) |
-| Vector search | `CALL QUERY_VECTOR_INDEX(...)` | `embedding <\|K, COSINE\|> $vec` KNN operator |
+| Vector search | `array_cosine_similarity` over every note | `embedding <\|K, COSINE\|> $vec` KNN operator |
 | Graph traversal | Variable-length Cypher path | Per-table outgoing+incoming queries with FETCH |
 | Row mapping | `rowToChunk` + `flatRowToChunk` (prefixed columns) | Single `rowToChunk` (flat objects) |
 
@@ -428,8 +425,8 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 #### KuzuDB (`storage/kuzu.ts`) — Default
 
 - **Embedding dimensions**: fixed at 1024 (`EMBEDDING_DIMENSIONS` in `types.ts`). Cast as `DOUBLE[1024]` in all create operations. Changing requires full DB migration.
-- **Vector index**: HNSW with cosine metric.
-- **Cannot SET vector-indexed columns**: `updateChunk()` works around this by saving relations → deleting node → re-creating with new embedding → restoring all relations.
+- **Search by meaning**: cosine distance to every note, no index ([Search by Meaning](#search-by-meaning)).
+- **Changed vector**: an old database refuses `SET` on the column (it has the unused vector index), so `updateChunk()` works by saving relations → deleting node → re-creating with new embedding → restoring all relations.
 - **Primary keys**: `Chunk.id` (STRING) — must be unique.
 - **Chunk defaults**: `layer` defaults to `'core-knowledge'`, `version` starts at 1, timestamps auto-set.
 - **Learning columns**: Added via ALTER TABLE migrations — `confidence`, `validation_count`, `refutation_count`, `last_validated_at`, `lifecycle`, `access_count`.
@@ -440,8 +437,8 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 - **Embedded mode**: Uses `@surrealdb/node` with `surrealkv://` protocol. No external server needed.
 - **Namespace/database**: `knowledge` / `graph`.
 - **Schema**: SCHEMAFULL `chunk` table with all 24 fields. `embedding` field is `array<float>`.
-- **Vector index**: HNSW with COSINE distance, 1024 dimensions (same as KuzuDB).
-- **No vector-indexed column limitation**: `updateChunk()` uses direct `UPDATE` — no workaround needed.
+- **Vector index**: HNSW with COSINE distance, 1024 dimensions.
+- **Changed vector**: `updateChunk()` uses direct `UPDATE` — no workaround needed.
 - **Record IDs**: SurrealDB returns `RecordId` objects (`chunk:uuid`). `extractId()` helper strips the table prefix.
 - **Reserved words**: `REQUIRES` is reserved in SurrealDB — mapped to `requires_rel` table internally.
 - **Relation tables**: 15 TYPE RELATION tables (FROM chunk TO chunk), mapped via `SURREAL_REL_TABLE`.

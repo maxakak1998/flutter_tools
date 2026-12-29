@@ -142,7 +142,7 @@ Claude Code <─stdio MCP─> client.ts <─HTTP JSON-RPC─> daemon.ts <──>
 │  Confidence scoring + temporal decay               │
 ├──────────────────────────────────────────────────┤
 │       Layer 4: Storage (src/storage/kuzu.ts)       │
-│  KuzuDB: graph + vector (HNSW, cosine, 1024 dims) │
+│  KuzuDB: graph + vector (cosine, 1024 dims)       │
 │  1 node table · 15 relationship tables             │
 └──────────────────────────────────────────────────┘
 ```
@@ -167,7 +167,7 @@ knowledge-graph/
 │   │   ├── linker.ts        # Auto-linking by similarity + suggested relations
 │   │   └── confidence.ts    # Confirmation/refutation formulas, temporal decay
 │   ├── storage/
-│   │   └── kuzu.ts          # KuzuDB schema, CRUD, vector search, indices
+│   │   └── kuzu.ts          # KuzuDB schema, CRUD, vector search
 │   ├── tools/
 │   │   ├── store.ts         # Store handler (dedup, embed, create, link, near notes)
 │   │   ├── query.ts         # Query passthrough to retriever
@@ -352,6 +352,6 @@ CLI flags and env vars override the config file:
 - [Tool Handlers](docs/tool-handlers.md) — Each tool handler's flow and behavior
 - [Tool Reference](docs/tools.md) — Tool parameter specs and examples
 - [Knowledge Engine](docs/engine.md) — Embedder, Retriever, Linker, Confidence
-- [Storage](docs/storage.md) — KuzuDB schema, CRUD, vector index, graph schema
+- [Storage](docs/storage.md) — KuzuDB schema, CRUD, search by meaning, graph schema
 - [Metadata Schema](docs/metadata.md) — Metadata standards for knowledge operations
 - [Claude Interaction Guide](docs/claude-interaction.md) — Full interaction flows between Claude Code and the MCP server

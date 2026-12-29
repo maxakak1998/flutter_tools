@@ -61,7 +61,7 @@ async function partA(): Promise<void> {
     const listed = (await s.listChunks({ category: 'issue' }, 100)).find(c => c.id === 'a2');
     assert(listed?.issue_approval === APPROVAL, 'listChunks maps the column');
   });
-  // separate storage: the HNSW index returns nothing after a delete-and-recreate in the same session (existing Kuzu behaviour)
+  // a separate storage that holds this one chunk
   await withStorage('kg-approval-a2-', async (s) => {
     await s.createChunk(issueChunk('a3', { issue_approval: APPROVAL }));
     const hit = (await s.vectorSearchUnfiltered(ONE, 5)).find(r => r.chunk.id === 'a3');

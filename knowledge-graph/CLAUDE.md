@@ -83,7 +83,7 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
   engine/linker.ts    → auto-link by vector similarity, match suggested_relations
   engine/confidence.ts → confirmation/refutation formulas, temporal decay
   storage/interface.ts → IStorage abstraction + backend factory
-  storage/kuzu.ts     → KuzuDB backend (HNSW vector index, cosine, 1024 dims)
+  storage/kuzu.ts     → KuzuDB backend (cosine search over every note, 1024 dims)
   storage/surreal.ts  → SurrealDB backend (embedded mode via @surrealdb/node)
   tools/*.ts          → 8 tool handlers
   src/pr/*.ts         → change flow (module M10): daemon-less `kg change` / `kg settings`, no calls to a host or model

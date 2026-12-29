@@ -9,7 +9,7 @@ options:
   - {id: A, summary: "Call the default engine directly everywhere", pros: ["less code"], cons: ["engine change touches every handler"]}
   - {id: B, summary: "One storage interface with a factory for each engine", pros: ["handlers are engine-agnostic","second engine is opt-in"], cons: ["lowest common denominator of features"]}
 chosen: B
-consequences: ["KuzuDB is the default and SurrealDB is opt-in","KuzuDB cannot set an indexed vector, so an update recreates the node"]
+consequences: ["KuzuDB is the default and SurrealDB is opt-in","An old KuzuDB database cannot set its indexed vector, so an update recreates the node"]
 evidence: ["scripts/regression-test.ts"]
 supersedes: null
 superseded_by: null

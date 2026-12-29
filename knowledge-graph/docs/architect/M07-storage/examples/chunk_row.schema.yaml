@@ -3,7 +3,7 @@ chunk_row:
   id: {type: "uuid", key: true}
   content: {type: "string"}
   summary: {type: "string"}
-  embedding: {type: "list<number>", description: "1024 numbers, cosine index"}
+  embedding: {type: "list<number>", description: "1024 numbers"}
   layer: {type: "string"}
   category: {type: "string"}
   confidence: {type: "number"}

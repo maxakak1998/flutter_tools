@@ -55,7 +55,7 @@ const isEmbedding = (v: unknown): v is number[] => Array.isArray(v) && v.length 
  * `[1, 4.6e18]` (proven 2026-12-15, dogfood item 27). A vector in which some components are integral and others not was therefore
  * stored as garbage, and a search among such vectors ordered ties arbitrarily (the CI failure of governing-rules-test Part B:
  * rules at 90 degrees are `[6e-17, 1, 0, ...]`). Real embeddings have no exact integers but the first component or the query could,
- * so every integral component is moved by one unit of double precision, which keeps the whole list DOUBLE. The change is far below the float32 the index keeps.
+ * so every integral component is moved by one unit of double precision, which keeps the whole list DOUBLE. The change is far below the error of a distance.
  */
 export function asDoubleList(v: number[]): number[] {
   return v.map(x => (Number.isInteger(x) ? (x === 0 ? Number.MIN_VALUE : x + Math.sign(x) * Math.abs(x) * Number.EPSILON) : x));
@@ -91,7 +91,6 @@ export class KuzuStorage implements IStorage {
     if (existsSync(wal) && statSync(wal).size > 0) this.writesSinceCheckpoint = CHECKPOINT_EVERY_WRITES - 1;
 
     await this.createSchema();
-    await this.createIndices();
     log('KuzuStorage initialized at', this.dbPath);
   }
 
@@ -439,17 +438,6 @@ export class KuzuStorage implements IStorage {
 
   }
 
-  private async createIndices(): Promise<void> {
-    try {
-      await this.run(
-        "CALL CREATE_VECTOR_INDEX('Chunk', 'chunk_embedding_idx', 'embedding', metric := 'cosine')",
-      );
-    } catch (e) {
-      passOn(e);
-      // Index may already exist
-    }
-  }
-
   // === Chunk CRUD ===
 
   async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links' | 'verdicts'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links' | 'verdicts'>>): Promise<string> {
@@ -666,7 +654,7 @@ export class KuzuStorage implements IStorage {
   }
 
   private async replaceChunk(id: string, updates: Partial<StoredChunk>): Promise<void> {
-    // KuzuDB does not allow SET on vector-indexed columns.
+    // In an old database the column has Kuzu's vector index, and the engine refuses to SET it.
     // Workaround: save relations, delete node, re-insert, restore relations.
     const existing = await this.getChunk(id);
     if (!existing) throw new Error(`Chunk not found: ${id}`);
@@ -965,37 +953,7 @@ export class KuzuStorage implements IStorage {
     k: number,
     filters?: QueryFilters,
   ): Promise<Array<{ chunk: StoredChunk; distance: number }>> {
-    // Vector search returns node and distance
-    // Note: QUERY_VECTOR_INDEX doesn't support cast() in parameterized form,
-    // so we pass the embedding directly as a $emb parameter.
-    const rows = await this.queryParams(
-      `CALL QUERY_VECTOR_INDEX('Chunk', 'chunk_embedding_idx', $emb, $k)
-       RETURN node.id AS id, node.sync_id AS sync_id, node.content AS content, node.summary AS summary,
-              node.source AS source, node.category AS category,
-              node.domain AS domain, node.importance AS importance, node.layer AS layer,
-              node.keywords AS keywords,
-              node.entities AS entities, node.tags AS tags, node.created_at AS created_at,
-              node.updated_at AS updated_at, node.version AS version,
-              node.confidence AS confidence, node.validation_count AS validation_count,
-              node.refutation_count AS refutation_count, node.last_validated_at AS last_validated_at,
-              node.lifecycle AS lifecycle, node.access_count AS access_count,
-              node.issue_ref AS issue_ref, node.issue_status AS issue_status,
-              node.issue_priority AS issue_priority, node.blocked_by AS blocked_by,
-              node.attachment_refs AS attachment_refs,
-              node.issue_approval AS issue_approval,
-              node.bead_links AS bead_links,
-              node.verdicts AS verdicts,
-              node.sync_extra AS sync_extra,
-              distance
-       ORDER BY distance`,
-      { emb: embedding, k },
-    );
-
-    const results = rows.map((r) => ({
-      chunk: this.flatRowToChunk(r),
-      distance: r.distance as number,
-    }));
-
+    const results = await this.nearest(embedding, k);
     return results.filter((r) => matchesFilters(r.chunk, filters));
   }
 
@@ -1004,33 +962,41 @@ export class KuzuStorage implements IStorage {
     embedding: number[],
     k: number,
   ): Promise<Array<{ chunk: StoredChunk; distance: number }>> {
+    return this.nearest(embedding, k);
+  }
+
+  /**
+   * The `k` notes closest to `embedding`: it is compared with every stored vector. Kuzu's vector index is not asked: it
+   * can return no row for good once notes were deleted (docs/storage.md). One statement, so it sees one state of the
+   * database. The other columns are read for the `k` notes only: reading them for all notes doubles the time.
+   */
+  private async nearest(embedding: number[], k: number): Promise<Array<{ chunk: StoredChunk; distance: number }>> {
     const rows = await this.queryParams(
-      `CALL QUERY_VECTOR_INDEX('Chunk', 'chunk_embedding_idx', $emb, $k)
-       RETURN node.id AS id, node.sync_id AS sync_id, node.content AS content, node.summary AS summary,
-              node.source AS source, node.category AS category,
-              node.domain AS domain, node.importance AS importance, node.layer AS layer,
-              node.keywords AS keywords,
-              node.entities AS entities, node.tags AS tags, node.created_at AS created_at,
-              node.updated_at AS updated_at, node.version AS version,
-              node.confidence AS confidence, node.validation_count AS validation_count,
-              node.refutation_count AS refutation_count, node.last_validated_at AS last_validated_at,
-              node.lifecycle AS lifecycle, node.access_count AS access_count,
-              node.issue_ref AS issue_ref, node.issue_status AS issue_status,
-              node.issue_priority AS issue_priority, node.blocked_by AS blocked_by,
-              node.attachment_refs AS attachment_refs,
-              node.issue_approval AS issue_approval,
-              node.bead_links AS bead_links,
-              node.verdicts AS verdicts,
-              node.sync_extra AS sync_extra,
+      `MATCH (c:Chunk) WHERE c.embedding IS NOT NULL
+       WITH c.id AS cid, 1 - array_cosine_similarity(c.embedding, cast($emb, 'DOUBLE[${EMBEDDING_DIMENSIONS}]')) AS distance
+       ORDER BY distance, cid LIMIT $k
+       MATCH (n:Chunk) WHERE n.id = cid
+       RETURN n.id AS id, n.sync_id AS sync_id, n.content AS content, n.summary AS summary,
+              n.source AS source, n.category AS category,
+              n.domain AS domain, n.importance AS importance, n.layer AS layer,
+              n.keywords AS keywords,
+              n.entities AS entities, n.tags AS tags, n.created_at AS created_at,
+              n.updated_at AS updated_at, n.version AS version,
+              n.confidence AS confidence, n.validation_count AS validation_count,
+              n.refutation_count AS refutation_count, n.last_validated_at AS last_validated_at,
+              n.lifecycle AS lifecycle, n.access_count AS access_count,
+              n.issue_ref AS issue_ref, n.issue_status AS issue_status,
+              n.issue_priority AS issue_priority, n.blocked_by AS blocked_by,
+              n.attachment_refs AS attachment_refs,
+              n.issue_approval AS issue_approval,
+              n.bead_links AS bead_links,
+              n.verdicts AS verdicts,
+              n.sync_extra AS sync_extra,
               distance
-       ORDER BY distance`,
+       ORDER BY distance, id`,
       { emb: embedding, k },
     );
-
-    return rows.map((r) => ({
-      chunk: this.flatRowToChunk(r),
-      distance: r.distance as number,
-    }));
+    return rows.map((r) => ({ chunk: this.flatRowToChunk(r), distance: r.distance as number }));
   }
 
   async getRelatedChunks(chunkId: string, depth = 2): Promise<StoredChunk[]> {
@@ -1330,7 +1296,7 @@ export class KuzuStorage implements IStorage {
   }
 
   async updateSessionState(id: string, updates: Partial<SessionStateRow>): Promise<void> {
-    // No vector-indexed column — safe to use SET directly (the cheap path).
+    // The table has no vector index — safe to use SET directly (the cheap path).
     const setClauses: string[] = ['s.updated_at = $updated_at'];
     const params: Record<string, unknown> = {
       id,

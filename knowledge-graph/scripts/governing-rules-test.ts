@@ -118,8 +118,8 @@ async function partB(): Promise<void> {
   const s = await createStorage('kuzu', join(root, 'knowledge'));
   try {
     // The rules sit at distinct angles (71..79 degrees), never at one shared vector: the query is the hit's own vector, so the hit is
-    // the exact nearest neighbour; eight identical vectors beside it left the approximate vector index free to miss the hit on some
-    // machines (CI runner: the query returned a rule, not the hit). Every rule still scores well below the hit (cos 71 deg = 0.33).
+    // the exact nearest neighbour; when kg asked Kuzu's approximate vector index, eight identical vectors beside it could miss the hit
+    // on some machines (CI runner: the query returned a rule, not the hit). Every rule still scores well below the hit (cos 71 deg = 0.33).
     const hit = await mk(s, 'hit', { category: 'insight', deg: 0 });
     const R1 = await mk(s, 'r1', { confidence: 0.5, deg: 71 });
     const R5 = await mk(s, 'r5', { confidence: 0.9, deg: 72 });

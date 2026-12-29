@@ -1,7 +1,7 @@
 /**
  * Give back the space a kuzu database file holds but no longer uses (dogfood 10 item 56, bead knowle-fe7z0tg).
  *
- * Why: kuzu refuses SET on the vector column, so updateChunk deletes and re-creates the row (`src/storage/kuzu.ts`
+ * Why: an old database (one with the vector index) refuses SET on the vector column, so updateChunk deletes and re-creates the row (`src/storage/kuzu.ts`
  * updateChunk, about 173 KB per rewrite) and the file never shrinks. On a copy, 1,187 MB rebuilt to 24.8 MB with every row.
  * The rebuild is EXPORT DATABASE, IMPORT DATABASE into a new file, then a swap. It is slow (the import alone
  * took 53 s on that copy, the daemon's start wait is 15 s), so a person runs it in `kg compact`, its own process, under a
@@ -22,7 +22,7 @@ import type { Connection, Database, QueryResult } from 'kuzu';
 /**
  * The doctor warns when the file is over BOTH limits. 100 MB: below it the file is cheap whatever its content. 250 KB a chunk:
  * a healthy database holds about 20 KB a chunk (24.8 MB for 1,212 chunks on the measured copy, with sessions, attachments and
- * the vector index), and the grown one held about 1,000 KB a chunk, so 250 KB is far from both.
+ * the vector index of an older kg), and the grown one held about 1,000 KB a chunk, so 250 KB is far from both.
  */
 export const COMPACT_WARN_MIN_BYTES = 100 * 1024 * 1024;
 export const COMPACT_WARN_BYTES_PER_CHUNK = 250 * 1024;

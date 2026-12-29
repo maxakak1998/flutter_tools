@@ -10,7 +10,7 @@ purpose: "Reads and writes chunks, links, session state and attachments behind o
 responsibilities:
   does:
     - "Offer one storage interface over two database engines"
-    - "Search embeddings with a vector index"
+    - "Find the stored notes closest to an embedding"
     - "Save, update and delete chunks with their links"
     - "Hold session state and attachment rows"
     - "Rebuild the database file to give back freed space"

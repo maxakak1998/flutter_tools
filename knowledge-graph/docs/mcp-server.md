@@ -131,7 +131,7 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
    ├─ Instantiate: KuzuStorage, Embedder, Retriever, Linker, EventBus
    ├─ Health check Ollama (GET /api/tags, verify configured model)
    │   └─ If fails: log warning, continue (embedding will fail until Ollama ready)
-   └─ Initialize storage (create dirs, load vector extension, create schema/indices)
+   └─ Initialize storage (create dirs, load vector extension, create schema)
        └─ If fails: log error, process.exit(1)
 3. Create DashboardServer (hosts API routes + SSE)
 4. Register dashboard triggers for query, store, evolve, validate, promote
@@ -254,7 +254,6 @@ Storage init (in createCore):
 ├─ new Connection(db) + init()
 ├─ INSTALL/LOAD vector extension
 ├─ Create schema (idempotent)
-├─ Create indices (idempotent)
 └─ Any failure? → log error, process.exit(1)
 ```
 

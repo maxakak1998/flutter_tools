@@ -37,7 +37,7 @@ export class Retriever {
    *
    * Pipeline:
    * 1. Embed query via Ollama
-   * 2. Vector search (KuzuDB HNSW index)
+   * 2. Vector search (the storage backend's nearest notes)
    * 3. Entity/keyword boost from top hits
    * 4. Graph traversal from top vector hits
    * 5. Merge, deduplicate, rerank
