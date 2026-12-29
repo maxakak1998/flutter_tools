@@ -302,7 +302,7 @@ function partB(): void {
   assert(points.every(p => added.includes(p)), 'R-10: each point is there', points.filter(p => !added.includes(p)).join(' | '));
   assert(!/github|gitlab|bitbucket|actions|\bgh\b|\bglab\b/i.test(added), 'R-10: it names no code host', added);
   assert(read('.claude/skills/kg-work/SKILL.md') === skill, 'R-10: the installed copy is the same file');
-  // the kg-work file of the base (149e4c88), so `kg init` updates an unchanged installed copy instead of keeping it as edited
+  // the kg-work file of the newest release (env/live, 149e4c88), so `kg init` updates an unchanged installed copy instead of keeping it as edited
   const manifest = JSON.parse(read('artifacts.json')) as Record<string, unknown>;
   const entry = Object.values(manifest).flat().find(e => typeof e === 'object' && !!e && (e as { source?: string }).source === 'skills/kg-work/SKILL.md') as { previous?: string[] } | undefined;
   assert(!!entry?.previous?.includes('5ad880d9e4eb'), 'R-10: the previous list of kg-work holds the released file\'s hash', JSON.stringify(entry?.previous));
