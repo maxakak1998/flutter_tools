@@ -19,7 +19,7 @@ class Refusal extends Error {
 const refuse = (line: string): never => { throw new Refusal([line]); };
 
 /** The log part, with no call outside: the joined commit of the checkout, the PASS lines, and one line per file not proven. */
-export function judge(log: string, files: string[]): { joined: string | null; passes: string[]; problems: string[] } {
+function judge(log: string, files: string[]): { joined: string | null; passes: string[]; problems: string[] } {
   let joined: string | null = null;
   const suite: string[] = [];
   let begun = false;
