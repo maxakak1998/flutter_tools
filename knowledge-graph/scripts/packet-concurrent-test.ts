@@ -350,7 +350,7 @@ async function partA(): Promise<void> {
     edit(g.dir, p => { p.origin_diff_hashes = []; });
     let said = '';
     try { await proofRun(g, `require('fs').writeFileSync(${JSON.stringify(packetFile(g.dir))}, '{ half');`); } catch (e) { said = (e as Error).message; }
-    assert(said.includes(packetFile(g.dir)) && readFileSync(packetFile(g.dir), 'utf-8') === '{ half', 'E-11: a packet.json that does not parse is named in the error and left as it is', said || 'no error');
+    assert(said.includes(packetFile(g.dir)) && said.includes('| fix: ') && readFileSync(packetFile(g.dir), 'utf-8') === '{ half', 'E-11: a packet.json that does not parse is named in the error, with what to do, and left as it is', said || 'no error');
   });
 }
 
@@ -548,6 +548,25 @@ require('module').syncBuiltinESMExports();\n`);
     } finally { h.kill(); for (const g of made) g.cleanup(); }
   });
 
+  await withPacket('E-23 both saves of the side step fail', async g => {
+    edit(g.dir, p => { p.ticks = { 'T-1.1': { ...tickOf(), steps_open: true }, 'T-4.1': tickOf() }; });
+    const todo = join(g.dir, 'TODO.md');
+    writeFileSync(todo, readFileSync(todo, 'utf-8').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
+    const o = await open(g);
+    const server = createServer((req, res) => {
+      res.end(JSON.stringify(req.url === '/health' ? { status: 'ok', project_id: o.project.projectId } : { result: { created: [], updated: [], skipped: '' } }));
+    });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    const h = holder();
+    try {
+      writeFileSync(join(g.kgDir, 'daemon.port'), String((server.address() as AddressInfo).port));
+      writeFileSync(lockOf(g.dir), `${h.pid}\n`);
+      const r = await steps.sideSyncSteps(o, 's-steps');
+      const lines = r.info.filter(x => x.includes('is locked by another kg command'));
+      assert(r.synced && lines.length === 1, 'E-23: with a held lock and two saves to make, the side step says it on one line', `${r.synced} ${r.info.join(' / ')}`);
+    } finally { h.kill(); server.close(); }
+  });
+
   await withPacket('E-23 a broken packet.json in the side step', async g => {
     edit(g.dir, p => { p.ticks = { 'T-4.1': tickOf() }; });
     const todo = join(g.dir, 'TODO.md');
@@ -555,7 +574,7 @@ require('module').syncBuiltinESMExports();\n`);
     const o = await open(g);
     writeFileSync(packetFile(g.dir), '{ half');
     const r = await steps.sideSyncSteps(o, '');
-    assert(r.info.some(x => x.includes(packetFile(g.dir)) && x.startsWith(`packet ${g.id}: `) && x.includes('| fix: ') && !x.includes('\n')) && readFileSync(packetFile(g.dir), 'utf-8') === '{ half', 'E-23: a packet.json that is broken when the side step writes: one line names it, no throw, the file is left', r.info.join(' / '));
+    assert(r.info.some(x => x.includes(packetFile(g.dir)) && x.includes('| fix: ') && !x.includes('\n')) && readFileSync(packetFile(g.dir), 'utf-8') === '{ half', 'E-23: a packet.json that is broken when the side step writes: one line names it, no throw, the file is left', r.info.join(' / '));
     let said = '';
     try { await syncSteps(o, ''); } catch (e) { said = (e as Error).message; }
     assert(said.includes(packetFile(g.dir)), 'E-11: where the step sync is the command itself it ends with the error', said || 'no error');

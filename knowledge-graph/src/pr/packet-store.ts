@@ -66,7 +66,7 @@ export class PacketLookupError extends Error {
 
 export function readPacket(dir: string): PacketJson {
   try { return JSON.parse(readFileSync(join(dir, PACKET_FILE), 'utf-8')) as PacketJson; }
-  catch (e) { throw new PacketLookupError(`${join(dir, PACKET_FILE)} does not parse: ${(e as Error).message}`, 'unreadable'); }
+  catch (e) { throw new PacketLookupError(`${join(dir, PACKET_FILE)} does not parse: ${(e as Error).message.split('\n')[0]} | fix: repair or restore that file, then run the command again`, 'unreadable'); }
 }
 
 export function writePacket(dir: string, p: PacketJson): void {

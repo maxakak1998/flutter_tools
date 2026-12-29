@@ -53,13 +53,9 @@ export async function sideSyncSteps(o: Opened, sessionId: string): Promise<Steps
  */
 export async function syncSteps(o: Opened, sessionId: string, override?: StepSpec[], failed?: string[]): Promise<StepsSync> {
   const save = (write: () => void): void => {
+    if (failed?.length) return; // one line, one wait: the next step sync makes both saves
     try { write(); }
-    catch (e) {
-      if (!failed) throw e;
-      const why = (e as Error).message.split('\n')[0];
-      // the lock error names the packet and what to do already
-      failed.push(why.includes('| fix: ') ? why : `packet ${o.packet.id}: ${why} | fix: repair that file, then kg change todo sync`);
-    }
+    catch (e) { if (!failed) throw e; failed.push((e as Error).message.split('\n')[0]); }
   };
   let steps = override;
   if (!steps) {
