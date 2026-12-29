@@ -6,10 +6,11 @@ import { packetDiffHash } from '../diff-hash.js';
 import { runLint, fullTemplateCheck } from '../lint.js';
 import { slotStates, urgentLine, reviewLine, settingsSourceLine, nextStepLine } from '../status.js';
 import { resumeList, resumeLine, resumeHeader } from '../resume.js';
-import { openPacket } from '../packet-store.js';
+import { currentBranch, openPacket } from '../packet-store.js';
 import { readBead } from '../bead.js';
 import { verdictLine, repeatNotice } from '../validate.js';
-import { validatorNextLine } from '../validation-rules.js';
+import { validatorNextLine, rulesV } from '../validation-rules.js';
+import { earlyStatusLine, openedPlanHash, readEarlyHeader } from '../early-read.js';
 import { listRows, formatRow } from '../pr-list.js';
 import { EXIT, out, err, startDir, parseFlags, requireAdopted, openParsed, type Handler } from './shared.js';
 
@@ -59,6 +60,13 @@ export const commands: Record<string, Handler> = {
     const beadSha = (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null;
     const vl = verdictLine(o, sd, beadSha);
     if (vl) out(vl);
+    // only while the full check is ahead for a change that is still on its branch; from a folder on another branch the packet's
+    // branch is read, not that folder's HEAD
+    let own = sd;
+    if (currentBranch(o.project.workDir) !== o.packet.branch) {
+      try { own = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet, `refs/heads/${o.packet.branch}`); } catch { own = null; }
+    }
+    if (own && !own.empty && !own.merged && ['V1', 'V2'].includes(rulesV(o, own, beadSha)[0]?.rule ?? '')) out(earlyStatusLine(readEarlyHeader(o.dir), own, openedPlanHash(o, beadSha)));
     const again = repeatNotice(o);
     if (again) out(again);
     const next = validatorNextLine(o, sd, beadSha);

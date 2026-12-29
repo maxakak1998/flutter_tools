@@ -36,6 +36,7 @@ owns:
   - "src/pr/commands/**"
   - "src/pr/diff-hash.ts"
   - "src/pr/effects.ts"
+  - "src/pr/early-read.ts"
   - "src/pr/config.ts"
   - "src/pr/settings.ts"
   - "src/pr/known-settings.ts"

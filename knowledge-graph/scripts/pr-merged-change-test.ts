@@ -27,6 +27,7 @@ import { fileURLToPath } from 'url';
 import { copyGoodPacket, epicDescription, fakeReviews, FIX_TITLE, makeGoodPacketCopy, withRefs, writeBead, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
 import { commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { answer } from './fixtures/validation-answer.js';
+import { early } from './fixtures/early-read-run.js';
 import { writeExe } from './fixtures/exe.js';
 import { runGate, packetHash } from '../src/pr/gate.js';
 import { runExport } from '../src/pr/export.js';
@@ -278,6 +279,12 @@ async function partA1(): Promise<void> {
 async function partA2(): Promise<void> {
   await withScene('E-3', async s => {
     s.merge();
+    const answers = join(s.g.repo.tmp, 'answers.json');
+    const verdict = s.text('verdict.json');
+    writeFileSync(answers, JSON.stringify([early()]));
+    const read = await s.check(s.g.root, { early: true });
+    assert(read.exit === 0 && read.runs === 1 && read.text.includes(`early read of ${s.head.slice(0, 7)}: nothing found`) && s.text('verdict.json') === verdict, 'a change merged with a merge commit: the early read reads the merged commits, as the check does', read.text);
+    writeFileSync(answers, JSON.stringify([answer()]));
     await editCheckPass(s, 'E-3, R-5, R-6', 'in the main folder');
     gitc(s.g.root, 'branch', '-D', s.g.branch);
     await editCheckPass(s, 'E-3, R-5, R-6', 'after the branch was deleted');
