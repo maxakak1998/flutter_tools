@@ -57,13 +57,13 @@ For each Bash call the script first leaves the empty start mark `kg-shell-start-
 
 It is silent without a `pr` section unless the change flow is required. `KG_PR_GATE_SKIP=<reason>` bypasses the check once and records the reason. Details: `.claude/rules/pr-flow.md`.
 
-**Limits of the reading.** These pass without a check (the two order rows and the count row only change what kg knows about checked commands). The list names the forms known today: kg does not read the whole grammar of the shell.
+**Limits of the reading.** Most of these pass without a check. Some rows are different: they are about the order or the number of commands kg did check, or about a needless refusal. The list names the forms known today: kg does not read the whole grammar of the shell.
 
 | Form | Reason |
 | --- | --- |
 | A broken or stored word: `git pu""sh`, also behind `-C` / `-c`; a word kept in a variable | The script asks for the plain words. A script that also undoes quotes needs 0.7 s for 2,000 characters. |
 | A comment inside `$(...)` with a quote or bracket, directly behind `)`, `\|`, `<`, `>` or a `(` that does not open the `$(` | kg cannot tell a comment there from a letter of a pattern, as in `[[ $title =~ (#[0-9]+) ]]`. |
-| A `#` behind a blank in a pattern inside `$(...)`: `$([[ $s == @(a #*) ]] && git push)` | To kg it is a comment, so the rest of that line inside the `$(...)` is not seen. |
+| A `#` behind a blank in a pattern, inside `$(...)` or outside: `[[ $s == @(a #*) ]] && git push` | To kg it is a comment, so the rest of that line is not seen (inside `$(...)`, up to its end). |
 | A push joined by `&&` to a change back to draft across such a pattern: `gh pr ready --undo && x=$(...) && git push` may be refused | The second reading does not see the `&&` behind the pattern. The push passes in a call of its own. |
 | `case $x in a) git push;; esac`, and a `case` inside `$(...)` | kg does not read the grammar of `case`: the first bracket there opens nothing. |
 | A command behind `${name# #}` when the line also holds a `<<` with no findable end (a coded end mark, a shift in `$[...]`) | The first reading takes the `#` for a comment, the second stops at the `<<`. |
