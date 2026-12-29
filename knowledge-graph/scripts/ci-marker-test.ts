@@ -263,6 +263,15 @@ async function partA(): Promise<void> {
     } finally { g.cleanup(); }
   }
 
+  {
+    const g = await packet();
+    try {
+      capture(g, `${marker(head(g))}\n`, { exit: 1, old: true });
+      const rec = newest(g);
+      assert(rec.ci_run === '42' && proofState(rec, rec.diff_hash).state === 'failed', 'R-7: the marker with exit 1 recorded as old-code proof: failed', JSON.stringify(proofState(rec, rec.diff_hash)));
+    } finally { g.cleanup(); }
+  }
+
   console.error('\n== R-11: records of the released kg ==');
   {
     const dir = mkdtempSync(join(tmpdir(), 'kg-cim-old-'));
@@ -301,7 +310,7 @@ function partB(): void {
   console.error('\n== R-12: the docs ==');
   const lines = (f: string) => read(f).split('\n').filter(l => /ci-proof|ci-run/.test(l)).join('\n');
   for (const f of ['docs/testing.md', 'docs/key-files.md', 'docs/cli.md', '.claude/rules/pr-flow.md']) {
-    const missing = ['scripts/ci-proof.ts', 'GitHub', 'ci-run: <run number> <full commit>', '126', 'run here'].filter(p => !lines(f).includes(p));
+    const missing = ['scripts/ci-proof.ts', 'GitHub', 'ci-run: <run number> <full commit>', '126', 'run here', 'flaky'].filter(p => !lines(f).includes(p));
     assert(missing.length === 0, `R-12: ${f} names the script, the host, the marker, the code and when to run here`, missing.join(' | '));
   }
 }

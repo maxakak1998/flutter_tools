@@ -667,6 +667,8 @@ export function proofState(p: RunRecord, hash: string | null, head?: string): Pr
   const what = `${p.kind} ${p.id}`;
   if (p.old_code && p.kind === 'run') {
     const e = p.exit_code;
+    // a CI proof says which tests passed on a commit; its failing exit code is the wrapper's, not a test that failed on the old code
+    if (p.ci_run && e !== 0) return { state: 'failed', reason: `old-code run ${p.id} is a CI proof with exit ${e}: it shows no failing test` };
     if (e === 0) return { state: 'failed', reason: `old-code run ${p.id} exit 0: the test passed on the old code` };
     if (e === 126 || e === 127) return { state: 'failed', reason: `old-code run ${p.id} exit ${e}: the command did not start` };
     if (e >= 128) return { state: 'failed', reason: `old-code run ${p.id} exit ${e}: the run was stopped or did not end normally` };
