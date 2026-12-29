@@ -545,9 +545,10 @@ async function cleaningThrows(): Promise<void> {
   const db = dbIn('d-clean');
   const stuck = `${db}.compact-new.shadow`;
   let act = true;
+  let mode = 0;
   const s = new Store(db, { deps: { step: (name: string) => {
     if (name !== 'imported' || !act) return;
-    mkdirSync(stuck); writeFileSync(join(stuck, 'file'), 'x'); chmodSync(stuck, 0o500);
+    mkdirSync(stuck); writeFileSync(join(stuck, 'file'), 'x'); mode = statSync(stuck).mode; chmodSync(stuck, 0o500);
     throw new Error('refused here');
   } } });
   await s.initialize();
@@ -559,7 +560,7 @@ async function cleaningThrows(): Promise<void> {
   try { w = await wrong(s, want); } catch (e) { w = msg(e); }
   assert(logged(REFUSED, from) && existsSync(stuck) && !w, 'R-5: when the cleaning of a refused attempt throws as well, the old file is in use again with every note', `${w} ${logs.slice(from).join(' | ')}`);
   act = false;
-  chmodSync(stuck, 0o700);
+  chmodSync(stuck, mode);
   const mod = await compactMod();
   await s.close();
   const res = await mod.compactDatabase(db);
