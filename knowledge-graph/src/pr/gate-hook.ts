@@ -28,6 +28,20 @@ function backtickEnd(s: string, from: number): number {
   return -1;
 }
 
+/** Index of the quote that closes a `$'...'` piece whose text starts at `from` (a backslash takes the next character with it), or the length of `s`. */
+function ansiEnd(s: string, from: number): number {
+  let j = from;
+  while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
+  return Math.min(j, s.length);
+}
+
+/** The length of a run of `$` at `i` that stands directly before a `'`, else 0. Read in pairs from the left: odd = the last opens `$'...'`. */
+function dollarsBeforeQuote(s: string, i: number): number {
+  let j = i;
+  while (s[j] === '$') j++;
+  return s[j] === "'" ? j - i : 0;
+}
+
 /** End of a double-quoted run that starts after its opening mark (index just past the closing mark), or -1. */
 function dqEnd(s: string, from: number): number {
   let j = from;
@@ -42,46 +56,118 @@ function dqEnd(s: string, from: number): number {
   return -1;
 }
 
-/** Index of the `)` that closes a substitution whose text starts at `from`, or -1: skips quotes, escapes, nested brackets and heredoc bodies. */
+/**
+ * The text opened by the `<<` at `i`: the end mark is the word behind it, read as the shell reads a word (quotes and the
+ * backslashes the shell removes left out). `body` is null when no word stands there; `end` is the index past the word.
+ */
+function hereDoc(s: string, i: number): { body: { tag: string; strip: boolean } | null; end: number } {
+  let j = i + 2;
+  const strip = s[j] === '-';
+  if (strip) j++;
+  while (s[j] === ' ' || s[j] === '\t' || s.startsWith('\\\n', j)) j += s[j] === '\\' ? 2 : 1;
+  const start = j;
+  let tag = '';
+  while (j < s.length && !' \t\n;&|<>()'.includes(s[j])) {
+    const c = s[j];
+    if (c === '\\') { if (s[j + 1] !== '\n') tag += s[j + 1] ?? ''; j += 2; continue; }
+    const n = c === '$' ? dollarsBeforeQuote(s, j) : 0;
+    if (n > 1) { const plain = n - n % 2; tag += s.slice(j, j + plain); j += plain; continue; } // `$$'E'` ends at `$$E`
+    if (c === '$' && s[j + 1] === '"') { j++; continue; }
+    if (c === '$' && s[j + 1] === "'") { const e = ansiEnd(s, j + 2); tag += s.slice(j + 2, e); j = e + 1; continue; }
+    if (c === "'") { const k = s.indexOf("'", j + 1); const e = k === -1 ? s.length : k; tag += s.slice(j + 1, e); j = e + 1; continue; }
+    if (c === '"') {
+      for (j++; j < s.length && s[j] !== '"'; j++) {
+        if (s[j] === '\\' && j + 1 < s.length && '$`"\\\n'.includes(s[j + 1])) { if (s[++j] === '\n') continue; }
+        tag += s[j];
+      }
+      j++; continue;
+    }
+    tag += c; j++;
+  }
+  return { body: j > start ? { tag, strip } : null, end: j };
+}
+
+/** Index past the `))` that closes the arithmetic opened by the `((` at `i`, or -1 when these are two plain brackets. */
+function arithEnd(s: string, i: number): number {
+  let depth = 0;
+  for (let j = i + 2; j < s.length; j++) {
+    if (s[j] === '(') depth++;
+    else if (s[j] === ')') {
+      if (depth === 0) return s[j + 1] === ')' ? j + 2 : -1;
+      depth--;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Index past the end line of a text that starts at `from`, or -1 when no line is the end mark: the caller stops
+ * reading there. This stands in for a reader of each form of arithmetic and of each rare end mark.
+ * With `bracket` (inside `$(...)`) a line that is the end mark with `)` directly behind it ends the text too: the index is that `)`.
+ */
+function textEnd(s: string, from: number, h: { tag: string; strip: boolean }, bracket = false): number {
+  let j = from;
+  for (;;) { // a text that ends in a line end has one more, empty line
+    const nl = s.indexOf('\n', j);
+    const line = s.slice(j, nl === -1 ? s.length : nl);
+    const next = nl === -1 ? s.length : nl + 1;
+    const text = h.strip ? line.replace(/^\t+/, '') : line;
+    if (text === h.tag) return next;
+    if (bracket && text.startsWith(h.tag + ')')) return nl === -1 ? s.length - text.length + h.tag.length : nl - text.length + h.tag.length;
+    if (nl === -1) return -1;
+    j = next;
+  }
+}
+
+/** Thrown by `parenEnd`: kg cannot tell where a text in the substitution ends, so it cannot tell where the substitution ends. */
+class NoEnd extends Error {}
+
+/** Index of the `)` that closes a substitution whose text starts at `from`, or -1: skips quotes, escapes, nested brackets and texts. */
 function parenEnd(s: string, from: number): number {
   let depth = 1;
   let j = from;
   const bodies: { tag: string; strip: boolean }[] = [];
+  const none = (): number => { if (s.includes('<<', from)) throw new NoEnd(); return -1; }; // without a `)` a text may have hidden it, in whatever bracket or quote it stands
+  let noText = 0; // up to here (arithmetic, a comment) `<<` opens no text
+  let braces = 0; // open `${`: a `#` in there starts no comment
+  let wordStart = from; // where a word surely starts: first, or behind a blank, line end or `; & | (` that this loop took as itself
   while (j < s.length) {
     const c = s[j];
     if (c === '\\') { j += 2; continue; }
-    if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return -1; j = k + 1; continue; }
-    if (c === '"') { const k = dqEnd(s, j + 1); if (k === -1) return -1; j = k; continue; }
-    if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return -1; j = k + 1; continue; }
+    if (c === '$') {
+      const n = dollarsBeforeQuote(s, j);
+      if (n % 2) { const k = ansiEnd(s, j + n + 1); if (k === s.length) return none(); j = k + 1; continue; }
+      if (n) { j += n; continue; }
+      if (s[j + 1] === '{') { braces++; j += 2; continue; }
+    }
+    if (c === '}' && braces) braces--;
+    if (c === '#' && !braces && j === wordStart) { const nl = s.indexOf('\n', j); noText = Math.max(noText, nl === -1 ? s.length : nl); }
+    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2); if (k === -1) return none(); j = k + 1; continue; }
+    if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return none(); j = k + 1; continue; }
+    if (c === '"') { const k = dqEnd(s, j + 1); if (k === -1) return none(); j = k; continue; }
+    if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return none(); j = k + 1; continue; }
+    if (c === '(' && s[j + 1] === '(') noText = Math.max(noText, arithEnd(s, j));
+    if (s.startsWith('<<<', j)) { j += 3; continue; }
     if (c === '(') depth++;
     else if (c === ')') { depth--; if (depth === 0) return j; }
-    else if (c === '<' && s[j + 1] === '<' && s[j + 2] !== '<') {
-      let k = j + 2;
-      const strip = s[k] === '-';
-      if (strip) k++;
-      while (s[k] === ' ' || s[k] === '\t') k++;
-      let tag = '';
-      const q = s[k];
-      if (q === "'" || q === '"') { const e = s.indexOf(q, k + 1); tag = s.slice(k + 1, e === -1 ? s.length : e); k = e === -1 ? s.length : e + 1; }
-      else while (k < s.length && /[A-Za-z0-9_.-]/.test(s[k])) { tag += s[k]; k++; }
-      if (tag) bodies.push({ tag, strip });
-      j = k; continue;
+    else if (c === '<' && s[j + 1] === '<' && j >= noText) {
+      const h = hereDoc(s, j);
+      if (h.body) bodies.push(h.body);
+      j = h.end; continue;
     } else if (c === '\n') {
       j++;
       while (bodies.length) {
-        const h = bodies.shift() as { tag: string; strip: boolean };
-        while (j < s.length) {
-          const nl = s.indexOf('\n', j);
-          const line = s.slice(j, nl === -1 ? s.length : nl);
-          j = nl === -1 ? s.length : nl + 1;
-          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.tag) break;
-        }
+        const end = textEnd(s, j, bodies.shift() as { tag: string; strip: boolean }, true);
+        if (end === -1) throw new NoEnd();
+        j = end;
       }
+      wordStart = j;
       continue;
     }
+    if (' \t;&|('.includes(c)) wordStart = j + 1;
     j++;
   }
-  return -1;
+  return none();
 }
 
 /** A substitution that starts at `i` (`$(`, a backtick, `<(` or `>(`): its raw text, its inner text and the index past it; null when there is none or it has no end. */
@@ -102,15 +188,22 @@ function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boole
   return null;
 }
 
+/** The one question about a rest kg cannot read: with its quotes and backslashes out, can it hold a push, a commit or a change? */
+function mayChange(rest: string): boolean {
+  const s = rest.replace(/\\\n/g, '').replace(/['"\\]/g, '');
+  return (s.includes('git') && /push|commit/.test(s)) || (/gh|glab/.test(s) && /create|new|ready|merge|update|accept|api/.test(s));
+}
+
 /** Words that may stand before a command and before its bracket: `if (git push); then` has a bracket at the start of its command. */
 const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'];
 
 /**
  * Split at `&&`, `||`, `;`, `|`, `&` and line ends, outside quotes and outside heredoc bodies;
  * drop redirections (`2>&1`, `> f`, `<f`), and drop a shell comment (an unquoted `#` that starts a word, to the line end).
- * A heredoc body is text, never a command.
+ * A heredoc body is text, never a command. At a text without an end line the reading stops: the rest, from the command that
+ * holds the `<<` on, is left out, and `refuse` is called when `mayChange` says so.
  */
-export function splitSegments(cmd: string): Segment[] {
+export function splitSegments(cmd: string, refuse: () => void = () => {}): Segment[] {
   const segs: Segment[] = [];
   let words: string[] = [];
   let cur = '';
@@ -121,7 +214,10 @@ export function splitSegments(cmd: string): Segment[] {
   let opens = 0;
   let closes = 0;
   let plain = 0; // `(` kept as text inside a word (`$((1+2))`, an unclosed `$(`, `f()`): its `)` is text too
-  const heredocs: { tag: string; strip: boolean }[] = [];
+  const heredocs: { tag: string; strip: boolean; start: number; kept: number }[] = [];
+  let arith = 0; // up to here `<<` is a shift
+  let stopped = false; // at a text without an end line
+  let start = 0; // where the command that is read now begins
   let i = 0;
   const flushWord = (): void => {
     if (!inWord) return;
@@ -137,25 +233,39 @@ export function splitSegments(cmd: string): Segment[] {
       env[w.slice(0, eq)] = w.slice(eq + 1);
     }
     if (words.length || Object.keys(env).length || subs.length || opens || closes) { segs.push({ words, env, sep: nextSep, subs, opens, closes }); nextSep = ''; }
-    words = []; subs = []; opens = 0; closes = 0; plain = 0;
+    words = []; subs = []; opens = 0; closes = 0; plain = 0; start = i;
+  };
+  /** kg cannot read on: the command that is read now, or the first one whose text still waits, and all behind it are not read. */
+  const giveUp = (): void => {
+    const from = heredocs[0] ?? { start, kept: segs.length };
+    if (mayChange(cmd.slice(from.start))) refuse();
+    stopped = true; segs.length = from.kept; words = []; subs = []; opens = 0; closes = 0; cur = ''; inWord = false;
   };
   const skipHeredocBodies = (): void => {
     while (heredocs.length) {
-      const h = heredocs.shift() as { tag: string; strip: boolean };
-      while (i < cmd.length) {
-        const nl = cmd.indexOf('\n', i);
-        const line = cmd.slice(i, nl === -1 ? cmd.length : nl);
-        i = nl === -1 ? cmd.length : nl + 1;
-        if ((h.strip ? line.replace(/^\t+/, '') : line) === h.tag) break;
-      }
+      const end = textEnd(cmd, i, heredocs[0]);
+      if (end === -1) { giveUp(); return; }
+      heredocs.shift();
+      i = start = end; // a text that ended belongs to no later rest
     }
   };
-  while (i < cmd.length) {
+  /** `readSub`; when kg cannot tell where the substitution ends it gives up (`stopped` is set) and this is null. */
+  const subAt = (at: number, process: boolean): ReturnType<typeof readSub> => {
+    try { return readSub(cmd, at, { dollar: true, backtick: true, process }); }
+    catch (e) { if (!(e instanceof NoEnd)) throw e; giveUp(); return null; }
+  };
+  while (i < cmd.length && !stopped) {
     const c = cmd[i];
     if (c === '\\' && i + 1 < cmd.length) {
       if (cmd[i + 1] !== '\n') { cur += cmd[i + 1]; inWord = true; }
       i += 2; continue;
     }
+    const dollars = c === '$' ? dollarsBeforeQuote(cmd, i) : 0;
+    if (dollars % 2) {
+      const end = ansiEnd(cmd, i + dollars + 1);
+      cur += '$'.repeat(dollars) + cmd.slice(i + dollars + 1, end); inWord = true; i = end + 1; continue;
+    }
+    if (dollars) { cur += '$'.repeat(dollars); inWord = true; i += dollars; continue; } // the quote is read next: a plain one
     if (c === "'") {
       const j = cmd.indexOf("'", i + 1);
       const end = j === -1 ? cmd.length : j;
@@ -165,33 +275,31 @@ export function splitSegments(cmd: string): Segment[] {
       let j = i + 1;
       while (j < cmd.length && cmd[j] !== '"') {
         if (cmd[j] === '\\' && j + 1 < cmd.length) { cur += cmd[j + 1]; j += 2; continue; }
-        const sub = readSub(cmd, j, { dollar: true, backtick: true, process: false });
+        const sub = subAt(j, false);
         if (sub) { cur += sub.raw; subs.push(sub.inner); j = sub.end; continue; }
+        if (stopped) break;
         cur += cmd[j]; j++;
       }
+      if (stopped) break;
       inWord = true; i = j + 1; continue;
     }
-    const sub = readSub(cmd, i, { dollar: true, backtick: true, process: true });
+    const sub = subAt(i, true);
+    if (stopped) break;
     if (sub) { cur += sub.raw; subs.push(sub.inner); inWord = true; i = sub.end; continue; }
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
     if (c === '#' && !inWord) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
+    if (c === '(' && cmd[i + 1] === '(') arith = Math.max(arith, arithEnd(cmd, i));
     if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
-      flushWord();
-      let j = i + 2;
-      let strip = false;
-      if (cmd[j] === '-') { strip = true; j++; }
-      while (cmd[j] === ' ' || cmd[j] === '\t') j++;
-      let tag = '';
-      const q = cmd[j];
-      if (q === "'" || q === '"') { const k = cmd.indexOf(q, j + 1); tag = cmd.slice(j + 1, k === -1 ? cmd.length : k); j = k === -1 ? cmd.length : k + 1; }
-      else while (j < cmd.length && /[A-Za-z0-9_.-]/.test(cmd[j])) { tag += cmd[j]; j++; }
-      if (tag) heredocs.push({ tag, strip });
-      i = j; continue;
+      if (i < arith) { cur += '<<'; inWord = true; i += 2; continue; }
+      if (inWord && /^\d+$/.test(cur)) { cur = ''; inWord = false; } else flushWord(); // `0<<E`: the number belongs to the sign
+      const h = hereDoc(cmd, i);
+      if (h.body) heredocs.push({ ...h.body, start, kept: segs.length });
+      i = h.end; continue;
     }
     if (c === '>' || c === '<' || (c === '&' && cmd[i + 1] === '>')) {
       if (inWord && /^\d+$/.test(cur)) { cur = ''; inWord = false; } else flushWord();
-      i += c === '&' ? 2 : 1;
+      i += c === '&' ? 2 : cmd.startsWith('<<<', i) ? 3 : 1; // `<<<` is one sign: the word behind it is input
       if (cmd[i] === '>') i++;
       if (cmd[i] === '&') { i++; while (/[0-9-]/.test(cmd[i] ?? '')) i++; continue; }
       dropNext = true; continue;
@@ -208,6 +316,7 @@ export function splitSegments(cmd: string): Segment[] {
     if (c === ' ' || c === '\t') { flushWord(); i++; continue; }
     cur += c; inWord = true; i++;
   }
+  if (!stopped && heredocs.length) { flushSeg(); skipHeredocBodies(); } // `<<` in the last line
   flushSeg();
   return segs;
 }

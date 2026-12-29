@@ -7,11 +7,15 @@
  *   Part D: the ready record is written by a mark-ready the hook lets through, never by an export. R-5, R-6, R-7.
  *   Part E: the S3 line and the two skills name the way out. R-9, R-10.
  *   Part F: an old branch without the change-flow section gets a way out that works. R-11, E-7.
+ *   Part G: where a text given with `<<<` or `<<` ends, with a table bash itself runs (bead knowle-86grcro). R-1 to R-5.
  * Every check line starts with its R or E id.
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { join } from 'path';
-import { writeFileSync, readFileSync, mkdirSync, chmodSync, statSync } from 'fs';
+import { writeFileSync, readFileSync, mkdirSync, mkdtempSync, rmSync, chmodSync, statSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { tmpdir } from 'os';
+import { writeExe } from './fixtures/exe.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
@@ -262,7 +266,287 @@ async function partF(): Promise<void> {
   }
 }
 
+/** The end marks of E-2: the word behind `<<`, and the line that ends the text. */
+const MARKS: [string, string][] = [
+  ["E'F'", 'EF'], ['\\E', 'E'], ['"E F"', 'E F'], ['E\\F', 'EF'], [`'E'"F"`, 'EF'], ["'E\\F'", 'E\\F'], ['"E\\F"', 'E\\F'], ["$'EF'", 'EF'], ['E\\\nF', 'EF'], ["''", ''],
+];
+/** The words of E-1 and E-4: what stands behind `<<<`. */
+const WORDS = ['"x"', 'x', 'x <<< y', '"$(git push)"', '$(git push)', `"'$(git push)'"`, '"`git push`"', '`git push`', `"'\`git push\`'"`, "'$(git push)'", '"\\$(git push)"', "'`git push`'", '"\\`git push\\`"'];
+const JOINS = [';', '&&', '||', '|', '&', '\n'];
+
+/** Every opening with every end mark or word and every join. The text holds a merge; a push joins the opening line and a commit follows. */
+function table(): { line: string; join: string; noEnd?: boolean }[] {
+  const rows: { line: string; join: string; noEnd?: boolean }[] = [];
+  for (const join of JOINS) {
+    for (const [mark, end] of MARKS) {
+      rows.push({ join, line: `cat <<${mark} ${join} git push\ngh pr merge 1\n${end}\ngit commit -m a` });
+      rows.push({ join, line: `cat <<-${mark} ${join} git push\n\tgh pr merge 1\n\t${end}\ngit commit -m a` });
+    }
+    for (const w of WORDS) rows.push({ join, line: `cat <<< ${w} ${join} gh pr merge 1\ngit commit -m a` });
+  }
+  // the bash 3.2 of macOS ends a `$(...)` at a `)` inside a text and runs nothing there; bash 5 and zsh run the push, so that line has no row
+  for (const [, line] of PUSH_LINES) if (!line.includes('cat <<E\n)')) rows.push({ join: ';', line });
+  for (const line of NOEND_PUSH) rows.push({ join: ';', line, noEnd: true });
+  rows.push({ join: ';', line: 'git commit -F - 0<<E\nE' });
+  // rows only where the bash 3.2 of macOS and bash 5 run the same: `$$(` is a syntax error, a line with an open quote stops bash,
+  // and 3.2 runs nothing behind an apostrophe in a text inside `$(...)`
+  for (const [, line] of MORE_LINES) if (!line.includes('$$(') && !line.includes('echo "a\n') && !line.includes("don't\nEOF)")) rows.push({ join: ';', line });
+  for (const join of JOINS) for (const line of JOINED.filter(l => l.startsWith(`cat <<< x ${join} `))) rows.push({ join, line });
+  return rows;
+}
+
+/** E-7: kg takes the sign for a text, or does not decode the end mark, so no line ends it: refused. */
+const NOEND_PUSH = [
+  'echo $[1<<2]\ngit push', 'a[1<<2]=3\ngit push', 'echo ${x:1<<2}\ngit push', 'echo ${a[1<<2]}\ngit push', "cat <<$'E\\tF'\nx\nE\tF\ngit push",
+];
+
+/** E-7 to E-10, and the two places where a sign or a piece must not hide the next line: each is judged as bash runs it. */
+const PUSH_LINES: [string, string][] = [
+  ['E-7', "x=$(cat <<'EOF'\nhi\nEOF)\ngit push"],
+  ['E-8', '0<<E git push\nx\nE'], ['E-8', 'git push origin main 3<<E\nE'],
+  ['E-9', "cat <<< $'it\\'s done'; git push"], ['E-9', "echo $'it\\'s'; git push"], ['E-9', `echo "$(echo $'it\\'s'; git push)"`], ['E-9', "echo $'a\\\\'; git push"], ['E-9', `echo "cost $'"; git push`],
+  ['E-10', 'echo "$(cat <<A $(echo x\n)\ntext\nA\ngit push)"'], ['E-10', 'echo "$(echo ${x# #} ; cat <<E\n)\nE\ngit push)"'],
+  ['R-5', 'echo $((1 << 2))\ngit push\n2'], ['R-5', 'echo "$(echo $((1 << 2))\ngit push\n2\n)"'], ['R-7', "echo $$'a\\'; git push"],
+];
+
+/** E-11 to E-13: each line with what kg judges in it. */
+const MORE_LINES: [string, string, string[]][] = [
+  ['E-11', `git commit -m "$(cat <<'EOF'\nmsg\nEOF)"\ngit push\ngh pr create --body "$(cat <<'EOF'\nbody\nEOF\n)"`, ['commit', 'push', 'open']],
+  ['E-11', "x=$(cat <<'EOF'\ndon't\nEOF)\ngit push", ['push']],
+  ['E-12', 'cat <<A\ngit push\nA\necho $[1<<2]', []],
+  ['E-12', "cat <<$$'E'\nx\n$$E\ngit push", ['push']],
+  ['E-13', 'echo "$(true # <<X\ngit push)"\nX', ['push']],
+  ['E-13', 'echo $$(git push)', ['push']],
+  ['E-13', 'echo "$(true # <<X\necho hi)"\nX\n# 1) push\ngit push', ['push']],
+  ['E-13', "echo $$$'it\\'s'; git push", ['push']],
+  ['E-13', "echo $$'a'; git push", ['push']],
+  ['E-13', "grep 'x$' f; git push", ['push']],
+  ['E-13', 'echo "cost $"; git push', ['push']],
+  ['E-14', 'git push; cat <<E\nhello', ['push']],
+  ['R-4', 'echo "$(cat <<< "$(git push)")"', ['push']], ['R-4', 'echo "$(cat <<< `git push`)"', ['push']], ['R-4', 'echo "$(cat <<< \'$(git push)\')"', []],
+  ['E-2', "x=$(git commit -F - <<''\n)", ['commit']],
+  ['E-2', "x=$(git commit -F - <<''\nabc\n)\ngit push", ['commit', 'push']],
+  ['E-2', "x=$(cat <<''\n)\ngit push", ['push']],
+  ['E-2', 'echo "$(cat <<\'\'\n)"\ngit push', ['push']],
+];
+
+/** E-15, and `<<-` and two texts inside `$(...)`. No table rows: the bash 3.2 of macOS ends a `$(...)` at a `)` inside a text. */
+const INNER_LINES: [string, string, string][] = [
+  ['E-15', 'echo "$(cat $(dirname x)#y <<E\n:)\nE\ngit push)"', 'push'],
+  ['E-15', 'echo "$(cat a\\ #y <<E\n:)\nE\ngit push)"', 'push'],
+  ['E-15', 'echo "$(cat $((1+1))#y <<E\n:)\nE\ngit push)"', 'push'],
+  ['E-15', 'echo "$(true; #y <<E\n:)"\ngit push\nE', 'push'],
+  ['E-15', 'echo "$(true #y <<E\n:)"\ngit push\nE', 'push'],
+  ['E-15', 'echo "$(true\n#y <<E\n:)"\ngit push\nE', 'push'],
+  ['E-5', 'echo "$(cat <<-E\n\tgit push\n\tE\ngh pr merge 1)"', 'merge'],
+  ['E-5', 'echo "$(cat <<A <<B\ngit push\nA\ngit push\nB\ngh pr merge 1)"', 'merge'],
+];
+
+/** A text whose end line kg does not find (`<<$'E\tF'`, not decoded), with an apostrophe in it: what stands behind is the rest. */
+const BEHIND = "cat <<$'E\\tF'\ndon't\nE\tF\n";
+/** E-16: rests that can hold a push, a commit or a merge. */
+const MAY = [
+  'git push', 'git -C /src/gh push', 'git -C commit push', 'git -c a="x" -C commit push', '/usr/bin/git push', 'git \\\npush', 'gi\\\nt push', 'git pu""sh', 'bash -c "git push"',
+  'git commit -m "a\nb" && git push', 'x=$(git push\n)', 'gh pr -R cli/git merge 36', 'gh pr new', 'glab mr update 3 --description "x" --ready', 'glab mr accept 3', 'gh api -X post repos/o/r/pulls', '# git push',
+];
+/** R-1: each of the three commands behind a `<<<` with each join. */
+const JOINED: string[] = JOINS.flatMap(j => ['git push', 'git commit -m a', 'gh pr merge 1'].map(c => `cat <<< x ${j} ${c}`));
+
+/** E-17: the text of an earlier command still waits when a later bracket cannot be closed. */
+const WAITING = 'git push <<A; echo "$(cat <<$\'E\\tF\'\nx\nE\tF\n)"';
+
+/** E-12, E-14, E-17, and a rest inside a `bash -c` line: each is refused. */
+const REFUSED: [string, string][] = [
+  ['E-12', 'cat <<A\ngit push\nA\necho $[1<<2]\ngit push'],
+  ['E-14', 'git push; git commit <<X -m a'],
+  ['E-2', "cat <<E'F'\ngit push"], ['E-2', 'git commit -F - <<E\nx'],
+  ['R-8', 'echo `cat <<X\ngit push`'],
+  ['E-17', 'echo "$(cat <<$\'E\\tF\'\n:)\nE\tF\ngit push\n)"'], ['E-17', 'git commit -m "$(cat <<$\'E\\tF\'\ntext\nE\tF\n)"'], ['E-17', 'echo $(git push) $(cat <<X'],
+  ['E-17', 'echo $[1<<$(git push)]'], ['E-17', 'echo $[1<<`git push`]'],
+  ['E-17', 'echo "$(echo $(cat <<E\nx\nE\n) # it\'s\ngit push)"'],
+  ['E-17', 'out="$(git commit -m "$(cat <<\'EOF\'\nmsg\nEOF\n)" # don\'t sign\ngit push)"'],
+  ['E-17', WAITING], ['E-17', 'echo "$(echo \'a << b\' # it\'s\ngit push)"'], ['E-17', 'echo $(cat <<< x; git push'],
+  ['E-17', "bash -c 'cat <<X\ngit push'"], ['E-17', 'echo $(echo $[1<<2]\ngit push\n)'],
+];
+
+const count = (l: string[], k: string) => l.filter(x => x === k).length;
+const KINDS = ['push', 'merge', 'commit'];
+
+function partG(): void {
+  console.error('\n📋 Part G: where a text ends');
+  const refused = (c: string): boolean => analyzeCommand(c).noEnd === true;
+  const is = (id: string, c: string, want: string[]) => {
+    const got = acts(c).map(a => a.kind);
+    check(!refused(c) && JSON.stringify(got) === JSON.stringify(want), `${id}: ${JSON.stringify(c)} is [${want.join(', ')}]`, show(c));
+  };
+  const no = (id: string, c: string) => check(refused(c), `${id}: ${JSON.stringify(c)} is refused`, show(c));
+  is('E-1', 'cat <<< "x"; git push', ['push']);
+  is('E-1', 'cat <<<x && gh pr merge 1', ['merge']);
+  is('E-1', 'cat 0<<< x; git push', ['push']);
+  is('E-1', 'cat <<< x\ngit commit -m a', ['commit']);
+  is('E-1', 'cat <<< x <<< y; git push', ['push']);
+  is('E-1', 'git push <<< x', ['push']);
+  check(acts('git push <<< x')[0]?.refspecs.length === 0, 'E-1: git push <<< x names no branch', show('git push <<< x'));
+  for (const [mark, end] of MARKS) is('E-2', `cat <<${mark}\ngit push\n${end}\ngh pr merge 1`, ['merge']);
+  is('E-2', "cat <<-E'F'\n\tgit push\n\tEF\ngh pr merge 1", ['merge']);
+  is('E-3', "cat <<E'F' && git push\ngh pr merge 1\nEF", ['push']);
+  is('E-3', "cat <<A <<'B'; git push\ngh pr merge 1\nA\ngh pr merge 1\nB", ['push']);
+  for (const w of ['"$(git push)"', '$(git push)', `"'$(git push)'"`, '"`git push`"', '`git push`', `"'\`git push\`'"`]) is('E-4', `cat <<< ${w}`, ['push']);
+  for (const w of ["'$(git push)'", '"\\$(git push)"', "'`git push`'", '"\\`git push\\`"']) is('E-4', `cat <<< ${w}`, []);
+  is('E-5', 'echo "$(cat <<< x; git push)"', ['push']);
+  is('E-5', 'echo $(cat <<< ")"; git push)', ['push']);
+  for (const [mark, end] of MARKS) {
+    is('E-5', `echo "$(cat <<${mark}\ngit push\n${end}\ngh pr merge 1)"`, ['merge']);
+    is('E-5', `echo $(cat <<${mark}\ngit push )\n${end}\ngh pr merge 1)`, ['merge']);
+  }
+  is('E-6', '$((1 << 2))', []);
+  is('E-6', 'echo "a <<< b"; git push', ['push']);
+  is('E-6', '# <<< x\ngit push', ['push']);
+  for (const [id, line] of PUSH_LINES) is(id, line, ['push']);
+  const named = acts('git push origin main 3<<E\nE')[0]?.refspecs.map(r => r.src);
+  check(JSON.stringify(named) === '["main"]', 'E-8: a number before << names no branch', JSON.stringify(named));
+  is('E-8', 'git commit -F - 0<<E\nE', ['commit']);
+  const paths = acts('git commit -F - 0<<E\nE')[0]?.commit?.paths;
+  check(JSON.stringify(paths) === '[]', 'E-8: a number before << is no path', JSON.stringify(paths));
+  for (const [id, line, want] of MORE_LINES) is(id, line, want);
+  for (const [id, line, want] of INNER_LINES) is(id, line, [want]);
+  for (const line of JOINED) is('R-1', line, [line.endsWith('git push') ? 'push' : line.endsWith('1') ? 'merge' : 'commit']);
+  for (const line of NOEND_PUSH) no('E-7', line);
+  for (const [id, line] of REFUSED) no(id, line);
+  for (const line of MAY) no('E-16', BEHIND + line);
+  for (const line of ['git status; git log --oneline', 'echo hi', 'gh pr view 3']) is('E-16', BEHIND + line, []);
+  is('E-17', 'echo "$[1<<$(git push)]"', ['push']);
+  is('E-17', 'cat <<A', []);
+  is('E-17', 'echo "$(echo $(cat <<E\nx\nE\n) # it\'s\nls)"', []);
+  is('E-17', 'echo "$(echo \'a << b\' # it\'s\nls)"', []);
+  is('R-8', 'echo $(cat <<X\nhello', []);
+  is('R-8', 'git push; echo $(cat <<X\nhello', ['push']);
+  is('R-8', 'echo `cat <<X\nhello`', []);
+  for (const [name, line] of [['20,000 lines without an end line', `cat <<X\n${'git status\n'.repeat(20000)}`], ['400 open substitutions with a text', '$(cat <<X '.repeat(400)]]) {
+    const from = process.cpuUsage(); // processor time: a busy machine does not stretch it
+    acts(line);
+    const used = process.cpuUsage(from);
+    check(used.user + used.system < 1_000_000, `E-20: ${name} are read in less than a second`, `${(used.user + used.system) / 1000} ms`);
+  }
+  // R-5 past one line: a `<<` in arithmetic or in a comment opens no text, so the next line is judged
+  is('R-5', 'echo $((1 << 2))\ngit push', ['push']);
+  is('R-5', '((x = 1 << 2))\ngit push', ['push']);
+  is('R-5', 'echo $((1 << $n))\ngit push', ['push']);
+  is('R-5', 'echo "$(echo $((1 << 2))\ngit push)"', ['push']);
+  is('R-5', 'echo "$(true # <<X\ngit push)"', ['push']);
+  is('R-5', 'echo $((1 + $(git push)))', ['push']);
+  is('R-5', '((cat <<A\ngit push\nA\n) )', []);
+
+  // the table against bash: a stand-in git and gh write down that they ran
+  const dir = mkdtempSync(join(tmpdir(), 'kg-here-'));
+  try {
+    const log = join(dir, 'ran');
+    writeExe(join(dir, 'git'), '#!/bin/sh\n[ "$1" = --version ] || echo "$1" >> "$RAN"\n');
+    writeExe(join(dir, 'gh'), '#!/bin/sh\n[ "$1" = --version ] || echo "$2" >> "$RAN"\n');
+    const bad: string[] = [];
+    const rows = table();
+    for (const { line, join: j, noEnd } of rows) {
+      if (noEnd) { if (!refused(line)) bad.push(`${JSON.stringify(line)} is marked "no end mark for kg" and not refused`); continue; }
+      writeFileSync(log, '');
+      const r = spawnSync('bash', ['-c', `${line}\nwait`], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RAN: log }, stdio: 'ignore', timeout: 20000 });
+      const ran = readFileSync(log, 'utf-8').split('\n').filter(Boolean);
+      const got: string[] = acts(line).map(a => a.kind);
+      const unsure = j === '&&' || j === '||'; // kg does not know the first answer
+      const wrong = r.error || refused(line) || KINDS.some(k => count(got, k) < count(ran, k) || (!unsure && count(got, k) > count(ran, k)));
+      if (wrong) bad.push(`${JSON.stringify(line)} bash [${ran}] kg [${got}]`);
+    }
+    check(bad.length === 0, `E-2: all ${rows.length} lines of the table are judged as bash runs them (R-1, R-2, R-3)`, `${bad.length} wrong, first: ${bad.slice(0, 8).join(' | ')}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const NO_END_LINE = 'kg-pr-gate: kg cannot tell where the text behind << ends, and what follows may push, commit, or open, update or merge a change | fix: write the end mark on a line of its own, or run that command in a call of its own';
+
+/** E-18: the refusal through the hook itself. */
+async function partGHook(): Promise<void> {
+  console.error('\n📋 Part G: the refusal through the hook');
+  const g = await makeGoodPacketCopy();
+  const o = await makeGoodPacketCopy();
+  const sess = await makeGoodPacketCopy();
+  const bare = mkdtempSync(join(tmpdir(), 'kg-noproject-'));
+  try {
+    const deps = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const run = (command: string, cwd = g.root) => hookDecision({ command, cwd, sessionId: '' }, deps);
+    const line = 'cat <<X\ngit push';
+    const activity = (): string => { try { return readFileSync(join(g.kgDir, 'activity.log'), 'utf-8'); } catch { return ''; } };
+    for (const c of [line, `KG_PR_GATE_SKIP="x" ${line}`, `KG_PR_GATE_SKIP="x" git push; ${line}`, `KG_PR_GATE_SKIP="x" ${WAITING}`]) {
+      const before = activity();
+      const r = await run(c);
+      check(r.code === 2 && JSON.stringify(r.lines) === JSON.stringify([NO_END_LINE]), `E-18: ${JSON.stringify(c)} exits 2 with the one line`, `${r.code} ${r.lines.join(' | ')}`);
+      check(readPacket(g.dir).gate_bypass.length === 0 && activity() === before, `E-18: ${JSON.stringify(c)} records nothing`, activity());
+    }
+    gitc(bare, 'init', '-q');
+    // the commands in front of the rest, judged where the hook's folder gives no refusal: a push that its own project blocks
+    const p = readPacket(o.dir);
+    p.handed_over.ready = { at: new Date().toISOString(), diff_hash: '0'.repeat(64), packet_hash: '' };
+    writePacket(o.dir, p);
+    const front = `git -C ${o.root} push origin ${o.branch}`;
+    const alone = async (cwd: string, label: string, code: number): Promise<void> => {
+      const [got, push] = [await run(`${front}; ${line}`, cwd), await run(front, cwd)];
+      check(push.code === code && JSON.stringify(got) === JSON.stringify(push), `E-18: ${label}: a push in front of the rest gets the answer of that push alone`, `${JSON.stringify(got)} vs ${JSON.stringify(push)}`);
+    };
+    gitc(sess.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    const fromSession = async (cwd: string, label: string): Promise<void> => {
+      const at = (command: string) => hookDecision({ command, cwd, sessionId: '', sessionDir: sess.root }, deps);
+      const rest = `; ${line}`;
+      const named = await at(`gh pr merge 1 -R acme/app${rest}`);
+      check(named.code === 2 && JSON.stringify(named.lines) === JSON.stringify([NO_END_LINE]), `E-18: ${label}, a merge of the session's repository in front: refused with the one line`, `${named.code} ${named.lines.join(' | ')}`);
+      const [got, merge] = [await at(`gh pr merge 1 -R other/repo${rest}`), await at('gh pr merge 1 -R other/repo')];
+      check(JSON.stringify(got) === JSON.stringify(merge), `E-18: ${label}, a merge of another repository in front: the answer of that merge alone`, `${JSON.stringify(got)} vs ${JSON.stringify(merge)}`);
+      const view = await at(`gh pr view 1 -R acme/app${rest}`);
+      check(view.code === 0 && !view.lines.includes(NO_END_LINE), `E-18: ${label}, gh pr view in front: no refusal`, `${view.code} ${view.lines.join(' | ')}`);
+    };
+    const same = async (cwd: string, label: string): Promise<void> => {
+      const [got, push] = [await run(line, cwd), await run('git push', cwd)];
+      check(JSON.stringify(got) === JSON.stringify(push), `E-18: ${label}: the answer a git push has there`, `${JSON.stringify(got)} vs ${JSON.stringify(push)}`);
+    };
+    await same(bare, 'a folder without a kg project');
+    await alone(bare, 'a folder without a kg project', 0);
+    await fromSession(bare, 'a folder without a kg project');
+    writeFileSync(join(g.kgDir, 'settings.json'), '{}\n');
+    await same(g.root, 'a kg project without the change flow');
+    await alone(g.root, 'a kg project without the change flow', 2);
+    await fromSession(g.root, 'a kg project without the change flow');
+    writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    await same(g.root, 'a kg project whose change-flow section is missing');
+  } finally {
+    rmSync(bare, { recursive: true, force: true });
+    g.cleanup();
+    o.cleanup();
+    sess.cleanup();
+  }
+}
+
+/** E-16 through the script `setup-hooks.sh` writes: each refused line reaches kg. `kg` on PATH runs this source. */
+function partGScript(): void {
+  console.error('\n📋 Part G: the refusal through the installed script');
+  const fx = makePrProject({ prefix: 'kg-here-hook-' });
+  try {
+    const set = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: fx.root, encoding: 'utf-8' });
+    if (set.status !== 0) throw new Error(`setup-hooks.sh failed: ${(set.stderr || set.stdout).slice(-400)}`);
+    const bin = join(fx.home, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeExe(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" --import "${join(ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')}" "${join(ROOT, 'src', 'cli.ts')}" "$@"\n`);
+    for (const rest of MAY) {
+      const input = JSON.stringify({ session_id: 'H1', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: fx.root, tool_input: { command: BEHIND + rest } });
+      const r = spawnSync('bash', [join(fx.root, '.claude', 'hooks', 'kg-pr-gate.sh')], { cwd: fx.root, input, encoding: 'utf-8', env: { ...process.env, HOME: fx.home, PATH: `${bin}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: fx.root } });
+      check(r.status === 2 && r.stderr.split('\n').includes(NO_END_LINE), `E-16: the installed script refuses ${JSON.stringify(rest)}`, `${r.status} ${r.stderr.slice(0, 200)}`);
+    }
+  } finally {
+    fx.cleanup();
+  }
+}
+
 partA();
+try { partG(); } catch (e) { check(false, 'R-1: part G ran', (e as Error).stack ?? String(e)); }
+try { await partGHook(); } catch (e) { check(false, 'R-8: the hook part ran', (e as Error).stack ?? String(e)); }
+try { partGScript(); } catch (e) { check(false, 'R-8: the script part ran', (e as Error).stack ?? String(e)); }
 try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
 try { await partC(); } catch (e) { check(false, 'R-4: part C ran', (e as Error).stack ?? String(e)); }
 try { await partD(); } catch (e) { check(false, 'R-6: part D ran', (e as Error).stack ?? String(e)); }
