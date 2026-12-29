@@ -212,6 +212,7 @@ function parenEnd(s: string, from: number, second: boolean): number {
       continue;
     }
     if ((second ? ' \t;&' : ' \t;&|(').includes(c)) wordStart = j + 1;
+    if (second && !braces.length && (c === '<' || c === '>') && s[j + 1] === '(') wordStart = j + 2; // `<(` and `>(` open a bracket as `$(` does: a comment can stand first
     j++;
   }
   return none();

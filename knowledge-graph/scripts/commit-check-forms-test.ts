@@ -193,6 +193,13 @@ const PLACES: [string, (inner: (run: string) => string) => string][] = [
   ['in a bracket', inner => `echo $(echo $(${inner('git push')}\n)); gh pr merge 1`],
 ];
 
+/** A comment first in `<(` or `>(` that stands inside a `$(...)`: the loop that reads the outer bracket passes this one itself. */
+function innerProcess(): void {
+  for (const content of CONTENTS) for (const open of ['<(', '>(']) {
+    for (const line of [`echo "$(cat ${open}# ${content}\ngit push\n))"`, `echo $(cat ${open}# ${content}\ngit push\n)); echo`]) check(kinds(line).includes('push'), `R-4: ${j(line)} holds its push`, `[${kinds(line)}]`);
+  }
+}
+
 function table(): { line: string; name: string }[] {
   const rows: { line: string; name: string }[] = [];
   for (const start of STARTS) for (const content of CONTENTS) {
@@ -566,7 +573,7 @@ async function partE(): Promise<void> {
   }
 }
 
-for (const [id, part] of [['R-1', partA], ['R-4', partB], ['R-6', partC], ['R-7', partD], ['E-12', partE]] as const) {
+for (const [id, part] of [['R-1', partA], ['R-4', partB], ['R-4', innerProcess], ['R-6', partC], ['R-7', partD], ['E-12', partE]] as const) {
   try { await part(); } catch (e) { check(false, `${id}: the part ran`, (e as Error).stack ?? String(e)); }
 }
 console.error(failed ? `\n${failed} failed, ${passed} passed` : `\nall ${passed} passed`);
