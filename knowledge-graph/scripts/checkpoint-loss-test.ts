@@ -224,6 +224,7 @@ async function partB(): Promise<void> {
   // grow the file with saves that work, then stop before the save that would fail: the rebuild is refused, so the file stays grown
   const g = new Store(copyDb(db, dbIn('b-probe')));
   await g.initialize();
+  g.writesSinceCheckpoint = 0;   // the copy has a log, so it would save at its first change; f does not
   const probe = new Map(texts);
   await failASave(g, probe);
   await g.close();
@@ -1259,11 +1260,9 @@ async function e17(grown: { db: string; want: Map<string, string> }): Promise<vo
   let held = false;
   const watch = setInterval(() => { if (!held && existsSync(`${db}.repair`)) { process.kill(pid, 'SIGSTOP'); held = true; } }, 2);
   try {
-    const ref = ((await d.rpc('issue_create', { title: 'E17 bead', description: 'start' })) as any).issue_ref as string;
-    for (let v = 1; v <= 200 && !held; v++) {
-      const call = d.rpc('issue_update', { issue_ref: ref, description: `rewrite ${v}` }).catch(() => undefined);
-      while (!held && (await Promise.race([call.then(() => false), sleep(5).then(() => true)]))) { /* wait for the call or the mark */ }
-    }
+    // the daemon's first change starts the save: the call is not waited for, the daemon is held inside it
+    d.rpc('issue_create', { title: 'E17 bead', description: 'start' }).catch(() => undefined);
+    for (let i = 0; i < 6000 && !held; i++) await sleep(5);
     clearInterval(watch);
     process.kill(pid, 'SIGTERM');   // the shutdown: it arrives when the process goes on
     for (const f of ['daemon.port', 'daemon.pid']) rmSync(join(kgDir, f), { force: true });
