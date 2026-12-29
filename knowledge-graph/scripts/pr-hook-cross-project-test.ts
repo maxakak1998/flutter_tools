@@ -610,6 +610,47 @@ async function otherRepositories(): Promise<void> {
       unlinkSync(away);
     }
 
+    console.error('\n📋 E-35: an inner line keeps the reading of origin/main for what kg cannot tell (R-14, R-15)');
+    {
+      const aside = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-35-'))); trash(aside);
+      mkdirSync(join(aside, 'there'));
+      mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+      const away = join(c.g.root, 'link-away');
+      symlinkSync(join(aside, 'there'), away);
+      const lost = `export GH_REPO=${theirs}; unset GH_REPO; `;
+      for (const line of [`${lost}bash -c 'gh pr merge 99'`, `${lost}echo "$(gh pr merge 99)"`]) {
+        const r = await c.at(line), plain = await c.at('gh pr merge 99');
+        assert(r.code === 2 && r.lines.join() === plain.lines.join(), `E-35: ${line}: refused as gh pr merge 99 alone`, show(r));
+      }
+      for (const line of [`if false; then cd ${aside}; fi; bash -c 'cd sub && git push'`, `cd ${away}/.. && bash -c 'git push'`]) {
+        const r = await c.at(line);
+        assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')), `E-35: ${short(line).split(aside).join('<aside>')}: refused by S3`, show(r));
+      }
+      // origin/main reads `$DIR` as the folder of the inner push too: not gated there, and here
+      const unread = await c.at(`cd $DIR && bash -c 'git push'`);
+      assert(unread.code === 0 && unread.lines.some(l => l.includes('git cannot read a repository')), 'E-35: cd $DIR before bash -c: judged in the folder origin/main reads', show(unread));
+      for (const line of [`export GH_REPO=${theirs}; bash -c 'gh pr merge 99'`, `cd ${other} && bash -c 'git push'`]) {
+        const r = await c.at(line);
+        assert(r.code === 0 && r.lines.some(l => l.includes('not gated')), `E-35: ${short(line)}: not gated, the better reading`, show(r));
+      }
+      unlinkSync(away);
+    }
+
+    console.error('\n📋 E-36: the folders a git -C goes through are moves too (R-8, R-14)');
+    {
+      mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+      mkdirSync(join(other, 'sub'), { recursive: true });
+      const out = join(c.g.root, 'out-link');
+      symlinkSync(join(other, 'sub'), out);
+      for (const line of [`${skip} git -C $DIR/.. push origin ${c.g.branch}`, `cd ${out} && ${skip} git -C .. push origin ${c.g.branch}`]) {
+        const x = await skipped(line);
+        assert(x.r.lines.some(l => l.startsWith('kg-pr-gate: bypassed (why)')) && x.bypass === 0 && !x.ready, `E-36: ${short(line)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+      }
+      const x = await skipped(`${skip} git -C ${c.g.root}/sub -C .. push origin ${c.g.branch}`);
+      assert(x.bypass === 1, 'E-36: git -C without a link: written as today', `${show(x.r)} bypass=${x.bypass}`);
+      unlinkSync(out);
+    }
+
     // a GH_REPO kg cannot tell opens no gate: a mark-ready is still judged
     const ready = await c.at('unset GH_REPO; gh pr ready 99');
     assert(ready.code === 2, 'E-28: after unset GH_REPO a mark-ready is still judged', show(ready));
