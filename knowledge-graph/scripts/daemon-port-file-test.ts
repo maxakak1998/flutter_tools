@@ -159,14 +159,13 @@ async function numberWithoutAddress(root: string): Promise<void> {
   const b = await kg(status.proj, ['status']).done;
   const answered = numberOnly('query');
   const silent = numberOnly('silent');
-  const prime = numberOnly('prime');
   const server = createServer((req, res) => {
     if (req.url === '/health') { res.end(JSON.stringify({ status: 'ok', project_id: answered.id })); return; }
     res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { total: 1, chunks: [{ score: 1, content: '', metadata: { summary: 'the answer of the stand-in', domain: 'd', category: 'fact' } }] } }));
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   try {
-    const [a, e, f, g] = await Promise.all([
+    const [a, e, f] = await Promise.all([
       kg(stopA.proj, ['stop']).done,
       query(answered.proj, async () => {
         const file = join(answered.kgDir, 'daemon.port');
@@ -174,17 +173,15 @@ async function numberWithoutAddress(root: string): Promise<void> {
         renameSync(`${file}.new`, file);
       }),
       query(silent.proj, async () => {}),
-      kg(prime.proj, ['prime'], JSON.stringify({ session_id: 'port-file-test-hook', source: 'startup' })).done,
     ]);
     assert(a.code === 0 && await Promise.race([ended, sleep(5000).then(() => 'still running')]) === 'SIGTERM', 'R-2 (a): kg stop ends the process of the number file and exits 0', `code ${a.code}, ${a.out.slice(-200)}`);
     assert(b.out.includes('running (no port file)'), 'R-2 (b): kg status prints running (no port file)', b.out.slice(-300));
     assert(e.daemon > 0 && e.code === 0 && e.out.includes('the answer of the stand-in'), 'R-2 (e): kg query prints the answer of the process whose address file appears while it waits', `daemon ${e.daemon}, code ${e.code}, ${e.out.slice(-300)}`);
     assert(f.daemon > 0 && f.code === 1 && f.out.includes('Daemon startup timed out after 15s'), 'R-2 (f): kg query with no address file ends with Daemon startup timed out after 15s', `daemon ${f.daemon}, code ${f.code}, ${f.out.slice(-300)}`);
-    assert(g.code === 0 && g.out.includes('Session: port-file-test-hook') && !g.out.includes('Knowledge:'), 'R-2 (g): kg prime exits 0 and prints its other lines, without the line that begins with Knowledge:', `code ${g.code}, ${g.out.slice(-300)}`);
   } finally {
     server.closeAllConnections();
     server.close();
-    for (const s of [stopA, status, answered, silent, prime]) s.sleeper.kill('SIGKILL');
+    for (const s of [stopA, status, answered, silent]) s.sleeper.kill('SIGKILL');
   }
 }
 
@@ -202,6 +199,46 @@ async function heldDatabase(): Promise<void> {
     assert(daemon > 0 && q.code === 1 && q.out.includes('the daemon exited (code 1) before it was ready') && alive && read(pidFile) === String(daemon),
       'R-2 (h): with a real daemon holding the database and no address file, kg query ends with the daemon exited (code 1), and that daemon goes on with its number in daemon.pid',
       `daemon ${daemon}, alive ${alive}, pid file ${read(pidFile)}, list ${list.code}, code ${q.code}, ${q.out.slice(-300)}`);
+  } finally {
+    if (daemon > 0) try { process.kill(daemon, 'SIGKILL'); } catch { /* gone */ }
+  }
+}
+
+/** R-2 (g): kg prime shows the lines of the background process with its address file, and none of them without it. */
+async function primeWithoutAddress(root: string): Promise<void> {
+  const s = scratch('prime');
+  const portFile = join(s.kgDir, 'daemon.port');
+  await kg(s.proj, ['list']).done; // starts a real daemon
+  const daemon = Number(read(join(s.kgDir, 'daemon.pid')));
+  const prime = async (session: string): Promise<{ code: number | null; ms: number; lines: string[] }> => {
+    const t0 = Date.now();
+    const r = await kg(s.proj, ['prime'], JSON.stringify({ session_id: session, source: 'startup' })).done;
+    const hook = r.out.split('\n').find((l) => l.startsWith('{')) ?? '{}';
+    return { code: r.code, ms: Date.now() - t0, lines: String(JSON.parse(hook).hookSpecificOutput?.additionalContext ?? '').split('\n') };
+  };
+  const fromDaemon = ['Knowledge:', 'Focus:', 'Next:', 'Tasks:', 'Plans:', 'Decisions:'];
+  const shown = (lines: string[]): string[] => fromDaemon.filter((head) => lines.some((l) => l.startsWith(head)));
+  try {
+    const url = `http://127.0.0.1:${read(portFile)}`;
+    const rpc = async (method: string, params: Record<string, unknown>): Promise<void> => {
+      const res = await fetch(`${url}/rpc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { client_session_id: 'port-file-test-cli', ...params } }) });
+      const body = await res.json() as { error?: { message: string } };
+      if (body.error) throw new Error(`${method}: ${body.error.message}`);
+    };
+    const plan = join(root, 'plan.md');
+    writeFileSync(plan, '# a saved plan\n');
+    await rpc('knowledge_store', { content: 'a note for the prime check', metadata: { summary: 'a note', keywords: ['prime'], domain: 'prime', category: 'fact', importance: 'medium' } });
+    await rpc('decision_record', { content: 'a decision for the prime check', summary: 'a decision', domain: 'prime', keywords: ['prime'], work: ['none'] });
+    await rpc('state_set_context', { focus: 'a saved focus', next_step: 'a saved next step' });
+    await rpc('state_task_upsert', { title: 'a saved task' });
+    await rpc('state_save_plan', { source_path: plan, title: 'a saved plan' });
+    const control = await prime('port-file-test-hook-with');
+    unlinkSync(portFile);
+    const without = await prime('port-file-test-hook-without');
+    assert(shown(control.lines).length === fromDaemon.length, 'R-2 (g): with the address file kg prime prints Knowledge:, Focus:, Next:, Tasks:, Plans: and Decisions:', `${shown(control.lines).join(' ')} of ${control.lines.join(' / ').slice(0, 600)}`);
+    assert(daemon > 0 && without.code === 0 && without.ms < 15_000 && without.lines.some((l) => l.startsWith('Session: port-file-test-hook-without')) && shown(without.lines).length === 0,
+      'R-2 (g): without the address file kg prime exits 0 without waiting, prints Session: and none of the lines the background process gives',
+      `code ${without.code}, ${without.ms} ms, ${without.lines.join(' / ').slice(0, 600)}`);
   } finally {
     if (daemon > 0) try { process.kill(daemon, 'SIGKILL'); } catch { /* gone */ }
   }
@@ -262,6 +299,7 @@ async function main(): Promise<void> {
     mkdirSync(join(root, 'home', '.knowledge-graph'), { recursive: true });
     await numberWithoutAddress(root);
     await heldDatabase();
+    await primeWithoutAddress(root);
   } finally {
     for (const s of starts) await stop(s);
     await fake.close();
