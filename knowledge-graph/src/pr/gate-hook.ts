@@ -132,6 +132,7 @@ function bracketEnd(s: string, from: number, skip: boolean): number {
   const bodies: { tag: string; strip: boolean }[] = [];
   let noText = 0; // up to here (arithmetic, a comment) `<<` opens no text
   let braces = 0; // open `${`: a `#` in there starts no comment
+  let wordStart = from; // where a word surely starts: first, or behind a blank, line end or `; & | (` that this loop took as itself
   while (j < s.length) {
     const c = s[j];
     if (c === '\\') { j += 2; continue; }
@@ -142,7 +143,7 @@ function bracketEnd(s: string, from: number, skip: boolean): number {
       if (s[j + 1] === '{') { braces++; j += 2; continue; }
     }
     if (c === '}' && braces) braces--;
-    if (c === '#' && !braces && (j === from || ' \t\n;&|()<>'.includes(s[j - 1]))) { const nl = s.indexOf('\n', j); noText = Math.max(noText, nl === -1 ? s.length : nl); }
+    if (c === '#' && !braces && j === wordStart) { const nl = s.indexOf('\n', j); noText = Math.max(noText, nl === -1 ? s.length : nl); }
     if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2, skip); if (k === -1) return -1; j = k + 1; continue; }
     if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return -1; j = k + 1; continue; }
     if (c === '"') { const k = dqEnd(s, j + 1, skip); if (k === -1) return -1; j = k; continue; }
@@ -158,8 +159,10 @@ function bracketEnd(s: string, from: number, skip: boolean): number {
     } else if (c === '\n') {
       j++;
       while (bodies.length) j = textEnd(s, j, bodies.shift() as { tag: string; strip: boolean }, true);
+      wordStart = j;
       continue;
     }
+    if (' \t;&|('.includes(c)) wordStart = j + 1;
     j++;
   }
   return -1;
