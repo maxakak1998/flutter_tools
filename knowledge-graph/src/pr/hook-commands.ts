@@ -74,7 +74,8 @@ export interface HookAction {
 
 export interface Told { folder: boolean; repo: boolean }
 
-export interface Analysis { actions: HookAction[]; skipReason: string | null }
+/** `noEnd`: a text or a substitution of the line has no end kg can find, and the rest may push, commit or change a pull request. */
+export interface Analysis { actions: HookAction[]; skipReason: string | null; noEnd: boolean }
 
 /**
  * Value of a flag given as `--long v`, `--long=v`, `-s v`, `-sv` or at the end of a bundle (`-ys v`); null when absent. Read once from
@@ -409,7 +410,8 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
   // what a bracket gives back at its end: the folder, the folders `pushd` remembers and the exported GH_REPO
   const dirStack: { dir: string | null; plain: string | null; pushed: (string | null)[]; repo: string | undefined }[] = [];
   let pushed: (string | null)[] = [];
-  const segments = splitSegments(cmd);
+  let noEnd = false;
+  const segments = splitSegments(cmd, () => { noEnd = true; });
   const own = tellable(segments);
   const told: Told = { folder: own.folder && start.told.folder, repo: own.repo && start.told.repo };
   segments.forEach((seg: Segment, index) => {
@@ -421,7 +423,7 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
       if (was.repo === undefined) delete exported.GH_REPO; else exported.GH_REPO = was.repo;
     }
   });
-  return { actions, skipReason };
+  return { actions, skipReason, noEnd };
   /** The folder after `cd y`: `cd x && cd y` is x/y, as `git -C` below. */
   function moveTo(y: string | null): void {
     dir = joined(dir, y);
@@ -433,6 +435,7 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
   function inner(line: string, level: number, env: Record<string, string>, index: number, plain: string | null): HookAction[] {
     const read = analyzeCommand(line, level, { dir, env, told, moves, plain, ids: start.ids });
     if (read.skipReason) skipReason = read.skipReason;
+    if (read.noEnd) noEnd = true;
     return read.actions.map(x => ({ ...x, index }));
   }
   function runSegment(seg: Segment, index: number): void {

@@ -121,6 +121,7 @@ export interface HookResult { code: 0 | 2; lines: string[] }
 type Outcome = { kind: 'open'; line: string } | { kind: 'block'; lines: string[]; branch?: string };
 
 const NOT_GATED = 'kg-pr-gate: not gated: ';
+const NO_END_LINE = 'kg-pr-gate: kg cannot tell where the text behind << ends, and what follows may push, commit or change a pull request | fix: write the end mark on a line of its own, or run that command in a call of its own';
 
 /** A change of a packet's ready record that a command line makes: a `mark-draft` withdraws it, a mark-ready writes it. Applied by hookDecision, in the order of the commands, once nothing in the line is blocked. */
 type RecordEdit =
@@ -440,7 +441,7 @@ async function decide(input: HookInput, deps: HookDeps, repoOf: RepoReader): Pro
   const refusal = answerAddressRefusal(input.command); // board-approvals-ui BR-13: before any project lookup, in every folder
   if (refusal) return { code: 2, lines: [refusal] };
   const a = analyzeCommand(input.command);
-  if (a.actions.length === 0) return { code: 0, lines: [] };
+  if (a.actions.length === 0 && !a.noEnd) return { code: 0, lines: [] };
   const session = input.sessionDir ? discoverProject(input.sessionDir, true) : null;
   if (session && namedFromOutside(session, input.cwd, a.actions, repoOf)) {
     // one rule set: the longer line from the session's folder, so routing, head lines and the newer build's answer are that line's
@@ -448,6 +449,10 @@ async function decide(input: HookInput, deps: HookDeps, repoOf: RepoReader): Pro
   }
   const project = discoverProject(input.cwd);
   if (!project) return { code: 0, lines: [] };
+  if (a.noEnd) { // in place of all other answers, where this project judges a push; elsewhere the commands in front go on as usual
+    const refused = await judgeProject(project, [], null, input, deps, [], repoOf, true);
+    if (refused.code === 2 || !a.actions.length) return refused;
+  }
   const mine: HookAction[] = [];
   const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
   // only the session's project (the cwd's without a session folder) takes a command back by its name; from another kg project the folder decides
@@ -566,7 +571,7 @@ function repoReader(deps: HookDeps): RepoReader {
 }
 
 /** The judgement of `actions` (the ones on one project's repository) by that project's own rules; every project, this one or another, goes through here. */
-async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[], repoOf: RepoReader): Promise<Judged> {
+async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[], repoOf: RepoReader, noEnd = false): Promise<Judged> {
   const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }); }
@@ -579,6 +584,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
   const fatal = settings.findings.filter(f => f.fatal);
   if (fatal.length) return { code: 0, lines: [`${NOT_GATED}settings refused (${fatal.map(f => f.rule).join(', ')})`] };
   if (git(root, ['rev-parse', '--show-toplevel']).status !== 0) return { code: 0, lines: [`${NOT_GATED}not a git repository`] };
+  if (noEnd) return { code: 2, lines: [missing ? FLOW_MISSING_LINE : NO_END_LINE] }; // no skip lifts it, nothing is recorded
   const remote = String(getSetting(settings, 'pr.remote'));
   // every action is judged for the folder it acts on (gate-target.ts), never for the folder the hook runs in
   const folders = new Map<HookAction, FolderTarget>();

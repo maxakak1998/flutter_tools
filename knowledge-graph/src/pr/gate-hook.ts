@@ -70,6 +70,8 @@ function hereDoc(s: string, i: number): { body: { tag: string; strip: boolean } 
   while (j < s.length && !' \t\n;&|<>()'.includes(s[j])) {
     const c = s[j];
     if (c === '\\') { if (s[j + 1] !== '\n') tag += s[j + 1] ?? ''; j += 2; continue; }
+    const n = c === '$' ? dollarsBeforeQuote(s, j) : 0;
+    if (n > 1) { const plain = n - n % 2; tag += s.slice(j, j + plain); j += plain; continue; } // `$$'E'` ends at `$$E`
     if (c === '$' && s[j + 1] === '"') { j++; continue; }
     if (c === '$' && s[j + 1] === "'") { const e = ansiEnd(s, j + 2); tag += s.slice(j + 2, e); j = e + 1; continue; }
     if (c === "'") { const k = s.indexOf("'", j + 1); const e = k === -1 ? s.length : k; tag += s.slice(j + 1, e); j = e + 1; continue; }
@@ -99,8 +101,8 @@ function arithEnd(s: string, i: number): number {
 }
 
 /**
- * Index past the end line of a text that starts at `from`. When no line is the end mark it is `from`: nothing is skipped and
- * the lines are read as commands. This stands in for a reader of each form of arithmetic and of each rare end mark.
+ * Index past the end line of a text that starts at `from`. When no line is the end mark it is `from`: the caller stops
+ * reading there. This stands in for a reader of each form of arithmetic and of each rare end mark.
  * With `bracket` (inside `$(...)`) a line that is the end mark with `)` directly behind it ends the text too: the index is that `)`.
  */
 function textEnd(s: string, from: number, h: { tag: string; strip: boolean }, bracket = false): number {
@@ -186,29 +188,10 @@ function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boole
   return null;
 }
 
-/**
- * The commands in a stretch kg cannot read: a text without an end line, or what holds one. Nothing there is told apart, no text,
- * quote, comment or join: each word git, gh or glab counts, wherever it stands, with the first word behind it (before the next of
- * the three) that names a push, a commit or a change. It gets the words up to the first sign the shell or a quote could mean.
- */
-function anyCommands(stretch: string): Segment[] {
-  const text = stretch.replace(/\\\n/g, ' ');
-  const segs: Segment[] = [];
-  const parts = text.split(/(?<![\w.-])(git|gh|glab)(?![\w.-])/);
-  for (let k = 1; k < parts.length; k += 2) {
-    const [tool, rest] = [parts[k], parts[k + 1]];
-    const verb = tool === 'git' ? /(?<![\w./=-])(push|commit)(?![\w./=-])/
-      : tool === 'gh' ? /(?<![\w./=-])(pr)(?![\w./=-])[^]*?(?<![\w./=-])(create|new|ready|merge)(?![\w./=-])/ : /(?<![\w./=-])(mr)(?![\w./=-])[^]*?(?<![\w./=-])(create|update|merge|accept)(?![\w./=-])/;
-    const m = verb.exec(rest);
-    const api = m || tool === 'git' ? null : /(?<![\w./=-])api(?![\w./=-])[^]*?([^\s"'`]*\/(?:pulls|merge_requests))(?![\w/-])/.exec(rest);
-    const args = m ? (/^(?:(?!(?<=\s)(?:#|\d+[<>])|\$\()[^"'`;&|()<>\n])*/.exec(rest.slice(m.index + m[0].length)) as RegExpExecArray)[0] : '';
-    // plain options in front of the pair (`-C dir`, `-R o/r`) stay with it; anything else there is left out
-    const between = m ? rest.slice(0, m.index + m[0].length - m[m.length - 1].length).replace(/(?<=\s)(pr|mr)(?=\s)/, '') : '';
-    const options = /["'`;&|()<>\n$]/.test(between) || !(tool === 'git' ? /^(\s+(-[Cc]\s+\S+|-\S+))*\s*$/ : /^(\s+(-R|--repo|--hostname)\s+\S+|\s+-\S+)*\s*$/).test(between) ? [] : between.split(/\s+/).filter(Boolean);
-    const words = m ? [tool, ...(tool === 'git' ? [...options, m[1]] : [...m.slice(1), ...options]), ...args.split(/\s+/).filter(Boolean)] : api && /POST|(?<![\w-])(-f|-F|--field|--raw-field)/.test(rest) ? [tool, 'api', api[1], '-X', 'POST'] : null;
-    if (words) segs.push({ words, env: {}, sep: ';', subs: [], opens: 0, closes: 0 });
-  }
-  return segs;
+/** The one question about a rest kg cannot read: with its quotes and backslashes out, can it hold a push, a commit or a change? */
+function mayChange(rest: string): boolean {
+  const s = rest.replace(/\\\n/g, '').replace(/['"\\]/g, '');
+  return (s.includes('git') && /push|commit/.test(s)) || (/gh|glab/.test(s) && /create|new|ready|merge|update|accept|api/.test(s));
 }
 
 /** Words that may stand before a command and before its bracket: `if (git push); then` has a bracket at the start of its command. */
@@ -217,9 +200,10 @@ const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!',
 /**
  * Split at `&&`, `||`, `;`, `|`, `&` and line ends, outside quotes and outside heredoc bodies;
  * drop redirections (`2>&1`, `> f`, `<f`), and drop a shell comment (an unquoted `#` that starts a word, to the line end).
- * A heredoc body is text, never a command. From a text without an end line on, `anyCommands` reads the rest.
+ * A heredoc body is text, never a command. At a text without an end line the reading stops: the rest, from the command that
+ * holds the `<<` on, is left out, and `refuse` is called when `mayChange` says so.
  */
-export function splitSegments(cmd: string): Segment[] {
+export function splitSegments(cmd: string, refuse: () => void = () => {}): Segment[] {
   const segs: Segment[] = [];
   let words: string[] = [];
   let cur = '';
@@ -232,7 +216,7 @@ export function splitSegments(cmd: string): Segment[] {
   let plain = 0; // `(` kept as text inside a word (`$((1+2))`, an unclosed `$(`, `f()`): its `)` is text too
   const heredocs: { tag: string; strip: boolean; start: number; kept: number }[] = [];
   let arith = 0; // up to here `<<` is a shift
-  let unread = null as string | null; // the rest, from the command on that holds a text without an end line
+  let stopped = false; // at a text without an end line
   let start = 0; // where the command that is read now begins
   let i = 0;
   const flushWord = (): void => {
@@ -251,22 +235,25 @@ export function splitSegments(cmd: string): Segment[] {
     if (words.length || Object.keys(env).length || subs.length || opens || closes) { segs.push({ words, env, sep: nextSep, subs, opens, closes }); nextSep = ''; }
     words = []; subs = []; opens = 0; closes = 0; plain = 0; start = i;
   };
-  /** kg cannot read on: the command that begins at `from` and all behind it go to the word search. */
-  const giveUp = (from: number, kept: number): void => { unread = cmd.slice(from); segs.length = kept; words = []; subs = []; opens = 0; closes = 0; cur = ''; inWord = false; };
+  /** kg cannot read on: the command that begins at `from` and all behind it are not read. */
+  const giveUp = (from: number, kept: number): void => {
+    if (mayChange(cmd.slice(from))) refuse();
+    stopped = true; segs.length = kept; words = []; subs = []; opens = 0; closes = 0; cur = ''; inWord = false;
+  };
   const skipHeredocBodies = (): void => {
     while (heredocs.length) {
       const end = textEnd(cmd, i, heredocs[0]);
       if (end === i) { giveUp(heredocs[0].start, heredocs[0].kept); return; }
       heredocs.shift();
-      i = end;
+      i = start = end; // a text that ended belongs to no later rest
     }
   };
-  /** `readSub`; when kg cannot tell where the substitution ends it gives up (`unread` is set) and this is null. */
+  /** `readSub`; when kg cannot tell where the substitution ends it gives up (`stopped` is set) and this is null. */
   const subAt = (at: number, process: boolean): ReturnType<typeof readSub> => {
     try { return readSub(cmd, at, { dollar: true, backtick: true, process }); }
     catch (e) { if (!(e instanceof NoEnd)) throw e; giveUp(start, segs.length); return null; }
   };
-  while (i < cmd.length && unread === null) {
+  while (i < cmd.length && !stopped) {
     const c = cmd[i];
     if (c === '\\' && i + 1 < cmd.length) {
       if (cmd[i + 1] !== '\n') { cur += cmd[i + 1]; inWord = true; }
@@ -289,14 +276,14 @@ export function splitSegments(cmd: string): Segment[] {
         if (cmd[j] === '\\' && j + 1 < cmd.length) { cur += cmd[j + 1]; j += 2; continue; }
         const sub = subAt(j, false);
         if (sub) { cur += sub.raw; subs.push(sub.inner); j = sub.end; continue; }
-        if (unread !== null) break;
+        if (stopped) break;
         cur += cmd[j]; j++;
       }
-      if (unread !== null) break;
+      if (stopped) break;
       inWord = true; i = j + 1; continue;
     }
     const sub = subAt(i, true);
-    if (unread !== null) break;
+    if (stopped) break;
     if (sub) { cur += sub.raw; subs.push(sub.inner); inWord = true; i = sub.end; continue; }
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
     if (c === '#' && !inWord) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
@@ -328,7 +315,7 @@ export function splitSegments(cmd: string): Segment[] {
     if (c === ' ' || c === '\t') { flushWord(); i++; continue; }
     cur += c; inWord = true; i++;
   }
-  if (unread === null && heredocs.length) { flushSeg(); skipHeredocBodies(); } // `<<` in the last line
+  if (!stopped && heredocs.length) { flushSeg(); skipHeredocBodies(); } // `<<` in the last line
   flushSeg();
-  return unread === null ? segs : [...segs, ...anyCommands(unread)];
+  return segs;
 }
