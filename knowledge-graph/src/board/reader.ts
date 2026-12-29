@@ -583,6 +583,10 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
   const records = listApprovals(s.kgDir);
   const mine: BoardBead[] = [];
   const starts = new Map<string, Start>(); // every bead's, whatever its stage: a parent needs its parts'
+  // by step ref: a tick belongs to the packet that made it, and task ids repeat in other packets
+  const ticked = new Set(s.allPackets.flatMap(k => [...k.ticks.keys()].map(t => `${k.bead_ref}/${k.id}/${t}`)));
+  // a tick made while no daemon of the project runs leaves the step bead open
+  const isDone = (x: Item): boolean => x.status === 'closed' || ticked.has(x.ref);
   const refs = new Set<string>([...s.beads.keys(), ...s.packets.keys()]);
   for (const ref of refs) {
     const item = s.beads.get(ref) ?? null;
@@ -592,8 +596,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const title = (split?.title || item?.summary || pkt?.title || '').trim() || ref;
     const allSteps = s.steps.get(ref) ?? [];
     const live = allSteps.filter(x => !x.tags.includes('pr-step-dropped'));
-    const taskOf = (x: Item): string => x.ref.slice(x.ref.lastIndexOf('/') + 1);
-    const kDone = live.filter(x => x.status === 'closed' || !!pkt?.ticks.has(taskOf(x))).length;
+    const kDone = live.filter(isDone).length;
     const signals = pkt ? packetSignals(s, pkt) : [];
     const building = signals.length > 0 || live.some(x => x.status === 'closed');
     const repo = pkt ? otherRepo(pkt.change_url, git.remote) : null;
@@ -643,7 +646,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
       ...base, ref, title, priority: item ? item.priority || null : null, stage,
       k: stage === 'building' && live.length > 0 ? kDone : null, n: stage === 'building' && live.length > 0 ? live.length : null, blocked, marked_blocked: item?.status === 'blocked' && !closed, blocked_by: blockedBy,
       packet: pkt ? { id: pkt.id, branch: pkt.branch, target: pkt.target } : null,
-      steps: live.map(x => ({ ref: x.ref, summary: x.summary, closed: x.status === 'closed' })).sort(refOrder),
+      steps: live.map(x => ({ ref: x.ref, summary: x.summary, closed: isDone(x) })).sort(refOrder),
       verdicts: { epic: verdictOf(s, reviews, 'epic', epic, split), output: verdictOf(s, reviews, 'output', outText) },
       approvals: { epic: epicApproval, output: outputApproval },
       change: pkt && pkt.change_url ? { url: pkt.change_url, href: /^https?:\/\//.test(pkt.change_url) ? pkt.change_url : null } : null,
