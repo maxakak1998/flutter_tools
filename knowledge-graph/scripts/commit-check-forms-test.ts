@@ -232,6 +232,8 @@ const NO_COMMENT: [string, string[]][] = [
   ['[[ $s =~ (a|#b) ]] || git push', ['push']],
   ['echo ${t%% #*}; git push', ['push']],
   ['echo "$(true # a)"; git push\ncase y in a) ;; esac', ['push']],
+  ['echo "$(true # \'\n)"; x=\'\n)"; git push', ['push']], // only bash 3.2 runs it: it reads the quote in the comment as a quote
+  ['echo "$(echo a # \'\necho )" ; gh pr merge 1; echo "$(echo # \'\n)"', ['merge']], // only bash 5 runs it
   ['n=$([[ $s =~ (#[0-9]+) ]] && echo ok); git commit -F - <<E\nx\nE', ['commit']],
   ['echo "$(true # a)"; git commit -F - <<E\nx\nE', ['commit']],
 ];
