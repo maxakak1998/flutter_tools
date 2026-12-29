@@ -167,7 +167,7 @@ function partA(): void {
 // ---------- part B: comments inside `$(...)` ----------
 const CONTENTS = ["it's", 'a "b', '`', ')', '(', '$(', '${', '<<E', 'end \\', 'git push', ''];
 /** The text in front of the `#`, inside the bracket. */
-const STARTS = ['', 'true ', 'true\n', 'true;', 'true&', 'true|', '(', 'true \\\n'];
+const STARTS = ['', 'true ', 'true\n', 'true;', 'true&', 'true|', ' (', 'true \\\n']; // ` (` with its blank: `$((` is arithmetic
 /** Where the bracket with the comment stands. */
 const PLACES: [string, (inner: (run: string) => string) => string][] = [
   ['$()', inner => `echo $(${inner('git push')}\n); gh pr merge 1`],
@@ -179,7 +179,7 @@ const PLACES: [string, (inner: (run: string) => string) => string][] = [
 function table(): { line: string; name: string }[] {
   const rows: { line: string; name: string }[] = [];
   for (const start of STARTS) for (const content of CONTENTS) {
-    const close = start === '(' ? '\n)' : '';
+    const close = start === ' (' ? '\n)' : '';
     const inner = (run: string): string => `${start}# ${content}\n${run}${close}`;
     const row = (place: string, line: string): void => { rows.push({ line, name: `${place}, start ${j(start)}, content ${j(content)}` }); };
     for (const [place, make] of PLACES) row(place, make(inner));
@@ -200,7 +200,7 @@ const LINES: [string, string, string[]][] = [
   ['E-6', 'echo "$(true # a)"\ngit push', ['push']],
   ['R-4', 'echo $(echo a#b; git push); gh pr merge 1', ['push', 'merge']],
   ['R-4', 'echo $(x=ab; echo ${x#a}; git push); gh pr merge 1', ['push', 'merge']],
-  ['R-4', 'echo $(x=ab; echo ${x# #}; git push); gh pr merge 1', ['push', 'merge']],
+  ['R-4', 'echo $(x=ab; echo ${x# #}\ngit push); gh pr merge 1', ['push', 'merge']],
   ['R-4', 'echo $(echo "# "; git push); gh pr merge 1', ['push', 'merge']],
   ['R-4', 'echo "$(echo "# )"; git push)"', ['push']],
   ['R-4', "echo $(# it's\ngit push)", ['push']],
@@ -308,6 +308,10 @@ function partC(): void {
 }
 
 // ---------- part D: the hook's answers ----------
+/** The project requires the change flow: without this a commit is not judged. */
+function requireFlow(kgDir: string): void {
+  writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+}
 /** A staged code file: a commit records code only with one, and only such a commit can be refused. */
 function stageCode(dir: string): void {
   writeFileSync(join(dir, 'lib', 'staged.dart'), 'void staged() {}\n');
@@ -322,6 +326,7 @@ async function partD(): Promise<void> {
     gitc(i.root, 'push', '-q', '-u', 'origin', i.branch);
     gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
     unlinkSync(join(i.dir, 'TODO.md'));
+    requireFlow(i.kgDir);
     stageCode(i.root);
     gitc(o.root, 'push', '-q', '-u', 'origin', o.branch);
     const handed = readPacket(o.dir); // handed over as ready for another diff: a push of it is refused
@@ -351,8 +356,11 @@ async function partD(): Promise<void> {
     stageCode(wt);
     const bare = i.repo.origin;
     const missing = join(i.home, 'nowhere');
+    const other = join(i.home, 'other'); // a repository with no KG project: a commit there is noted, not judged
+    mkdirSync(other);
+    gitc(other, 'init', '-q');
     const commit = (opt: string) => `git ${opt} commit -m x`;
-    for (const [label, folder, gitDir] of [['another repository', o.root, `${o.root}/.git`], ['this repository', i.root, `${i.root}/.git`], ['its linked worktree', wt, `${wt}/.git`], ['a bare repository', bare, bare], ['a path that is not there', missing, missing]]) {
+    for (const [label, folder, gitDir] of [['another repository', other, `${other}/.git`], ['this repository', i.root, `${i.root}/.git`], ['its linked worktree', wt, `${wt}/.git`], ['a bare repository', bare, bare], ['a path that is not there', missing, missing]]) {
       await same('R-3', i, commit(`--git-dir=${gitDir}`), commit(`-C ${folder}`));
       await same('E-5', i, commit(`--git-dir ${gitDir}`), commit(`-C ${folder}`));
       const r = await at(i, commit(`--git-dir=${gitDir}`));
@@ -371,6 +379,7 @@ async function partE(): Promise<void> {
     gitc(i.root, 'push', '-q', '-u', 'origin', i.branch);
     unlinkSync(join(i.dir, 'TODO.md'));
     const hook = install(i.root);
+    requireFlow(i.kgDir);
     stageCode(i.root);
     const bin = join(i.home, 'bin');
     mkdirSync(bin, { recursive: true });

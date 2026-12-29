@@ -82,20 +82,25 @@ export interface Analysis { actions: HookAction[]; skipReason: string | null; no
  * left to right, as gh and glab do: the value of another flag of `valueFlags` is no flag, the last one counts.
  */
 function flagValue(words: string[], names: string[], valueFlags: string[]): string | null {
-  let found: string | null = null;
+  return flagValues(words, names, valueFlags).at(-1) ?? null;
+}
+
+/** All values of a flag that may stand more than once (`-o a -ob`, `-f a=1 -if b=2`), read as `flagValue` says. */
+function flagValues(words: string[], names: string[], valueFlags: string[]): string[] {
+  const found: string[] = [];
   for (let i = 0; i < words.length && words[i] !== '--'; i++) {
     const w = words[i];
     if (w.startsWith('--')) {
       const eq = w.indexOf('=');
-      if (names.includes(w)) found = words[i + 1] ?? '';
-      else if (eq > 0 && names.includes(w.slice(0, eq))) found = w.slice(eq + 1);
+      if (names.includes(w)) found.push(words[i + 1] ?? '');
+      else if (eq > 0 && names.includes(w.slice(0, eq))) found.push(w.slice(eq + 1));
       if (valueFlags.includes(w)) i++;
       continue;
     }
     const at = shortFlagAt(w, [...names, ...valueFlags]);
     if (at === null) continue;
     const last = at === w.length - 1;
-    if (names.includes(`-${w[at]}`)) found = last ? words[i + 1] ?? '' : w.slice(w[at + 1] === '=' ? at + 2 : at + 1); // pflag: `-R=o/r` and `-Ro/r` both give o/r
+    if (names.includes(`-${w[at]}`)) found.push(last ? words[i + 1] ?? '' : w.slice(w[at + 1] === '=' ? at + 2 : at + 1)); // pflag: `-R=o/r` and `-Ro/r` both give o/r
     if (last) i++;
   }
   return found;
@@ -106,19 +111,6 @@ function shortFlagAt(w: string, flags: string[]): number | null {
   if (!w.startsWith('-') || w.startsWith('--')) return null;
   for (let k = 1; k < w.length; k++) if (flags.includes(`-${w[k]}`)) return k;
   return null;
-}
-
-/** All values of a repeatable flag (`-o a -o b`, `--push-option=a`). */
-function flagValues(words: string[], names: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    for (const n of names) {
-      if (w === n && i + 1 < words.length) out.push(words[i + 1]);
-      else if (n.startsWith('--') && w.startsWith(`${n}=`)) out.push(w.slice(n.length + 1));
-    }
-  }
-  return out;
 }
 
 const has = (words: string[], names: string[]): boolean => words.some(w => names.includes(w));
@@ -138,7 +130,7 @@ function positionals(words: string[], skip: number, valueFlags: string[]): strin
 
 function fieldsOf(words: string[]): Record<string, string> {
   const f: Record<string, string> = {};
-  for (const kv of flagValues(words, ['-f', '-F', '--field', '--raw-field'])) {
+  for (const kv of flagValues(words, ['-f', '-F', '--field', '--raw-field'], API_VALUE_FLAGS)) {
     const eq = kv.indexOf('=');
     if (eq > 0) f[kv.slice(0, eq)] = kv.slice(eq + 1);
   }
@@ -191,7 +183,21 @@ const GLAB_MERGE_VALUE_FLAGS = ['-m', '--message', '--sha', '--squash-message', 
 const GLAB_UPDATE_VALUE_FLAGS = ['-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone', '--reviewer', '-R', '--repo', '--target-branch', '-t', '--title', '-u', '--unlabel'];
 const GH_MERGE_VALUE_FLAGS = ['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit', '-R', '--repo'];
 const GH_READY_VALUE_FLAGS = ['-R', '--repo'];
-const API_VALUE_FLAGS = ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname'];
+/** From `gh api --help` and `glab api --help`: every flag that takes a value. */
+const API_VALUE_FLAGS = ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname', '--input', '--cache', '-q', '--jq', '-t', '--template', '-p', '--preview', '--form', '--output', '--placeholder'];
+/** Global options of git that take the next word as their value, and those that print something and run no command (asked of git 2.50). */
+const GIT_VALUE_OPTIONS = ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source', '--shallow-file'];
+const GIT_PRINT_OPTIONS = ['-h', '--help', '-v', '--version', '--exec-path', '--html-path', '--man-path', '--info-path'];
+
+/** Where the command word of `git <options> <command>` stands; past the end when an option prints and stops. */
+function gitCommandAt(words: string[]): number {
+  let k = 1;
+  while (k < words.length && words[k].startsWith('-')) {
+    if (GIT_PRINT_OPTIONS.includes(words[k])) return words.length;
+    k += GIT_VALUE_OPTIONS.includes(words[k]) ? 2 : 1;
+  }
+  return k;
+}
 const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
 
 /** `--help` / `-h` as a word of its own (not the value of a flag that takes one): the command only prints usage. */
@@ -221,9 +227,10 @@ function canonicalCommand(words: string[]): string[] {
   for (let i = 1; i < words.length && at.length < 2; i++) {
     if (words[i].startsWith('-')) { if (PRE_VALUE_FLAGS.includes(words[i])) { if (words[i] === '--hostname') host.push(i, i + 1); i++; } continue; }
     at.push(i);
+    if (words[at[0]] === 'api') break; // `gh api` has no verb: its path and its flags are read by the flag table
   }
-  if (at.length < 2) return words;
-  return [words[0], words[at[0]], words[at[1]], ...words.filter((_, i) => i > 0 && !at.includes(i) && !host.includes(i))];
+  if (at.length < 2 && words[at[0]] !== 'api') return words;
+  return [words[0], ...at.map(i => words[i]), ...words.filter((_, i) => i > 0 && !at.includes(i) && !host.includes(i))];
 }
 
 function classify(rawWords: string[], env: Record<string, string>, index: number, dir: string | null): HookAction | null {
@@ -280,7 +287,7 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
   if ((w0 === 'glab' || w0 === 'gh') && w1 === 'api') {
     const path = (positionals(words, 2, API_VALUE_FLAGS)[0] ?? '').split('?')[0].replace(/\/+$/, '');
     const fields = fieldsOf(words);
-    const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (Object.keys(fields).length ? 'POST' : 'GET')).toUpperCase();
+    const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (Object.keys(fields).length || flag(API_VALUE_FLAGS, '--input', '--form') !== null ? 'POST' : 'GET')).toUpperCase();
     if (method !== 'POST') return null;
     if (w0 === 'glab' && path.endsWith('/merge_requests')) {
       const proj = /^\/?projects\/([^/]+)\/merge_requests$/.exec(path)?.[1] ?? null;
@@ -300,11 +307,17 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     let k = 1;
     let gitDir = dir;
     const through: string[] = [];
+    let gitFolder: string | null = null;
     let lastDir = dir; // origin/main: the last `-C` alone, from the folder of the line
     while (k < words.length && words[k].startsWith('-')) {
       if (words[k] === '-C') { const y = words[k + 1] ?? null; gitDir = y !== null && gitDir !== null && !y.startsWith('/') ? `${gitDir.replace(/\/+$/, '')}/${y}` : y; lastDir = y !== null && dir !== null && !y.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${y}` : y; if (gitDir !== null) through.push(gitDir); k += 2; continue; } // `cd x && git -C y -C z` is x/y/z
-      if (words[k] === '-c') { k += 2; continue; }
-      k++;
+      if (/^--git-dir(=|$)/.test(words[k])) gitFolder = words[k].startsWith('--git-dir=') ? words[k].slice(10) : words[k + 1] ?? null;
+      k += GIT_VALUE_OPTIONS.includes(words[k]) ? 2 : 1;
+    }
+    k = gitCommandAt(words);
+    if (gitFolder !== null) { // the repository git works on is this one, wherever `-C` stands; `<x>/.git` is read as the folder x
+      const of = (from: string | null): string => { const g = gitFolder!.replace(/\/+$/, ''); const y = g === '.git' ? '.' : g.replace(/\/\.git$/, '') || '/'; return y.startsWith('/') || from === null ? y : `${from.replace(/\/+$/, '')}/${y}`; };
+      gitDir = of(gitDir); lastDir = of(lastDir);
     }
     if (words[k] === 'commit') {
       const cargs = words.slice(k + 1);
@@ -314,7 +327,7 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     if (words[k] !== 'push') return null;
     const args = words.slice(k + 1);
     if (has(args, ['--dry-run', '-n'])) return null;
-    const opts = flagValues(args, ['-o', '--push-option']);
+    const opts = flagValues(args, ['-o', '--push-option'], PUSH_VALUE_FLAGS);
     const pos = positionals(args, 0, PUSH_VALUE_FLAGS);
     const remote = pos[0] ?? null;
     const del = has(args, ['--delete', '-d']);
@@ -477,8 +490,7 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
     const a = classify(words, env, index, dir);
     if (a?.commit) { a.commit.after = mut.seen; a.commit.addSpecs = mut.seen && !mut.whole ? mut.specs : null; }
     if (!a && words[0] === 'git') {
-      let k = 1;
-      while (k < words.length && words[k].startsWith('-')) k += words[k] === '-C' || words[k] === '-c' ? 2 : 1;
+      const k = gitCommandAt(words);
       const sub = words[k];
       if (['add', 'rm', 'mv', 'apply', 'stash', 'checkout'].includes(sub)) {
         mut.seen = true;
