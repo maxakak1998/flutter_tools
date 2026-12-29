@@ -11,12 +11,14 @@
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
+import { createServer } from 'http';
+import type { AddressInfo } from 'net';
 import { join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire, syncBuiltinESMExports } from 'module';
 import * as store from '../src/pr/packet-store.js';
 import type { PacketJson } from '../src/pr/packet-store.js';
-import { captureRun, recordManual, syncEvidence } from '../src/pr/evidence.js';
+import { attachFile, captureRun, recordManual, syncEvidence } from '../src/pr/evidence.js';
 import { runExport } from '../src/pr/export.js';
 import { runFeedback } from '../src/pr/feedback.js';
 import { recordReview } from '../src/pr/review.js';
@@ -147,6 +149,16 @@ async function partA(): Promise<void> {
     assert(keptOther(g.dir) && read(g.dir).origin_diff_hashes.length === 1, 'E-3: a manual check keeps a change made after the packet was read');
   });
 
+  await withPacket('E-3 attach (place 2)', async g => {
+    edit(g.dir, p => { p.origin_diff_hashes = []; });
+    const source = join(tempDir('kg-conc-att-'), 'run.log');
+    writeFileSync(source, 'GET /export 200\n');
+    const stale = read(g.dir);
+    otherChange(g.dir);
+    attachFile({ root: g.root, packetDir: g.dir, packet: stale, remote: 'origin', rows: ['EV-1'], source, steps: 'read the log', by: 'test' });
+    assert(keptOther(g.dir) && read(g.dir).origin_diff_hashes.length === 1, 'E-3: an attached file keeps a change made after the packet was read');
+  });
+
   // places 3, 4 and 5: `eo.now` is asked right after the export read the packet and before its first write
   const during = (g: GoodPacket, change: () => void) => ({ toISOString: () => { change(); return new Date().toISOString(); } }) as unknown as Date;
   const exporting = (g: GoodPacket, extra: Record<string, unknown>) => runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {}, ...extra });
@@ -248,11 +260,34 @@ async function partA(): Promise<void> {
     let opens = 0;
     const r = await tickTask(async () => { const o = await open(g); if (++opens === 2) otherChange(g.dir); return o; }, { tid: 'T-4.1', undo: true, sessionId: '' });
     assert(r.exitCode === 0 && keptOther(g.dir), 'E-3: a tick keeps a change made after it read the packet', r.lines.join(' / '));
+  });
+
+  await withPacket('E-3 step sync takes a tick back (place 11)', async g => {
+    edit(g.dir, p => { p.ticks = { 'T-1.1': tickOf(), 'T-4.1': tickOf() }; });
+    const todo = join(g.dir, 'TODO.md');
+    writeFileSync(todo, readFileSync(todo, 'utf-8').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
     const o = await open(g);
-    edit(g.dir, p => { p.ticks = { ...p.ticks, 'T-1.1': tickOf() }; });
     otherChange(g.dir);
     await syncSteps(o, '');
-    assert(!!read(g.dir).ticks?.['T-1.1'] && keptOther(g.dir), 'E-3: a step sync keeps a tick and a change saved after the packet was read');
+    const p = read(g.dir);
+    assert(!p.ticks?.['T-4.1'] && !!p.ticks?.['T-1.1'] && keptOther(g.dir), 'E-3: a step sync that takes a tick back keeps a change made after the packet was read', JSON.stringify(p.ticks));
+  });
+
+  await withPacket('E-3 step sync clears steps_open (place 11)', async g => {
+    edit(g.dir, p => { p.ticks = { 'T-1.1': { ...tickOf(), steps_open: true } }; });
+    const o = await open(g);
+    // a stand-in daemon of this project; it answers the sync after another command saved
+    const server = createServer((req, res) => {
+      if (req.url === '/health') { res.end(JSON.stringify({ status: 'ok', project_id: o.project.projectId })); return; }
+      otherChange(g.dir);
+      res.end(JSON.stringify({ result: { created: [], updated: [], skipped: '' } }));
+    });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    try {
+      writeFileSync(join(g.kgDir, 'daemon.port'), String((server.address() as AddressInfo).port));
+      const r = await syncSteps(o, 's-steps');
+      assert(r.synced && !read(g.dir).ticks?.['T-1.1'].steps_open && keptOther(g.dir), 'E-3: a step sync that clears steps_open keeps a change made after the packet was read', r.info.join());
+    } finally { server.close(); }
   });
 
   await withPacket('E-3 gate withdraw (place 12)', async g => {
@@ -263,6 +298,16 @@ async function partA(): Promise<void> {
     const p = read(g.dir);
     const rest = (x: PacketJson) => JSON.stringify({ ...x, updated_at: '', handed_over: { ...x.handed_over, ready: null, draft: null } });
     assert(r.code === 0 && p.handed_over.ready.at === '' && p.handed_over.draft === true && rest(p) === rest(before), 'E-3: a withdrawn ready record changes only handed_over.ready and draft', `${r.code} ${r.lines.join(' / ')}`);
+  });
+
+  await withPacket('E-3 gate ready (place 12)', async g => {
+    edit(g.dir, p => { p.ticks = { 'T-1.1': tickOf() }; });
+    otherChange(g.dir);
+    const before = read(g.dir);
+    const r = await hookDecision({ command: 'KG_PR_GATE_SKIP="why" gh pr ready', cwd: g.root, sessionId: '' }, { userFile: userFileOf(g), env: {} });
+    const p = read(g.dir);
+    const rest = (x: PacketJson) => JSON.stringify({ ...x, updated_at: '', gate_bypass: [], handed_over: { ...x.handed_over, ready: null, draft: null } });
+    assert(r.code === 0 && p.handed_over.ready.at !== '' && p.handed_over.draft === false && rest(p) === rest(before), 'E-3: a ready record changes only handed_over.ready and draft', `${r.code} ${r.lines.join(' / ')}`);
   });
 
   await withPacket('E-3 gate skip (place 13)', async g => {
@@ -506,6 +551,14 @@ async function partC(): Promise<void> {
     assert(text.includes('saved by another command'), 'R-8: the notes hold the gate skip saved after sync opened the packet');
   });
 
+  await withPacket('R-8 the address and a skip saved while sync asks git', async g => {
+    const o = await open(g);
+    const address = 'https://gitlab.example/g/p/-/merge_requests/11';
+    const { fired } = await withGitStandIn('*" diff "*', editScript(g.dir, `p.change = { url: ${JSON.stringify(address)}, opened_at: '2026-12-01T00:00:00.000Z' }; p.gate_bypass.push({ at: '2026-12-01T00:00:00.000Z', kind: 'hook', reason: 'saved during git', command: 'git push', diff_hash: '' });`), () => syncEvidence(o));
+    const text = readFileSync(file(g), 'utf-8');
+    assert(fired && text.includes(address) && text.includes('saved during git'), 'R-8: an address and a gate skip saved while sync asks git are in the file after the sync', `fired=${fired}`);
+  });
+
   for (const [label, empty] of [['missing', false], ['empty', true]] as const) {
     await withPacket(`E-18 EVIDENCE.md ${label}`, async g => {
       const o = await open(g);
@@ -525,7 +578,10 @@ async function partD(): Promise<void> {
     const own = join('pr', 'packet-store.ts');
     const bad = files(src).filter(f => relative(src, f) !== own).filter(f => {
       const text = readFileSync(f, 'utf-8');
-      return /\bwritePacket\b/.test(text) || /(writeFileSync|writeFile|renameSync|appendFileSync)\([^;\n]*(packet\.json|PACKET_FILE)/.test(text);
+      const write = '(writeFileSync|writeFile|renameSync|appendFileSync)';
+      const kept = [...text.matchAll(/(?:const|let)\s+(\w+)\s*=[^;\n]*(?:packet\.json|PACKET_FILE)/g)].map(m => m[1]);
+      return /\bwritePacket\b/.test(text) || new RegExp(`${write}\\([^;\\n]*(packet\\.json|PACKET_FILE)`).test(text)
+        || kept.some(n => new RegExp(`${write}\\(\\s*${n}\\b`).test(text));
     }).map(f => relative(REPO, f));
     assert(bad.length === 0, 'R-2: no file of src/ but the store calls writePacket or writes packet.json', bad.join(', '));
     const blocks = readFileSync(join(src, own), 'utf-8').split(/^(?=(?:export )?(?:async )?function )/m);

@@ -243,6 +243,29 @@ async function partC(): Promise<void> {
       assertStopped(k, r, STOP, before, 0, `E-15: ${what}`);
     });
   }
+  // the other ends of the first run: each with an earlier verdict, so that a saved error would show
+  const ends: Array<[string, string[], (k: Kit) => Record<string, string>, number | null]> = [
+    ['an answer that cannot be read', [], k => { const f = join(k.g.repo.tmp, 'unreadable.json'); writeFileSync(f, JSON.stringify(['nothing to read'])); return { FAKE_RUNNER_EFFECTS: f }; }, null],
+    ['a failed run', [], () => ({ FAKE_RUNNER_EFFECTS_EXIT: '3' }), null],
+    ['a time-out', ['exec sleep 600'], () => ({}), 20],
+  ];
+  for (const [what, tail, extra, limit] of ends) {
+    await withKit(required, async k => {
+      const first = await k.validate();
+      assert(first.exitCode === 0, `setup: an earlier verdict before ${what}`, shown(first));
+      if (limit) writeFileSync(join(k.g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { timeout_seconds: limit } } }));
+      const before = snapshot(k);
+      const mark = join(k.g.repo.tmp, 'changed');
+      const effectsLog = join(k.g.repo.tmp, 'fake.log.effects');
+      const lists = (): number => (existsSync(effectsLog) ? readFileSync(effectsLog, 'utf-8').split('\n').filter(Boolean).length : 0);
+      const listsBefore = lists();
+      k.before('effects', k.appendLine('TODO.md'), `: > ${q(mark)}`, ...tail);
+      const r = await k.validate({}, extra(k));
+      assert(existsSync(mark), `setup: ${what}: the change was made`);
+      assertStopped(k, r, STOP, before, 1, `E-15: the text changes during the first run, which ends in ${what}`);
+      if (!limit) assert(lists() === listsBefore + 1, `E-15: ${what}: no second try of the first question starts`, `${lists() - listsBefore} starts`);
+    });
+  }
   await withKit(required, async k => {
     const first = await k.validate();
     assert(first.exitCode === 0, 'setup: an earlier verdict', shown(first));
@@ -280,7 +303,18 @@ async function partC(): Promise<void> {
 }
 
 async function partD(): Promise<void> {
-  console.error('\n📋 Part D: two checks at once');
+  console.error('\n📋 Part D: two checks at once, and a check that ends in an error');
+  await withKit(required, async k => {
+    const first = await k.validate();
+    const p = k.json('packet.json');
+    p.provenance.OUTPUT = { producer: 'person', sha256: 'x' };
+    writeFileSync(join(k.g.dir, 'packet.json'), `${JSON.stringify(p, null, 2)}\n`);
+    assert(first.exitCode === 0 && !!p.provenance.VALIDATION && k.read('VALIDATION.md') !== null, 'setup: a check that passed', shown(first));
+    const r = await k.validate({}, { FAKE_RUNNER_EXIT: '3' });
+    const after = k.json('packet.json').provenance;
+    assert(r.exitCode === 4 && k.json('verdict.json').status === 'error' && k.read('VALIDATION.md') === null && !('VALIDATION' in after), 'E-22: after a run that ends in an error there is its verdict.json, no VALIDATION.md and no provenance entry of it', `${shown(r)}; ${JSON.stringify(after)}`);
+    assert(after.OUTPUT?.sha256 === 'x', 'E-22: the other provenance entries stay', JSON.stringify(after));
+  });
   await withKit(required, async k => {
     const rows = (word: string) => answer({ rows: ALL_ROWS.map(r => [r[0], r[1], `lib/export.dart:1 ${word}`]) });
     // the stand-in holds each check question until both have started, so both are answered before either saves
