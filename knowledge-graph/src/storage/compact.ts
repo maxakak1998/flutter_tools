@@ -311,8 +311,13 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
   let linked = false;
   const fail = (reason: string): CompactResult => {
     if (!existsSync(swapMarkPath(dbPath))) {
-      removeCompactLeftovers(dbPath);
-      if (linked) for (const p of [backup, `${backup}.wal`]) rmSync(p, { force: true });
+      try {
+        removeCompactLeftovers(dbPath);
+        if (linked) for (const p of [backup, `${backup}.wal`]) rmSync(p, { force: true });
+      } catch (e) {
+        // the reason of the refusal is what the person has to know; what is left goes with the next rebuild
+        reason = `${reason}; its clean-up failed: ${e instanceof Error ? e.message : String(e)}`;
+      }
     }
     return { ok: false, reason: reason.startsWith('not compacted') ? reason : `not compacted: ${reason}` };
   };

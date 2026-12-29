@@ -558,6 +558,8 @@ async function cleaningThrows(): Promise<void> {
   await failASave(s, want);
   let w = '';
   try { w = await wrong(s, want); } catch (e) { w = msg(e); }
+  const line = logs.slice(from).find((l) => l.includes(REFUSED)) ?? '';
+  assert(/refused here/.test(line), 'R-5: the log line keeps the reason of the refusal when the cleaning throws as well', line);
   assert(logged(REFUSED, from) && existsSync(stuck) && !w, 'R-5: when the cleaning of a refused attempt throws as well, the old file is in use again with every note', `${w} ${logs.slice(from).join(' | ')}`);
   act = false;
   chmodSync(stuck, mode);
@@ -977,7 +979,29 @@ async function partJ(): Promise<void> {
   await m.close();
   delete process.env.KG_KUZU_BUFFER_MB;
 
+  await resetBehindDaemon();
   await e17(grown);
+}
+
+/** R-12: the daemon goes on working after kg reset-db stopped it, and a repair begins then. */
+async function resetBehindDaemon(): Promise<void> {
+  const { proj, db } = project('j-reset');
+  const one = new Store(db);
+  await one.initialize();
+  await seed(one, new Map(), 3, 20);
+  await one.close();
+  const other = sleeper();
+  // a stand-in for the daemon: 1.5 s after its shutdown the mark of a repair is there, then it ends
+  const daemon = spawn(process.execPath, ['-e', `const fs = require('fs'); process.on('SIGTERM', () => setTimeout(() => { fs.writeFileSync(process.argv[1], process.argv[2]); process.exit(0); }, 1500)); setInterval(() => {}, 1000); process.stdout.write('up')`,
+    `${db}.repair`, `${other.pid}\n${started(other.pid!)}\n`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  await new Promise((r) => daemon.stdout!.once('data', r));
+  writeFileSync(join(proj, '.knowledge-graph', 'daemon.pid'), String(daemon.pid));
+  const file = () => `${size(db)}:${existsSync(db) ? statSync(db).mtimeMs : 0}`;
+  const before = file();
+  const r = await child([CLI, 'reset-db'], {}, proj);
+  assert(LINE.test(r.out) && r.code !== 0 && file() === before, 'R-12: kg reset-db waits for the daemon to end and asks again before it removes anything', `code ${r.code} ${before} -> ${file()} ${r.out.slice(-300)}`);
+  daemon.kill('SIGKILL');
+  other.kill('SIGKILL');
 }
 
 /** E-17: a shutdown during a repair of the real daemon, its files removed, a new command at once. */

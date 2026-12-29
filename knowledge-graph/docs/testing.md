@@ -351,7 +351,7 @@ npx tsx scripts/stale-client-test.ts
 # Dogfood 10 items 53, 54, 56: install-doctor-test (A setup --overwrite, B kg projects check, C the doctor Database line; temp HOME, no daemon) and compact-test (kg compact on real kuzu with temp daemons; run `npm run build` first).
 npx tsx scripts/install-doctor-test.ts
 npx tsx scripts/compact-test.ts
-# A failed save loses no text (bead knowle-t4zyibo): checkpoint-loss-test (A the texts and the repair, B engine settings and close, C waiting statements, D differing or failing rebuild, E killed at each step, F kg compact and reset-db, G the shared file, H the open that fails, I docs; real kuzu, pool 64 MB; `npm run build` first, about 90 s; parts as arguments).
+# A failed save loses no text (bead knowle-t4zyibo): checkpoint-loss-test (A the texts and the repair, B engine settings and close, C waiting statements, D differing or failing rebuild, E killed at each step, F kg compact and reset-db, G the shared file, H the open that fails, I docs, J one process at a time; real kuzu, pool 64 MB; `npm run build` first, about 90 s; parts as arguments).
 npx tsx scripts/checkpoint-loss-test.ts
 # Relay: mcp-relay-test (fake server part, restart rule, replay, list_changed, exits; needs `npm run build`); mcp-relay-docs-test (docs name the relay).
 npx tsx scripts/mcp-relay-test.ts

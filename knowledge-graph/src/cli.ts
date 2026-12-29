@@ -805,14 +805,21 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
   console.log(`  Database: ${dbPath}`);
 
   // Nothing is removed or stopped while another kg process repairs the database
-  try { checkRepairMark(dbPath); }
-  catch (e) { if (e instanceof RepairRunningError) { console.error(e.message); process.exit(1); } throw e; }
+  const endOnRepair = (): void => {
+    try { checkRepairMark(dbPath); }
+    catch (e) { if (e instanceof RepairRunningError) { console.error(e.message); process.exit(1); } throw e; }
+  };
+  endOnRepair();
 
   // Stop daemon / servers that hold the DB lock
+  const daemonPid = project ? readInt(project.daemonPidFile) : 0;
   if (project) {
     await stopProjectDaemon(project);
   }
   killExistingServers(dbPath);
+  // A daemon goes on for a while after its shutdown, and a repair may begin then: wait for its end and ask again
+  if (daemonPid > 0 && !(await ended(daemonPid))) { console.error('not removed: the daemon did not stop'); process.exit(1); }
+  endOnRepair();
 
   // Remove DB file and WAL
   const walPath = dbPath + '.wal';
@@ -1480,11 +1487,20 @@ async function runStop(): Promise<void> {
 // ============================================================
 
 const COMPACT_STOP_WAIT_MS = 15_000; // the daemon's drain bound (10 s) plus 5 s
+const readInt = (f: string): number => { try { return parseInt(readFileSync(f, 'utf-8').trim(), 10) || 0; } catch { return 0; } };
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** Waits for the process to be gone; false when it is still there after the wait. */
+async function ended(pid: number): Promise<boolean> {
+  const deadline = Date.now() + COMPACT_STOP_WAIT_MS;
+  while (alive(pid)) {
+    if (Date.now() > deadline) return false;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return true;
+}
 
 /** Stops this project's daemon politely (no force: a registered session refuses). null = no daemon is left, else the line to print. */
 async function stopDaemonForCompact(project: ProjectInfo): Promise<string | null> {
-  const readInt = (f: string): number => { try { return parseInt(readFileSync(f, 'utf-8').trim(), 10) || 0; } catch { return 0; } };
-  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const port = readInt(project.daemonPortFile);
   if (port > 0) {
     const base = `http://127.0.0.1:${port}`;
