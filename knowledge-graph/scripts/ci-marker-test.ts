@@ -215,6 +215,21 @@ async function partA(): Promise<void> {
     } finally { m.cleanup(); }
   }
 
+  console.error('\n== R-8: a failed marker proof a problem line names ==');
+  {
+    const g = await packet();
+    try {
+      capture(g, `${marker(head(g))}\n`, { exit: 1 });
+      const id = newest(g).id;
+      const todo = join(g.dir, 'TODO.md');
+      writeFileSync(todo, `${readFileSync(todo, 'utf-8').trimEnd()}\n- [PB-1] run ${id} was red because of a broken script\n`);
+      newCommit(g);
+      const before = calls(g);
+      const r = rerun(g);
+      assert(text(r).includes(`EV-2 CI run: needs a CI run of ${head(g).slice(0, 7)}`) && text(r).includes(`retire ${id} --reason TEXT`) && calls(g) === before, 'R-8: rerun still prints its CI line', `${r.status} ${text(r)}`);
+    } finally { g.cleanup(); }
+  }
+
   console.error('\n== R-8: the test run here instead ==');
   {
     const g = await packet();
