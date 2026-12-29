@@ -251,7 +251,7 @@ export interface NamedFinding { finding: SettingsFinding; names: string[] }
 
 /**
  * The findings a write must not add (F1, F3, F4, F6, F7, F8), of the layers as they stand, or with one layer's file object swapped for
- * `replace` (what `kg settings set` would write): the write is refused when the swap adds one.
+ * `replace` (what `kg settings set` would write): the write is refused when the swap adds one, or leaves one at the written key.
  */
 export function writeFindings(opts: LoadOptions, replace?: { layer: Layer; obj: Record<string, unknown> }): NamedFinding[] {
   const { raw, whole } = readLayers(opts);

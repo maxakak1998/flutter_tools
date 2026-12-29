@@ -61,16 +61,20 @@ function save(file: string, obj: Obj): void {
 }
 
 /**
- * The findings that refuse a write: each one the change adds (the layer as it would be, minus what the files already held), and an
- * F7 or F8 of the written layer at the written key, below it or above it, whether it was there before or not.
+ * The findings that refuse a write: each one the change adds (the layer as it would be, minus what the files already held), and each
+ * finding of the written layer at the written key, below it or above it, whether it was there before or not.
  */
 function newFindings(o: WriteOptions, next: Obj): string[] {
   const lo = loadOptions(o);
   // by the real names: two names that are shown alike are two findings
   const id = (f: NamedFinding): string => JSON.stringify([f.finding.rule, f.finding.source, f.names, f.finding.message]);
   const before = new Set(writeFindings(lo).map(id));
-  const parts = o.key.split('.');
-  const written = (f: NamedFinding): boolean => isAt(f, o.layer) && f.names.slice(0, parts.length).every((n, i) => n === parts[i]);
+  // by the full names with dots, as the reader reads them; F3 names a place in a list as `key[0]`, which counts as the list
+  const under = (key: string, above: string): boolean => key === above || key.startsWith(`${above}.`);
+  const written = (f: NamedFinding): boolean => {
+    const key = f.names.join('.').replace(/\[\d+\].*$/, '');
+    return f.finding.source === SOURCE_OF[o.layer as Layer] && (under(key, o.key) || under(o.key, key));
+  };
   return writeFindings(lo, { layer: o.layer as Layer, obj: next }).filter(f => !before.has(id(f)) || written(f)).map(f => f.finding.message);
 }
 
