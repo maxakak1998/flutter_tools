@@ -23,6 +23,7 @@ import { runExport } from '../src/pr/export.js';
 import { runFeedback } from '../src/pr/feedback.js';
 import { recordReview } from '../src/pr/review.js';
 import { stampSlot } from '../src/pr/stamp.js';
+import * as steps from '../src/pr/steps.js';
 import { syncSteps, tickTask } from '../src/pr/steps.js';
 import { hookDecision } from '../src/pr/gate.js';
 import { recordLift } from '../src/newer-build.js';
@@ -447,7 +448,9 @@ async function partB(): Promise<void> {
     const made: GoodPacket[] = [];
     try {
       const fresh = async () => { const g = await makeGoodPacketCopy(); made.push(g); writeFileSync(lockOf(g.dir), `${h.pid}\n`); return g; };
-      const direct = await fresh(), check = await fresh(), run = await fresh(), tick = await fresh(), hook = await fresh();
+      const direct = await fresh(), check = await fresh(), run = await fresh(), tick = await fresh(), hook = await fresh(), sync = await fresh();
+      const proofFile = () => readFileSync(join(sync.dir, 'EVIDENCE.md'), 'utf-8');
+      const proofBefore = proofFile();
       await writeCurrentVerdict(check, {});
       const earlier = (g: GoodPacket) => ['VALIDATION.md', 'verdict.json', store.PACKET_FILE].map(f => readFileSync(join(g.dir, f), 'utf-8')).join('\0');
       const checkBefore = earlier(check);
@@ -458,11 +461,12 @@ async function partB(): Promise<void> {
       const boxBefore = [readFileSync(join(tick.dir, 'TODO.md'), 'utf-8'), readFileSync(packetFile(tick.dir), 'utf-8')].join('\0');
       const stdin = JSON.stringify({ tool_name: 'Bash', cwd: hook.root, session_id: '', tool_input: { command: 'KG_PR_GATE_SKIP="why" git push' } });
       const directBefore = readFileSync(packetFile(direct.dir), 'utf-8');
-      const [c, e, t, k] = await Promise.all([
+      const [c, e, t, k, s] = await Promise.all([
         start([CLI, 'change', 'validate'], check.root, { ...check.env, PATH: `${bin}:${check.env.PATH ?? process.env.PATH}` }),
         start([CLI, 'change', 'evidence', 'run', '--row', 'EV-1', '--', 'make', 'gate'], run.root, run.env),
         start([CLI, 'change', 'tick', 'T-4.1', '--undo'], tick.root, tick.env),
         start([CLI, 'change', 'gate', '--hook'], hook.root, hook.env, stdin),
+        start([CLI, 'change', 'evidence', 'sync'], sync.root, sync.env),
         Promise.resolve().then(() => {
           let said = '';
           const from = Date.now();
@@ -475,6 +479,7 @@ async function partB(): Promise<void> {
       assert(e.status !== 0 && e.out.includes('is locked by another kg command') && runRecords(run.dir) === runs + 1, 'E-10: a test run ends with the error and its record is there', `${e.status} ${e.out}`);
       assert(t.status !== 0 && [readFileSync(join(tick.dir, 'TODO.md'), 'utf-8'), readFileSync(packetFile(tick.dir), 'utf-8')].join('\0') === boxBefore, 'E-10: a tick leaves the box and the entry as they were', `${t.status} ${t.out}`);
       assert(k.status === 0 && k.out.includes('bypassed'), 'E-10: the gate hook goes on', `${k.status} ${k.out}`);
+      assert(s.status !== 0 && s.out.includes('is locked by another kg command') && proofFile() === proofBefore, 'E-10: evidence sync ends with the error and leaves EVIDENCE.md as it was', `${s.status} ${s.out}`);
     } finally { h.kill(); for (const g of made) g.cleanup(); }
   });
 
@@ -495,6 +500,65 @@ async function partB(): Promise<void> {
       writeFileSync(log, 'over the limit');
       assert(rotateIfLarge(log, 1) === false && existsSync(log), 'E-21: the rotation of the activity log goes on as today');
     } finally { fs.linkSync = real; syncBuiltinESMExports(); }
+  });
+
+  // E-23: the step sync after a command's own work fails alone; a box emptied by hand gives it something to save
+  await section('E-23 the side step', async () => {
+    need();
+    const h = holder();
+    const made: GoodPacket[] = [];
+    // as another command: it takes the lock right after the command's own save gave it back (`after`: the file of that save)
+    const preload = join(tempDir('kg-conc-side-'), 'take.cjs');
+    writeFileSync(preload, `const fs = require('fs'); const rm = fs.rmSync, write = fs.writeFileSync, rename = fs.renameSync;
+let saved = false, taken = false; const after = process.env.KG_TAKE_AFTER;
+fs.writeFileSync = (f, ...a) => { if (String(f).endsWith(after)) saved = true; return write(f, ...a); };
+fs.rmSync = (f, ...a) => { const r = rm(f, ...a); if (saved && !taken && String(f).endsWith('.packet.lock')) { taken = true; write(f, process.env.KG_TAKE_PID + '\\n'); } return r; };
+require('module').syncBuiltinESMExports();\n`);
+    try {
+      const emptied = async (): Promise<GoodPacket> => {
+        const g = await makeGoodPacketCopy();
+        made.push(g);
+        edit(g.dir, p => { p.ticks = { 'T-4.1': tickOf() }; });
+        const todo = join(g.dir, 'TODO.md');
+        writeFileSync(todo, readFileSync(todo, 'utf-8').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
+        return g;
+      };
+      const late = (g: GoodPacket, after: string): NodeJS.ProcessEnv => ({ ...g.env, NODE_OPTIONS: `--require ${preload}`, KG_TAKE_AFTER: after, KG_TAKE_PID: String(h.pid) });
+      const lint = await emptied(), sync = await emptied(), rerun = await emptied(), tick = await emptied();
+      writeFileSync(lockOf(lint.dir), `${h.pid}\n`);
+      // something for the syncs to write
+      for (const g of [sync, rerun]) recordManual({ root: g.root, packetDir: g.dir, packet: read(g.dir), remote: 'origin', rows: ['EV-1'], steps: 's', observed: 'o', held: true, by: 'test' });
+      const todo = join(tick.dir, 'TODO.md');
+      writeFileSync(todo, readFileSync(todo, 'utf-8').replace('- [x] [T-1.1]', '- [ ] [T-1.1]'));
+      const [l, s, r, t] = await Promise.all([
+        start([CLI, 'change', 'lint'], lint.root, lint.env),
+        start([CLI, 'change', 'evidence', 'sync'], sync.root, late(sync, 'EVIDENCE.md')),
+        start([CLI, 'change', 'evidence', 'rerun'], rerun.root, late(rerun, 'EVIDENCE.md')),
+        start([CLI, 'change', 'tick', 'T-1.1'], tick.root, late(tick, 'TODO.md')),
+      ]);
+      const locked = (c: Child) => c.out.split('\n').filter(x => x.includes('is locked by another kg command')).length === 1;
+      const kept = (g: GoodPacket) => !!read(g.dir).ticks?.['T-4.1'];
+      assert(l.status === 0 && locked(l) && kept(lint), 'E-23: lint keeps its exit code and prints the lock error of its side step on one line', `${l.status} ${l.out}`);
+      assert(s.status === 0 && s.out.includes('synced ') && locked(s) && kept(sync), 'E-23: evidence sync keeps its lines and exit code and prints the lock error', `${s.status} ${s.out}`);
+      assert(r.status === 0 && locked(r) && kept(rerun), 'E-23: evidence rerun keeps its exit code and prints the lock error', `${r.status} ${r.out}`);
+      assert(t.status === 0 && t.out.includes('ticked T-1.1') && locked(t) && !!read(tick.dir).ticks?.['T-1.1'] && kept(tick), 'E-23: tick keeps `ticked T-1.1`, its saved tick and exit 0, and prints the lock error', `${t.status} ${t.out}`);
+      rmSync(lockOf(lint.dir));
+      const again = await start([CLI, 'change', 'lint'], lint.root, lint.env);
+      assert(again.status === 0 && !kept(lint), 'E-23: after the lock is gone the next lint makes the save', again.out);
+    } finally { h.kill(); for (const g of made) g.cleanup(); }
+  });
+
+  await withPacket('E-23 a broken packet.json in the side step', async g => {
+    edit(g.dir, p => { p.ticks = { 'T-4.1': tickOf() }; });
+    const todo = join(g.dir, 'TODO.md');
+    writeFileSync(todo, readFileSync(todo, 'utf-8').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
+    const o = await open(g);
+    writeFileSync(packetFile(g.dir), '{ half');
+    const r = await steps.sideSyncSteps(o, '');
+    assert(r.info.some(x => x.includes(packetFile(g.dir))) && readFileSync(packetFile(g.dir), 'utf-8') === '{ half', 'E-23: a packet.json that is broken when the side step writes: one line names it, no throw, the file is left', r.info.join(' / '));
+    let said = '';
+    try { await syncSteps(o, ''); } catch (e) { said = (e as Error).message; }
+    assert(said.includes(packetFile(g.dir)), 'E-11: where the step sync is the command itself it ends with the error', said || 'no error');
   });
 
   await withPacket('E-12 no folder, read-only folder', async g => {

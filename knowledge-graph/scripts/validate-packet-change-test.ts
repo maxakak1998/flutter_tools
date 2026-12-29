@@ -11,7 +11,7 @@
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'fs';
 import { join, delimiter } from 'path';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { makeGoodPacketCopy, writeBead, epicDescription, fakeReviews, TSX, CLI, FIX_TITLE, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
@@ -64,6 +64,8 @@ interface Kit {
   starts(): number;
   validate(o?: Partial<ValidateOptions>, extra?: Record<string, string>, text?: string): ReturnType<typeof runValidate>;
   kg(args: string[], extra?: Record<string, string>): { status: number | null; out: string; err: string };
+  /** `kg change validate` in its own process. */
+  start(extra: Record<string, string>, text: string): Promise<{ status: number | null; out: string }>;
   hash(): Promise<string>;
   read(name: string): string | null;
   json(name: string): any;
@@ -121,6 +123,13 @@ async function kit(opts: GoodOptions = required): Promise<Kit> {
       const r = spawnSync(TSX, [CLI, ...args], { cwd: g.root, env: { ...env, FAKE_RUNNER_ANSWERS: answerFile(answer()), ...extra }, encoding: 'utf-8' });
       return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
     },
+    start: (extra, text) => new Promise(res => {
+      const c = spawn(TSX, [CLI, 'change', 'validate'], { cwd: g.root, env: { ...env, FAKE_RUNNER_ANSWERS: answerFile(text), ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      c.stdout!.on('data', d => { out += d; });
+      c.stderr!.on('data', d => { out += d; });
+      c.on('close', status => res({ status, out }));
+    }),
     hash: async () => {
       const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile, env: {} });
       return packetHash(o, (await readBead(o.project, g.beadRef, '')).bead?.contentSha256 ?? null);
@@ -317,15 +326,31 @@ async function partD(): Promise<void> {
   });
   await withKit(required, async k => {
     const rows = (word: string) => answer({ rows: ALL_ROWS.map(r => [r[0], r[1], `lib/export.dart:1 ${word}`]) });
-    // the stand-in holds each check question until both have started, so both are answered before either saves
-    const hold = { FAKE_RUNNER_HOLD_FOR: '2' };
-    const texts = [rows('first'), rows('second')];
-    const [a, b] = await Promise.all(texts.map(t => k.validate({}, hold, t)));
+    // Two processes. The stand-in holds each check question until both have started. Then the one that writes VALIDATION.md first
+    // stands still until the other is stopped by the lock, or, were the save outside it, until the other has saved its verdict.
+    const marks = join(k.g.repo.tmp, 'e17');
+    mkdirSync(marks);
+    const preload = join(marks, 'order.cjs');
+    writeFileSync(preload, `const fs = require('fs'); const write = fs.writeFileSync, link = fs.linkSync;
+const first = ${JSON.stringify(join(marks, 'first'))}, second = ${JSON.stringify(join(marks, 'second'))}; let mine = false;
+fs.writeFileSync = (f, ...a) => {
+  const r = write(f, ...a);
+  if (String(f).endsWith('VALIDATION.md')) {
+    try { write(first, '', { flag: 'wx' }); mine = true; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    while (mine && !fs.existsSync(second)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  if (String(f).endsWith('verdict.json') && !mine) write(second, '');
+  return r;
+};
+fs.linkSync = (from, to) => { try { return link(from, to); } catch (e) { if (e.code === 'EEXIST' && String(to).endsWith('.packet.lock')) write(second, ''); throw e; } };
+require('module').syncBuiltinESMExports();\n`);
+    const hold = { FAKE_RUNNER_HOLD_FOR: '2', NODE_OPTIONS: `--require ${preload}` };
+    const [a, b] = await Promise.all([k.start(hold, rows('first')), k.start(hold, rows('second'))]);
     const v = k.json('verdict.json');
     const text = k.read('VALIDATION.md') ?? '';
     const word = v.requirements[0]?.reason.split(' ').pop();
     const lines = (k.read('verdicts.jsonl') ?? '').split('\n').filter(Boolean);
-    assert(a.exitCode === 0 && b.exitCode === 0 && text.includes(`lib/export.dart:1 ${word}`) && k.json('packet.json').provenance.VALIDATION?.sha256 === sha256Hex(text), 'E-17: VALIDATION.md, verdict.json and the provenance hash are of the same run', `${shown(a)}; ${shown(b)}; verdict ${word}`);
+    assert(a.status === 0 && b.status === 0 && text.includes(`lib/export.dart:1 ${word}`) && k.json('packet.json').provenance.VALIDATION?.sha256 === sha256Hex(text), 'E-17: VALIDATION.md, verdict.json and the provenance hash are of the same run', `${a.out}; ${b.out}; verdict ${word}`);
     assert(lines.length === 2, 'E-17: verdicts.jsonl has two lines', String(lines.length));
   });
 }
