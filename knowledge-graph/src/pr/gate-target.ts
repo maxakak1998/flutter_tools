@@ -17,7 +17,8 @@ import { currentBranch, listPackets, type PacketEntry } from './packet-store.js'
 export function gitPath(cwd: string, arg: string, timeoutMs?: number): string | null {
   const r = git(cwd, ['rev-parse', arg], timeoutMs);
   if (r.status !== 0 || !r.stdout.trim()) return null;
-  try { return realpathSync(resolve(cwd, r.stdout.trim())); } catch { return null; }
+  // git answers a relative path from the real folder: a `cwd` reached over a link must not be the base
+  try { return realpathSync(resolve(realpathSync(cwd), r.stdout.trim())); } catch { return null; }
 }
 
 /** `owner/name` (or a GitLab group path) of a remote URL, a --repo value or a change address's repository part, lower-cased. */
