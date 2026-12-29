@@ -15,6 +15,7 @@
  *   K  a command during a repair              R-3, E-27, E-31
  *   L  a command that starts the daemon       R-3, E-28, E-31
  *   M  prime and the hooks during a repair    R-3, E-30
+ *   N  links, the bead and the commit check   R-3, E-32
  * Run: npx tsx scripts/checkpoint-loss-test.ts            (every part, 3 at a time)
  *      npx tsx scripts/checkpoint-loss-test.ts A C        (these parts)
  */
@@ -28,7 +29,7 @@ import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO = join(dirname(SELF), '..');
-const PARTS = ['K', 'L', 'M', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+const PARTS = ['K', 'L', 'M', 'N', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 const POOL_MB = 64;
 const NOTES = 200;
 const TEXT = 10_000;
@@ -1538,7 +1539,86 @@ async function partM(): Promise<void> {
   } finally { hold.off(); await kg(proj, ['stop']).done; await d.stop().catch(() => {}); }
 }
 
-const BY_NAME: Record<string, () => Promise<void>> = { K: partK, L: partL, M: partM, A: partA, B: partB, C: partC, D: partD, E: partE, F: partF, G: partG, H: partH, I: partI, J: partJ };
+/** E-32: a daemon held 17 s by a repair, and a bead whose text there is newer than its copy in the shared folder. */
+async function partN(): Promise<void> {
+  if (!existsSync(DIST_CLI)) { assert(false, 'E-32: dist/ is built (npm run build)'); return; }
+  const { makeGoodPacket } = await import('./fixtures/pr-fixture.js');
+  const { readBeadFromSync, readBeadFromDaemon } = await import('../src/pr/bead.js');
+  const { briefsFromSync } = await import('../src/links/bead-links.js');
+  const g = await makeGoodPacket({ prefix: 'kg-ckpt-n-' });
+  const project = g.project();
+  const shared = readBeadFromSync(g.kgDir, g.beadRef)!;
+  const newer = `${shared.description}\n\nA line the database holds and the shared folder does not.`;
+  const content = shared.title ? `${shared.title}\n\n${newer}` : newer;
+  // a stand-in daemon: /health at once, each call only when the repair has ended, as the real one during a repair
+  let released = Promise.resolve();
+  const { createServer } = await import('http');
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (x) => { body += x; });
+    req.on('end', () => {
+      if (req.url === '/health') { res.end(JSON.stringify({ status: 'ok', project_id: project.projectId })); return; }
+      const { method } = JSON.parse(body);
+      const result = method === 'issue_show' ? { issue: { content, version: shared.version + 1, source: shared.source, modules: [] } }
+        : method === 'issue_related' ? { beads: briefsFromSync(project.kgDir), meaning: [], current_issue: null } : {};
+      void released.then(() => res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result })));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const port = join(g.kgDir, 'daemon.port');
+  writeFileSync(port, String((server.address() as { port: number }).port));
+  const mark = `${project.dbPath}.repair`;
+  mkdirSync(dirname(mark), { recursive: true });
+  const other = sleeper();
+  const hold = (): void => {
+    writeFileSync(mark, `${other.pid}\n${started(other.pid!)}\n`);
+    released = sleep(17_000).then(() => { rmSync(mark, { force: true }); });
+  };
+  const run = (args: string[], input = ''): Promise<{ code: number | null; out: string; ms: number }> => {
+    const t0 = Date.now();
+    const c = spawn(process.execPath, [DIST_CLI, ...args], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-n' }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 });
+    c.stdin.end(input);
+    let out = '';
+    c.stdout.on('data', (x) => { out += x; });
+    c.stderr.on('data', (x) => { out += x; });
+    return new Promise((resolve) => c.on('close', (code) => resolve({ code, out, ms: Date.now() - t0 })));
+  };
+  const check = (command: string) => run(['pr', 'gate', '--hook'], JSON.stringify({ tool_name: 'Bash', cwd: g.root, session_id: 'ckpt-test-n', tool_input: { command } }));
+  try {
+    hold();
+    const [links, push, commit] = await Promise.all([run(['links', g.beadRef]), check('git push'), check('git commit -m x')]);
+    assert(links.code === 0 && !links.out.includes('daemon not running') && links.ms >= 15_000, 'E-32: kg links during a repair held for 17 s prints its answer and exits 0', `code ${links.code}, ${links.ms} ms, ${links.out.slice(-300)}`);
+    assert(push.ms < 15_000, 'E-32: the commit check of a git push during the repair answers within its limits, with the shared copy', `code ${push.code}, ${push.ms} ms, ${push.out.slice(-300)}`);
+    assert(commit.code === 0 && commit.ms < 8_000, 'E-32: the check of a git commit during the repair ends within its limit', `code ${commit.code}, ${commit.ms} ms, ${commit.out.slice(-200)}`);
+    await released;
+
+    hold();
+    const refresh = await run(['change', 'bead', 'refresh']);
+    await released;
+    const now = await readBeadFromDaemon(project, g.beadRef, 'ckpt-test-n');
+    assert(!!now && now.contentSha256 !== shared.contentSha256 && readFileSync(join(g.dir, 'packet.json'), 'utf-8').includes(now.contentSha256) && refresh.ms >= 15_000, 'E-32: kg change bead refresh during the repair takes the newer text', `code ${refresh.code}, ${refresh.ms} ms, ${refresh.out.slice(-300)}`);
+
+    // a bead with no copy in the shared folder: the commit check says what it says with no daemon
+    for (const f of readdirSync(join(g.kgDir, 'sync', 'chunks'))) {
+      const file = join(g.kgDir, 'sync', 'chunks', f);
+      if (readFileSync(file, 'utf-8').includes(g.beadRef)) rmSync(file);
+    }
+    rmSync(port);
+    const without = await check('git push');
+    writeFileSync(port, String((server.address() as { port: number }).port));
+    hold();
+    const during = await check('git push');
+    await released;
+    assert(during.code === without.code && during.out === without.out && during.ms < 15_000, 'E-32: for a bead with no shared copy the commit check gives the lines and the exit code it gives with no daemon', `${during.code}/${without.code}, ${during.ms} ms, ${during.out.slice(-200)} | ${without.out.slice(-200)}`);
+  } finally {
+    other.kill('SIGKILL');
+    server.closeAllConnections();
+    server.close();
+    g.cleanup();
+  }
+}
+
+const BY_NAME: Record<string, () => Promise<void>> = { K: partK, L: partL, M: partM, N: partN, A: partA, B: partB, C: partC, D: partD, E: partE, F: partF, G: partG, H: partH, I: partI, J: partJ };
 
 /** Runs each part in a process of its own, 3 at a time. */
 async function all(parts: string[]): Promise<number> {
