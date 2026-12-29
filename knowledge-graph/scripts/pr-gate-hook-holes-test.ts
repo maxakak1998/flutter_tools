@@ -357,10 +357,28 @@ const ALONE_LINES: [string, string[]][] = [
   ['git commit -m "a\nb #12" && git push', ['commit', 'push']],
   ['git commit -m "a\n\nCo-Authored-By: C <n@a.com>" && git push', ['commit', 'push']],
   ['git -C "a b" push', ['push']], ['(cd x; git push)', ['push']], ['> log git push', ['push']], ['cat <<X && git push', ['push']], ['# note \\\ngit push', ['push']],
-  ['echo "git push"', []], ['# git push', []],
+  ['echo "git push"', ['push']], ['# git push', ['push']], // the word search tells no quote and no comment apart
   ...JOINS.map((j): [string, string[]] => [`git commit -m "a\nb"${j} git push origin "main"`, ['commit', 'push']]),
   ['git commit -m \'a\nb\' $(git push) \'c\'', ['commit', 'push']], ['git commit -m \'a\nb\' `git push` \'c\'', ['commit', 'push']],
   ['git commit -m "a\nb" < <(git push) "c"', ['commit', 'push']], ['git commit -m "a\nb #12" && git \\\npush', ['commit', 'push']],
+];
+
+/** E-18: behind the same text the words are searched for, whatever stands around them. */
+const WORD_LINES: [string, string[]][] = [
+  ["git commit -m 'use\n$(foo' && git push && echo ')'", ['commit', 'push']],
+  ['git -c user.name="A & B" push', ['push']], ['git -c user.name="A\nB" push', ['push']], ['FOO="a;b" git push', ['push']], ['bash -c "git push"', ['push']], ['/usr/bin/git push', ['push']],
+  ['gh pr -R o/r merge 36', ['merge']], ['git -C /x push', ['push']], ['git --git-dir /x push', ['push']], ['git -C commit push', ['push']],
+  ['glab mr accept 3', ['merge']], ['glab mr merge 3', ['merge']], ['gh pr new', ['open']], ['glab mr create', ['open']], ['gh pr ready 3', ['ready']], ['glab mr update 3 --ready', ['ready']],
+  ['glab api projects/1/merge_requests -f title=a', ['open']], ['gh api -X POST repos/o/r/pulls', ['open']], ['gh pr create --draft', ['open']],
+  ['gh api repos/o/r/pulls -f title=x', ['open']], ['gh api "repos/o/r/pulls" -f title=x', ['open']],
+  ['gh api repos/o/r/pulls', []], ['git status; git log --oneline', []], ['cat .git/config; ls pre-commit', []],
+];
+/** E-19: a text or a substitution whose end kg does not find. */
+const NOEND_LINES: [string, string[]][] = [
+  ['echo "$(cat <<$\'E\\tF\'\n:)\nE\tF\ngit push\n)"', ['push']], ['echo "$(cat <<$\'E\\tF\'\n:(\nE\tF\ngit push\n)"', ['push']],
+  ['echo $[1<<$(git push)]', ['push']], ['echo ${x:1<<$(git push)}', ['push']], ['echo $[1<<`git push`]', ['push']], ['echo ${x:1<<`git push`}', ['push']], ['echo "$[1<<$(git push)]"', ['push']],
+  ['cat <<A\ngit push', ['push']], ['cat <<A', []], ['git <<X push', ['push']], ['gh pr <<X merge 1', ['merge']], ['git -c a=$[1<<2] push', ['push']], ['git $(cat <<X\n) push', ['push']],
+  ['git push; git commit <<X -m a', ['push', 'commit']], ['git commit -m "$(cat <<$\'E\\tF\'\ntext\nE\tF\n)"', ['commit']], ['echo $(git push) $(cat <<X', ['push']],
 ];
 
 const count = (l: string[], k: string) => l.filter(x => x === k).length;
@@ -407,6 +425,18 @@ function partG(): void {
   for (const line of JOINED) is('R-1', line, [line.endsWith('git push') ? 'push' : line.endsWith('1') ? 'merge' : 'commit']);
   for (const [line, want] of ALONE_LINES) is('E-17', BEHIND + line, want);
   is('E-17', 'x=$(echo $[1<<2]\ngit push\n)', ['push']);
+  for (const [line, want] of WORD_LINES) is('E-18', BEHIND + line, want);
+  const one = (line: string) => acts(BEHIND + line)[0];
+  check(one('gh pr -R o/r merge 36')?.repo === 'o/r', 'E-18: the repository of gh pr -R o/r merge is o/r', show(BEHIND + 'gh pr -R o/r merge 36'));
+  check(one('git -C /x push')?.dir === '/x', 'E-18: the folder of git -C /x push is /x', show(BEHIND + 'git -C /x push'));
+  check(one('gh pr create --draft')?.draft === true, 'E-18: gh pr create --draft opens a draft', show(BEHIND + 'gh pr create --draft'));
+  for (const [line, want] of NOEND_LINES) is('E-19', line, want);
+  for (const [name, line] of [['20,000 lines without an end line', `cat <<X\n${'git status\n'.repeat(20000)}`], ['400 open substitutions with a text', '$(cat <<X '.repeat(400)]]) {
+    const from = process.cpuUsage(); // processor time: a busy machine does not stretch it
+    acts(line);
+    const used = process.cpuUsage(from);
+    check(used.user + used.system < 1_000_000, `E-20: ${name} are read in less than a second`, `${(used.user + used.system) / 1000} ms`);
+  }
   // R-5 past one line: a `<<` in arithmetic or in a comment opens no text, so the next line is judged
   is('R-5', 'echo $((1 << 2))\ngit push', ['push']);
   is('R-5', '((x = 1 << 2))\ngit push', ['push']);
@@ -430,7 +460,8 @@ function partG(): void {
       const ran = readFileSync(log, 'utf-8').split('\n').filter(Boolean);
       const got: string[] = acts(line).map(a => a.kind);
       const unsure = j === '&&' || j === '||'; // kg does not know the first answer
-      const wrong = r.error || KINDS.some(k => count(got, k) < count(ran, k) || (!unsure && count(got, k) > count(ran, k)));
+      const searched = line.startsWith(BEHIND); // behind a text without an end line kg may judge more than bash runs, never less
+      const wrong = r.error || KINDS.some(k => count(got, k) < count(ran, k) || (!unsure && !searched && count(got, k) > count(ran, k)));
       if (wrong) bad.push(`${JSON.stringify(line)} bash [${ran}] kg [${got}]`);
     }
     check(bad.length === 0, `E-2: all ${rows.length} lines of the table are judged as bash runs them (R-1, R-2, R-3)`, `${bad.length} wrong, first: ${bad.slice(0, 8).join(' | ')}`);
