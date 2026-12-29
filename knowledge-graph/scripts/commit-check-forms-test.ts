@@ -202,6 +202,17 @@ const LINES: [string, string, string[]][] = [
   ['R-4', 'echo $(x=ab; echo ${x#a}; git push); gh pr merge 1', ['push', 'merge']],
   ['R-4', 'echo $(x=ab; echo ${x# #}\ngit push); gh pr merge 1', ['push', 'merge']],
   ['R-4', 'echo $(echo "# "; git push); gh pr merge 1', ['push', 'merge']],
+  // a `#` between `${` and its `}` starts no comment: at the top level, inside `$(...)` and inside `"$(...)"`
+  ['R-4', 'x=ab; echo ${x# #}; git push', ['push']],
+  ['R-4', 'echo $(x=ab; echo ${x# #}; git push); gh pr merge 1', ['push', 'merge']],
+  ['R-4', 'echo "$(x=ab; echo ${x# #}; git push)"', ['push']],
+  ['R-4', 'echo ${x:-a #b}; git push', ['push']],
+  ['R-4', 'echo ${x:-${y# #} #z}; git push', ['push']],
+  ['R-4', 'echo $$${x# #}; git push', ['push']],
+  // `$${` is the shell's number and a plain bracket: the comment behind it starts
+  ['R-4', "echo $${ # it's\ngit push", ['push']],
+  ['R-4', "echo $(echo $${ # it's\ngit push)", ['push']],
+  ['R-4', 'echo ${x} # ; git push', []],
   ['R-4', 'echo "$(echo "# )"; git push)"', ['push']],
   ['R-4', "echo $(# it's\ngit push)", ['push']],
 ];

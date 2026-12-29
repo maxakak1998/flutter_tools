@@ -42,6 +42,13 @@ function dollarsBeforeQuote(s: string, i: number): number {
   return s[j] === "'" ? j - i : 0;
 }
 
+/** A run of `$` at `i` that stands directly before a `{`, else null. Read in pairs from the left: an odd run opens `${`, an even one is followed by a plain `{`. */
+function dollarsBeforeBrace(s: string, i: number): { end: number; opens: boolean } | null {
+  let j = i;
+  while (s[j] === '$') j++;
+  return j > i && s[j] === '{' ? { end: j + 1, opens: (j - i) % 2 === 1 } : null;
+}
+
 /** End of a double-quoted run that starts after its opening mark (index just past the closing mark), or -1. */
 function dqEnd(s: string, from: number): number {
   let j = from;
@@ -138,7 +145,8 @@ function parenEnd(s: string, from: number): number {
       const n = dollarsBeforeQuote(s, j);
       if (n % 2) { const k = ansiEnd(s, j + n + 1); if (k === s.length) return none(); j = k + 1; continue; }
       if (n) { j += n; continue; }
-      if (s[j + 1] === '{') { braces++; j += 2; continue; }
+      const b = dollarsBeforeBrace(s, j);
+      if (b) { if (b.opens) braces++; j = b.end; continue; }
     }
     if (c === '}' && braces) braces--;
     // a comment is skipped whole: its quotes and brackets are no code (inside arithmetic a `#` is a sign, not a comment)
@@ -217,6 +225,7 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}): Segme
   let plain = 0; // `(` kept as text inside a word (`$((1+2))`, an unclosed `$(`, `f()`): its `)` is text too
   const heredocs: { tag: string; strip: boolean; start: number; kept: number }[] = [];
   let arith = 0; // up to here `<<` is a shift
+  let braces = 0; // open `${`: a `#` in there starts no comment
   let stopped = false; // at a text without an end line
   let start = 0; // where the command that is read now begins
   let i = 0;
@@ -288,7 +297,10 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}): Segme
     if (stopped) break;
     if (sub) { cur += sub.raw; subs.push(sub.inner); inWord = true; i = sub.end; continue; }
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
-    if (c === '#' && !inWord) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
+    const brace = c === '$' ? dollarsBeforeBrace(cmd, i) : null;
+    if (brace) { if (brace.opens) braces++; cur += cmd.slice(i, brace.end); inWord = true; i = brace.end; continue; }
+    if (c === '}' && braces) braces--;
+    if (c === '#' && !inWord && !braces) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
     if (c === '(' && cmd[i + 1] === '(') arith = Math.max(arith, arithEnd(cmd, i));
     if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
