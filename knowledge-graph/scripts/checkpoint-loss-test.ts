@@ -242,6 +242,7 @@ async function partB(): Promise<void> {
   assert(logged(FAILED, from) && !lost, 'R-2: after a failed save in close() the next open shows every change', lost);
   h.writesSinceCheckpoint = -1e9;
   await h.close();
+  await firstChangeSaves(db, texts);
 
   // R-2: the database opened after a failed save has the settings too
   let rebuilt = 'no rebuild';
@@ -254,6 +255,71 @@ async function partB(): Promise<void> {
   assert(rebuilt === 'False/False', 'R-2: both settings are off in a database the rebuild opens', rebuilt);
   assert(logged(REBUILT, from) && after === 'False/False', 'R-2: both settings are off in the database opened after a failed save', after);
   await k.close();
+}
+
+/** R-2, E-25, E-26: a log that is there at the start makes the first change start a save. `db` fails its save and has a log. */
+async function firstChangeSaves(db: string, texts: Map<string, string>): Promise<void> {
+  const next = new Store(copyDb(db));
+  const want = new Map(texts);
+  let from = logs.length;
+  await next.initialize();
+  await changes(next, want, 1, 5000);
+  await next.getChunk('c1');
+  let w = await wrong(next, want);
+  assert(logged(FAILED, from) && logged(REBUILT, from) && !w, 'R-2: after a failed save in close() the first change of the next start saves, the database is rebuilt and every note and the change are there', `${w} ${logs.slice(from).join(' | ')}`);
+  from = logs.length;
+  next.writesSinceCheckpoint = 99;
+  await changes(next, want, 1, 5001);
+  await next.getChunk('c1');
+  assert(!logged(FAILED, from) && size(`${next.dbPath}.wal`) <= 0, 'R-2: the next save after that rebuild works', `${size(`${next.dbPath}.wal`)} ${logs.slice(from).join(' | ')}`);
+  await next.close();
+
+  // E-26: the rebuild after that first change is refused
+  const refused = new Store(copyDb(db), { deps: { step: (n: string) => { if (n === 'exported') throw new Error('refused here'); } } });
+  const kept = new Map(texts);
+  from = logs.length;
+  await refused.initialize();
+  await changes(refused, kept, 1, 6000);
+  await refused.getChunk('c1');
+  w = await wrong(refused, kept);
+  const first = logged(FAILED, from) && logged(REFUSED, from);
+  assert(first && !w && size(`${refused.dbPath}.wal`) > 0, 'E-26: a refused rebuild after the first change: the old file and its log are in use and every note is there', `${w} ${logs.slice(from).join(' | ')}`);
+  const mark = logs.length;
+  await changes(refused, kept, 98, 6100);
+  await refused.getChunk('c1');
+  assert(first && !logged(FAILED, mark) && !logged(REFUSED, mark), 'E-26: no save is tried in this run before 100 more changes', logs.slice(mark).join(' | '));
+  refused.writesSinceCheckpoint = -1e9;
+  await refused.close();
+
+  // E-25: the log of a killed process, on a file that a save does fit
+  const small = await withLog();
+  const bytes = (p: string): string => `${size(p)}/${size(`${p}.wal`)}`;
+  // no save: the file is as long as it was and the log is still there (an open adds a few bytes to it)
+  const a = new Store(copyDb(small.db));
+  const main = size(a.dbPath), log0 = size(`${a.dbPath}.wal`);
+  from = logs.length;
+  await a.initialize();
+  await a.getChunk('c1');
+  const unchanged = log0 > 0 && size(a.dbPath) === main && size(`${a.dbPath}.wal`) >= log0;
+  await a.updateChunk('c1', { summary: 'the first change' });
+  await a.getChunk('c1');
+  assert(unchanged && size(`${a.dbPath}.wal`) <= 0 && !logged(FAILED, from), 'E-25: the log of a killed process: the open changes nothing, the first change starts a save that works and empties the log', `open ${unchanged}, after ${bytes(a.dbPath)}`);
+  await a.close();
+  const b = new Store(copyDb(small.db));
+  const before = bytes(b.dbPath);
+  const mainB = size(b.dbPath), logB = size(`${b.dbPath}.wal`);
+  await b.initialize();
+  await b.getChunk('c1');
+  await b.listChunks({}, 100);
+  assert(logB > 0 && size(b.dbPath) === mainB && size(`${b.dbPath}.wal`) >= logB, 'E-25: a start with a log and no change: no save before close()', `${before} -> ${bytes(b.dbPath)}`);
+  await b.close();
+  const c = new Store(b.dbPath);
+  const logless = size(`${b.dbPath}.wal`) <= 0;
+  await c.initialize();
+  for (let i = 0; i < 5; i++) await c.updateChunk('c1', { summary: `change ${i}` });
+  await idle(c);
+  assert(logless && size(`${c.dbPath}.wal`) > 0, 'E-25: a start without a log: no save before 100 changes', `logless ${logless}, ${bytes(c.dbPath)}`);
+  await c.close();
 }
 
 // ------------------------------------------------------------------ C
@@ -963,6 +1029,24 @@ async function partH(): Promise<void> {
   let lost = 'no answer';
   try { lost = await wrong(s, want); } catch (e) { lost = msg(e); }
   assert(answers.length === 5 && !lost, 'R-9: once the cause is gone a later call works and the change is there', lost);
+  await s.close();
+  await secondDeleteOnly();
+}
+
+/** R-9: only the second delete of `deleteAutoRelations` meets the failed open: the first one sets off the save. */
+async function secondDeleteOnly(): Promise<void> {
+  const grown = await grownDatabase();
+  let cause = false;
+  const s = new Store(copyDb(grown.db), { deps: { step: (n: string) => { if (n === 'open' && cause) throw new Error('no memory for the database'); } } });
+  await s.initialize();
+  cause = true;
+  s.writesSinceCheckpoint = 99;
+  const from = logs.length;
+  const answer: string = await s.deleteAutoRelations('c3').then(() => 'answered', (e: unknown) => msg(e));
+  assert(logged(FAILED, from) && answer.includes('no memory for the database') && !logged('deleteAutoRelations outgoing failed', from), 'R-9: deleteAutoRelations passes the failed open on also when only its second delete meets it', `${answer} ${logs.slice(from).join(' | ')}`);
+  cause = false;
+  await s.getChunk('c3');
+  s.writesSinceCheckpoint = -1e9;
   await s.close();
 }
 
