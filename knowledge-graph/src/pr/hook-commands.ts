@@ -451,6 +451,8 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
       if (end) blocks.push({ end, hides: true, awaits: end === '}' && braces === 0 });
       for (let k = 1; end === '}' && k < braces; k++) blocks.push({ end: '}', hides: false });
     } else if (word === blocks[blocks.length - 1]?.end) blocks.pop();
+    // a `case` inside a `case` stands behind a pattern, never first: each further word `case` opens a block of its own
+    if (blocks.some(b => b.end === 'esac')) for (let k = raw.filter(w => w === 'case').length - (word === 'case' ? 1 : 0); k > 0; k--) blocks.push({ end: 'esac', hides: true });
     return behind;
   }
   /** `export A=v` sets; any other statement with `GH_REPO` as a word leaves its value unknown. */
