@@ -461,6 +461,7 @@ async function duringTheRun(): Promise<void> {
   } finally { base.cleanup(); }
 }
 
+const IDS_REST: Array<[string, string, string]> = ['R-2', 'R-3', 'R-4', 'R-5'].map(id => [`[${id}] requirement ${id}`, 'PASS', 'lib/export.dart:1']);
 async function statusLine(): Promise<void> {
   console.error('\n📋 the line of kg change status (R-10, E-13)');
   const linesOf = (g: GoodPacket): string[] => g.kg(['change', 'status']).out.split('\n');
@@ -499,6 +500,18 @@ async function statusLine(): Promise<void> {
     const lines = linesOf(g);
     const at = lines.findIndex(l => l.startsWith('validation:'));
     assert(at >= 0 && lines[at + 1] === NONE, 'it stands directly below the validation line', lines.join('\n'));
+    const failing = answer({ rows: [['[R-1] a', 'FAIL', 'no handling'], ...IDS_REST] });
+    await s.run({ validate: { early: false }, answers: [failing] });
+    const twice = await s.run({ validate: { early: false }, answers: [failing] });
+    assert(twice.r.lines.some(l => l.startsWith('failed again: ')), 'the fixture: the full check names a requirement that failed again', twice.r.lines.join('; '));
+    const quiet = await s.run({ answers: [early({ rows: [['[R-1] a', 'FAIL', 'no handling'], ...IDS_REST] })] });
+    assert(quiet.r.exitCode === 1 && !quiet.r.lines.some(l => l.startsWith('failed again')), 'an early read prints no repeat notice', quiet.r.lines.join('; '));
+    assert(lineOf(g) === undefined, 'a current full check that failed gives V3: no early read line', lineOf(g));
+    writeFileSync(join(g.dir, 'OUTPUT.md'), `${contract}- [E-4] another case (R-1)\n`);
+    const both = linesOf(g);
+    const top = both.findIndex(l => l.startsWith('validation:'));
+    assert(top >= 0 && both[top + 1]?.startsWith('early read:') && both[top + 2]?.startsWith('failed again: '), 'the early read line stands between the validation line and the repeat notice', both.join('\n'));
+    writeFileSync(join(g.dir, 'OUTPUT.md'), contract);
     rmSync(join(g.dir, 'verdict.json'));
     gitc(g.root, 'reset', '-q', '--hard', 'HEAD~1');
     await g.capture(['EV-1', 'EV-2', 'EV-3', 'EV-4', 'EV-5'], ['make', 'gate']);

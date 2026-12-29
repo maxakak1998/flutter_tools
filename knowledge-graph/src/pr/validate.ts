@@ -297,16 +297,16 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const startHash = packetHash(o, beadAtStart?.contentSha256 ?? null);
   // the early read asks about the plan only, so a tick or a new proof does not stop it
   const startPlan = openedPlanHash(o, beadAtStart?.contentSha256 ?? null);
-  const again = v.early ? 'kg change validate --early' : 'kg change validate';
+  const rerun = v.early ? 'kg change validate --early' : 'kg change validate';
   /** Until the last question is sent, a changed text stops the check: this throws the line that says so. */
   const stopIfChanged = async (): Promise<void> => {
     let sha: string | null = null;
     if (beadAtStart) {
       const now = (await readBead(o.project, o.packet.bead.ref, v.sessionId)).bead;
-      if (!now) throw new TextChanged(`validate: bead ${o.packet.bead.ref} could not be read again, so kg cannot tell whether the text of packet ${o.packet.id} changed; nothing was saved | fix: ${again}`);
+      if (!now) throw new TextChanged(`validate: bead ${o.packet.bead.ref} could not be read again, so kg cannot tell whether the text of packet ${o.packet.id} changed; nothing was saved | fix: ${rerun}`);
       sha = now.contentSha256;
     }
-    if (v.early ? openedPlanHash(o, sha) !== startPlan : packetHash(o, sha) !== startHash) throw new TextChanged(`validate: the ${v.early ? 'plan' : 'text'} of packet ${o.packet.id} changed since this command read it; nothing was saved | fix: ${again}`);
+    if (v.early ? openedPlanHash(o, sha) !== startPlan : packetHash(o, sha) !== startHash) throw new TextChanged(`validate: the ${v.early ? 'plan' : 'text'} of packet ${o.packet.id} changed since this command read it; nothing was saved | fix: ${rerun}`);
   };
   const info = [...o.notes];
   const name = o.set.set.step_prompts.validate;
@@ -314,8 +314,8 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no validate step prompt with an output block'], info };
   const env = v.env ?? process.env;
   const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
-  if (v.early && !required.length) return { exitCode: 2, lines: [`validate: the output contract of packet ${o.packet.id} holds no requirement | fix: write them, then ${again}`], info };
-  if (v.early && !beadAtStart) return { exitCode: 2, lines: [`validate: bead ${o.packet.bead.ref} cannot be read, so the early read has no Epic | fix: kg sync import, then ${again}`], info };
+  if (v.early && !required.length) return { exitCode: 2, lines: [`validate: the output contract of packet ${o.packet.id} holds no requirement | fix: write them, then ${rerun}`], info };
+  if (v.early && !beadAtStart) return { exitCode: 2, lines: [`validate: bead ${o.packet.bead.ref} cannot be read, so the early read has no Epic | fix: kg sync import, then ${rerun}`], info };
   const settings = loadSettings({ ...projectSettingsRoots(o.project), userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { code_validator: { runner: v.runner } } } : undefined });
   let headSha: string | undefined;
   if (!v.printPrompt) {
@@ -430,7 +430,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     if (ac.signal.aborted) return { exitCode: 130, lines: ['interrupted'], info };
     // the early read ends here: it builds no verdict and writes none of the stored files
     if (v.early) {
-      if (!parsed || !checked?.value) return { exitCode: 4, lines: [`validate: the early read gave no answer: ${error?.code} (${error?.message}); nothing was saved | fix: remove the cause, then ${again}`], info };
+      if (!parsed || !checked?.value) return { exitCode: 4, lines: [`validate: the early read gave no answer: ${error?.code} (${error?.message}); nothing was saved | fix: remove the cause, then ${rerun}`], info };
       const found = findings({ asked: checked.value.p.requirements, held: parsed.requirements, kinds: checked.value.kinds, effects, broken: checked.value.broken, issues: parsed.issues }, out, required);
       const facts = { head: diff.range.head, runner: run.resolved.name, model: run.resolved.model, seconds: listSeconds + Math.round(run.durationMs / 1000) };
       const lines = earlyLines(found, facts, join(o.dir, EARLY_FILE));
