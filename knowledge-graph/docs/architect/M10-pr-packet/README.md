@@ -43,6 +43,8 @@ Does not:
 - `src/pr/effects.ts`
 - `src/pr/config.ts`
 - `src/pr/settings.ts`
+- `src/pr/known-settings.ts`
+- `src/pr/secrets.ts`
 - `src/pr/setup.ts`
 - `src/pr/bead.ts`
 - `src/pr/modules.ts`

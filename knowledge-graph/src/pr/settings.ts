@@ -7,6 +7,8 @@ import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, join } from 'path';
 import { OLD_NAMES, PR_DEFAULTS, APPROVAL_POINTS, policyOf, overrideKeyOf } from './config.js';
+import { hasSecretWord, isSecretValue } from './secrets.js';
+import { unfitSettings } from './known-settings.js';
 
 export type Layer = 'default' | 'user' | 'shared' | 'local' | 'env' | 'flag';
 const ORDER: Layer[] = ['default', 'user', 'shared', 'local', 'env', 'flag'];
@@ -20,7 +22,7 @@ export const SOURCE_OF: Record<Layer, string> = {
   flag: 'command flag',
 };
 
-export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6'; source: string; key: string; message: string; fatal: boolean }
+export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'F8'; source: string; key: string; message: string; fatal: boolean }
 
 export interface LoadedSettings {
   /** Effective values: `{ pr: {...}, agents: {...} }`. */
@@ -67,6 +69,8 @@ function sections(o: Obj | null): Obj {
   return Object.fromEntries(SECTIONS.filter(s => o && isObj(o[s])).map(s => [s, (o as Obj)[s]]));
 }
 
+const onlySections = (o: Obj): Obj => Object.fromEntries(Object.entries(o).filter(([k]) => SECTIONS.includes(k)));
+
 /** Dotted leaves; arrays and scalars are leaves; empty objects produce no leaf. */
 export function flatten(o: unknown, prefix = '', acc: Map<string, unknown> = new Map()): Map<string, unknown> {
   if (isObj(o)) { for (const [k, v] of Object.entries(o)) flatten(v, prefix ? `${prefix}.${k}` : k, acc); }
@@ -90,20 +94,26 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 /** What a message calls each layer. */
 type Names = Record<Layer, string>;
 
-function namesOf(opts: LoadOptions): Names {
+export function namesOf(opts: LoadOptions): Names {
   if (!opts.fullPaths || !opts.projectRoot) return SOURCE_OF;
   return { ...SOURCE_OF, shared: join(opts.projectRoot, SOURCE_OF.shared), local: join(opts.projectRoot, SOURCE_OF.local) };
 }
 
-function readLayers(opts: LoadOptions): { maps: Record<Layer, Map<string, unknown>>; raw: Record<Layer, Obj> } {
+/** `whole`: each file as it stands, for F7 and F8; of the user file, which holds other config too, only the settings sections. */
+function readLayers(opts: LoadOptions): { maps: Record<Layer, Map<string, unknown>>; raw: Record<Layer, Obj>; whole: Partial<Record<Layer, Obj>> } {
   const userFile = opts.userFile ?? join(homedir(), '.knowledge-graph', 'knowledge.json');
   const env = opts.env ?? process.env;
   const names = namesOf(opts);
+  const whole: Partial<Record<Layer, Obj>> = {
+    user: onlySections(readLayerFile(userFile, SOURCE_OF.user) ?? {}),
+    shared: (opts.projectRoot && readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.json'), names.shared)) || {},
+    local: (opts.projectRoot && readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.local.json'), names.local)) || {},
+  };
   const raw: Record<Layer, Obj> = {
     default: { pr: PR_DEFAULTS },
-    user: sections(readLayerFile(userFile, SOURCE_OF.user)),
-    shared: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.json'), names.shared)) : {},
-    local: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.local.json'), names.local)) : {},
+    user: sections(whole.user ?? null),
+    shared: sections(whole.shared ?? null),
+    local: sections(whole.local ?? null),
     env: {},
     flag: sections(opts.flags ?? null),
   };
@@ -111,10 +121,11 @@ function readLayers(opts: LoadOptions): { maps: Record<Layer, Map<string, unknow
     let v: unknown;
     try { v = JSON.parse(env.KG_SETTINGS); } catch (e) { throw new SettingsError(`KG_SETTINGS: does not parse: ${(e as Error).message}`); }
     if (!isObj(v)) throw new SettingsError('KG_SETTINGS: is not a JSON object');
+    whole.env = v;
     raw.env = sections(v);
   }
   const maps = Object.fromEntries(ORDER.map(l => [l, flatten(raw[l])])) as Record<Layer, Map<string, unknown>>;
-  return { maps, raw };
+  return { maps, raw, whole };
 }
 
 /** What the rename of one layer remembers: the old key that gave each new key. */
@@ -156,14 +167,7 @@ function f2Ignored(layer: Layer, key: string, v: unknown, team: unknown, names: 
   };
 }
 
-const SECRET_PREFIXES = ['sk-', 'ghp_', 'github_pat_', 'glpat-', 'xoxb-', 'AKIA', 'AIza', 'eyJ'];
-const SECRET_WORDS = new Set(['key', 'token', 'secret', 'password']);
 const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
-
-/** Words of a key, split at `_`, `-` and case changes: `api_token` -> api, token; `maxTokens` -> max, tokens. */
-export function keyWords(key: string): string[] {
-  return key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[_-]+/).filter(Boolean);
-}
 
 /** Walk one layer's sections, arrays included: `[path, keyName, value]` per leaf. */
 function* walk(o: unknown, path: string, keyName: string): Generator<[string, string, unknown]> {
@@ -186,8 +190,8 @@ function checkFatal(raw: Record<Layer, Obj>, names: Names): SettingsFinding[] {
     if (layer === 'default') continue;
     for (const [path, keyName, value] of walk(raw[layer], '', '')) {
       const segments = path.replace(/\[\d+\]/g, '').split('.');
-      const badKey = segments.some(seg => keyWords(seg).some(w => SECRET_WORDS.has(w)));
-      const badValue = typeof value === 'string' && SECRET_PREFIXES.some(p => value.startsWith(p));
+      const badKey = segments.some(hasSecretWord);
+      const badValue = isSecretValue(value);
       if (badKey || badValue) {
         found.push({
           rule: 'F3', source: SOURCE_OF[layer], key: path, fatal: true,
@@ -235,14 +239,25 @@ function checkFatal(raw: Record<Layer, Obj>, names: Names): SettingsFinding[] {
   return found;
 }
 
+/** F7 and F8 (never fatal: a refusal would stop every command and let a commit pass as "not gated"). A key F3 names is left to F3, so no secret is printed. */
+function checkKnown(whole: Partial<Record<Layer, Obj>>, names: Names, fatal: SettingsFinding[]): NamedFinding[] {
+  return ORDER.flatMap(l => unfitSettings(whole[l] ?? {}, SECTIONS)
+    .filter(u => !fatal.some(f => f.rule === 'F3' && f.source === SOURCE_OF[l] && f.key === u.names.join('.')))
+    .map(u => ({ names: u.names, finding: { rule: u.rule, source: SOURCE_OF[l], key: u.key, fatal: false, message: `${u.rule} ${names[l]}: ${u.text} | fix: ${u.fix}` } })));
+}
+
+/** A finding with the names of its key as they stand in the file, which no message and no `--json` answer holds. */
+export interface NamedFinding { finding: SettingsFinding; names: string[] }
+
 /**
- * The fatal findings (F1, F3, F4, F6) of the layers as they stand, or with one layer's file object swapped for `replace`
- * (what `kg settings set` would write): the write is refused when the swap adds a finding.
+ * The findings a write must not add (F1, F3, F4, F6, F7, F8), of the layers as they stand, or with one layer's file object swapped for
+ * `replace` (what `kg settings set` would write): the write is refused when the swap adds one, or leaves one at the written key.
  */
-export function fatalFindings(opts: LoadOptions, replace?: { layer: Layer; obj: Record<string, unknown> }): SettingsFinding[] {
-  const { raw } = readLayers(opts);
-  if (replace) raw[replace.layer] = sections(replace.obj);
-  return checkFatal(raw, namesOf(opts));
+export function writeFindings(opts: LoadOptions, replace?: { layer: Layer; obj: Record<string, unknown> }): NamedFinding[] {
+  const { raw, whole } = readLayers(opts);
+  if (replace) { raw[replace.layer] = sections(replace.obj); whole[replace.layer] = replace.layer === 'user' ? onlySections(replace.obj) : replace.obj; }
+  const fatal = checkFatal(raw, namesOf(opts));
+  return [...fatal.map(finding => ({ finding, names: finding.key.split('.') })), ...checkKnown(whole, namesOf(opts), fatal)];
 }
 
 /** How a project's settings are loaded: both files lie in the main checkout. */
@@ -254,9 +269,10 @@ export function projectSettingsRoots(project: { projectDir: string; mainCheckout
 }
 
 export function loadSettings(opts: LoadOptions): LoadedSettings {
-  const { maps, raw } = readLayers(opts);
+  const { maps, raw, whole } = readLayers(opts);
   const names = namesOf(opts);
   const findings: SettingsFinding[] = checkFatal(raw, names);
+  findings.push(...checkKnown(whole, names, findings).map(k => k.finding));
   const renamedBy = Object.fromEntries(ORDER.map(l => [l, renameOldNames(l, maps[l], findings, names)])) as Record<Layer, Renamed>;
   const held = (l: Layer, key: string): string => renamedBy[l].get(key) ?? key;
   const overrides: { key: string; layer: Layer }[] = [];

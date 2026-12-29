@@ -30,7 +30,7 @@ export const commands: Record<string, Handler> = {
       for (const l of r.info) err(l);
       return r.exitCode;
     } catch (e) {
-      if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
+      if (e instanceof OpenError) { for (const l of e.notes) err(l); for (const l of e.lines) out(l); return e.exitCode; }
       throw e;
     }
   },

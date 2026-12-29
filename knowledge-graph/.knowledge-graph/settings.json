@@ -12,9 +12,6 @@
     "evidence": {
       "tail_lines": 20
     },
-    "handover": {
-      "dir": ".knowledge-graph/packets"
-    },
     "hosts": {
       "github": [],
       "gitlab": []

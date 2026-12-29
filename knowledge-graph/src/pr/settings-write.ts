@@ -1,6 +1,6 @@
 /**
  * `kg settings set` and `unset` (spec 5 "Setting a key", Epic knowle-uwl16pz): write or remove one key of one layer's
- * file. Refuses before it writes: F1, F3 and F4 are re-run on the layer as it would be (a finding that is already in a
+ * file. Refuses before it writes: F1, F3, F4, F6, F7 and F8 are re-run on the layer as it would be (a finding that is already in a
  * file does not block an unrelated change), and the F2 rules are applied to the one key (a locked key outside the
  * shared file, a stricter-only key turned off elsewhere). Prints nothing; the CLI prints.
  */
@@ -9,7 +9,8 @@ import { dirname, join } from 'path';
 import { homedir } from 'os';
 import { writeConfigWhole } from '../sync/write-file.js';
 import { OLD_NAMES, policyOf } from './config.js';
-import { fatalFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions } from './settings.js';
+import { shownPath } from './known-settings.js';
+import { namesOf, writeFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions, type NamedFinding } from './settings.js';
 
 export type WriteLayer = 'user' | 'shared' | 'local';
 export const WRITE_LAYERS: readonly WriteLayer[] = ['local', 'shared', 'user'];
@@ -41,7 +42,7 @@ export function layerFile(o: Pick<WriteOptions, 'projectRoot' | 'userFile' | 'la
 function checkKey(key: string): string[] {
   const parts = key.split('.');
   if (parts.length < 2 || parts.some(p => !p) || !SECTIONS.includes(parts[0])) {
-    throw new SettingsWriteError(`${key} is not a setting: a key starts with one of ${SECTIONS.join(', ')} and has a name after it, like pr.code_validator.required | fix: kg settings show lists the keys`);
+    throw new SettingsWriteError(`${shownPath(parts)} is not a setting: a key starts with one of ${SECTIONS.join(', ')} and has a name after it, like pr.code_validator.required | fix: kg settings show lists the keys`);
   }
   return parts;
 }
@@ -59,12 +60,34 @@ function save(file: string, obj: Obj): void {
   writeConfigWhole(file, `${JSON.stringify(obj, null, 2)}\n`);
 }
 
-/** Only the findings the change adds: the layer as it would be, minus what the files already held. */
-function newFatal(o: WriteOptions, next: Obj): string[] {
-  const lo: LoadOptions = { projectRoot: o.projectRoot, fullPaths: o.fullPaths, userFile: o.userFile, env: o.env };
-  const before = new Set(fatalFindings(lo).map(f => f.message));
-  const after = fatalFindings(lo, { layer: o.layer as Layer, obj: next }).map(f => f.message);
-  return after.filter(m => !before.has(m));
+/**
+ * The findings that refuse a write: each one the change adds (the layer as it would be, minus what the files already held), and each
+ * finding of the written layer at the written key, below it or above it, whether it was there before or not.
+ */
+function newFindings(o: WriteOptions, next: Obj): string[] {
+  const lo = loadOptions(o);
+  // by the real names: two names that are shown alike are two findings
+  const id = (f: NamedFinding): string => JSON.stringify([f.finding.rule, f.finding.source, f.names, f.finding.message]);
+  const before = new Set(writeFindings(lo).map(id));
+  // by the full names with dots, as the reader reads them; F3 names a place in a list as `key[0]`, which counts as the list
+  const under = (key: string, above: string): boolean => key === above || key.startsWith(`${above}.`);
+  const written = (f: NamedFinding): boolean => {
+    const key = f.names.join('.').replace(/\[\d+\].*$/, '');
+    return f.finding.source === SOURCE_OF[o.layer as Layer] && (under(key, o.key) || under(o.key, key));
+  };
+  return writeFindings(lo, { layer: o.layer as Layer, obj: next }).filter(f => !before.has(id(f)) || written(f)).map(f => f.finding.message);
+}
+
+const loadOptions = (o: WriteOptions): LoadOptions => ({ projectRoot: o.projectRoot, fullPaths: o.fullPaths, userFile: o.userFile, env: o.env });
+
+/** An F7 or F8 of the file of `layer`. */
+const isAt = (f: NamedFinding, layer: WriteLayer): boolean => f.finding.source === SOURCE_OF[layer as Layer] && (f.finding.rule === 'F7' || f.finding.rule === 'F8');
+
+/** Why nothing can be written below `names`, which holds a value that is no group: its own F7 or F8 line when it has one. */
+function notAGroup(o: WriteOptions, names: string[]): string {
+  const own = writeFindings(loadOptions(o)).find(f => isAt(f, o.layer) && JSON.stringify(f.names) === JSON.stringify(names));
+  const at = shownPath(names);
+  return own ? own.finding.message : `${shownPath(o.key.split('.'))}: ${at} is not a group | fix: kg settings unset ${at} --${o.layer} first`;
 }
 
 export function setSetting(o: WriteOptions, value: unknown): { file: string } {
@@ -73,6 +96,9 @@ export function setSetting(o: WriteOptions, value: unknown): { file: string } {
   if (renamed?.length === 0) throw new SettingsWriteError(`${o.key} is no longer a setting: kg decides how the validator receives the diff | fix: nothing to set; kg settings unset ${o.key} removes an old line`);
   if (renamed) throw new SettingsWriteError(`${o.key} is an old name | fix: ${renamed.map(k => `kg settings set ${k} <value>`).join(' and ')}`);
   const file = layerFile(o);
+  // a part named __proto__ is no name of an object: writing below it would change every object, and leave the file as it was
+  const proto = parts.indexOf('__proto__');
+  if (proto >= 0) throw new SettingsWriteError(`F7 ${namesOf(loadOptions(o))[o.layer]}: ${shownPath(parts.slice(0, proto + 1))} is not a setting this kg knows | fix: correct or remove it, or update kg if a newer kg wrote it`);
   const policy = policyOf(o.key);
   if (policy === 'locked' && o.layer !== 'shared') {
     throw new SettingsWriteError(`${o.key} is a locked key: only the shared file sets it, any other layer is ignored (F2) | fix: kg settings set ${o.key} '${JSON.stringify(value)}' --shared`);
@@ -85,13 +111,13 @@ export function setSetting(o: WriteOptions, value: unknown): { file: string } {
   }
   const obj = readObject(file);
   let cur: Obj = obj;
-  for (const p of parts.slice(0, -1)) {
-    if (cur[p] === undefined) cur[p] = {};
-    if (!isObj(cur[p])) throw new SettingsWriteError(`${o.key}: ${p} holds ${JSON.stringify(cur[p])}, not an object | fix: kg settings unset <the key up to ${p}> --${o.layer} first`);
+  for (const [i, p] of parts.slice(0, -1).entries()) {
+    if (!Object.hasOwn(cur, p)) cur[p] = {};
+    if (!isObj(cur[p])) throw new SettingsWriteError(notAGroup(o, parts.slice(0, i + 1)));
     cur = cur[p] as Obj;
   }
   cur[parts[parts.length - 1]] = value;
-  const bad = newFatal(o, obj);
+  const bad = newFindings(o, obj);
   if (bad.length) throw new SettingsWriteError(bad.join('\n'));
   save(file, obj);
   return { file };

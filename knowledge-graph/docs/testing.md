@@ -357,6 +357,9 @@ npx tsx scripts/mcp-relay-docs-test.ts
 
 # The gate starts the required validator (Epic knowle-u1n678b): validator-start-test (A when `kg change gate` starts it and when not, B the next line, C the one diff rule, D the retired key, E the skill text and the stand-in `claude` of `scripts/fixtures/no-model/`; fake runner, temp repos).
 npx tsx scripts/validator-start-test.ts
+# Settings (bead knowle-eq0modt): settings-known-test (F7 and F8, what `set` refuses, the commands in a fixture project, the docs; no daemon, no model) and settings-effect-test (each setting names the check that shows its effect; the effects no other file shows).
+npx tsx scripts/settings-known-test.ts
+npx tsx scripts/settings-effect-test.ts
 # change flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
 # scratch git repos in temp folders, no daemon, no Ollama. pr-lint (split in three files, helpers in `scripts/fixtures/pr-lint-helpers.ts`), pr-evidence, pr-change-table take minutes. The sample packet is built once per test file and options key (`makeGoodPacketCopy`, golden copy in its own temp folder, removed at exit) and every check takes its own copy, so a check may break its packet freely; `makeGoodPacket` stays the fresh build. `npx tsx scripts/pr-fixture-copy-test.ts` covers the copy isolation.
 for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-modules pr-templates pr-epic-quality pr-parse pr-item-ids pr-no-literal \

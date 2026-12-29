@@ -22,7 +22,13 @@ export const EXIT ={ OK: 0, NEGATIVE: 1, USAGE: 2, NEEDS_REVIEW: 3, TOOL: 4 } as
 
 export function out(line = ''): void { process.stdout.write(`${line}\n`); }
 
-export function err(line: string): void { process.stderr.write(`${line}\n`); }
+/** The F lines this process has printed: a command that reads the settings twice says each finding once. */
+const said = new Set<string>();
+
+export function err(line: string): void {
+  if (/^F\d /.test(line)) { if (said.has(line)) return; said.add(line); }
+  process.stderr.write(`${line}\n`);
+}
 
 /**
  * The folder project discovery starts from for a command typed in a shell: the current folder (dogfood item 46). Claude Code sets
@@ -100,7 +106,7 @@ export async function open(flags: Record<string, string | boolean>): Promise<Ope
     for (const n of o.notes) err(n);
     return o;
   } catch (e) {
-    if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
+    if (e instanceof OpenError) { for (const l of e.notes) err(l); for (const l of e.lines) out(l); return e.exitCode; }
     throw e;
   }
 }
@@ -112,7 +118,7 @@ export async function openParsed(flags: Record<string, string | boolean>, sessio
     for (const n of o.notes) err(n);
     return o;
   } catch (e) {
-    if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
+    if (e instanceof OpenError) { for (const l of e.notes) err(l); for (const l of e.lines) out(l); return e.exitCode; }
     throw e;
   }
 }

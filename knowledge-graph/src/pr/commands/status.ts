@@ -35,8 +35,11 @@ export const commands: Record<string, Handler> = {
     }
     const r = await runLint({ root: startDir(), packetId, complete: true });
     // a branch with no packet yet is the normal first state, not a failure (Epic knowle-8fcunma): same line, exit 0
-    if (r.exitCode === 2 && r.lookup === 'none' && !packetId) { for (const l of r.lines) out(l); return EXIT.OK; }
-    if (r.exitCode === 2 || r.exitCode === 4) { for (const l of r.lines) out(l); return r.exitCode; }
+    if (r.exitCode === 2 || r.exitCode === 4) {
+      for (const l of r.info) err(l);
+      for (const l of r.lines) out(l);
+      return r.lookup === 'none' && !packetId ? EXIT.OK : r.exitCode;
+    }
     const o = await openPacket({ root: startDir(), packetId, check: fullTemplateCheck, parse: true });
     const { slots, other } = slotStates(o, r.violations);
     if (flags.json) {

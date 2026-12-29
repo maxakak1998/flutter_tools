@@ -310,6 +310,8 @@ export function refreshBead(i: RefreshInput): RefreshResult {
 
 /** A command cannot go on: print `lines`, exit with `exitCode` (2 usage/config, 4 template). `lookup` = why no packet was found. */
 export class OpenError extends Error {
+  /** As `Opened.notes`: what the settings had to say before the command could not go on. The caller prints them. */
+  notes: string[] = [];
   constructor(message: string, public exitCode: number, public lines: string[], public lookup?: PacketLookupError['kind']) { super(message); }
 }
 
@@ -331,13 +333,19 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   let settings: LoadedSettings;
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env: o.env }); }
   catch (e) { if (e instanceof SettingsError) throw new OpenError(e.message, 2, [e.message]); throw e; }
+  // from here on every exit carries what the settings had to say
+  const notes = settings.findings.filter(f => !f.fatal).map(f => f.message);
+  try { return await openLoaded(o, project, settings, notes); }
+  catch (e) { if (e instanceof OpenError) e.notes = notes; throw e; }
+}
+
+async function openLoaded(o: OpenOptions, project: ProjectInfo, settings: LoadedSettings, notes: string[]): Promise<Opened> {
   const fatal = settings.findings.filter(f => f.fatal);
   if (fatal.length) throw new OpenError('settings refused', 2, fatal.map(f => f.message));
   if (!settings.adopted) throw new OpenError('not adopted', 2, ['this project has not adopted the change flow (no pr section in .knowledge-graph/settings.json) | fix: kg init']);
   const modesSetting = getSetting(settings, 'pr.gate.modes');
   const active = activeTemplateSet(project.projectDir, modesSetting, o.check);
   if (!active.set) throw new OpenError('template set unusable', 4, active.k1);
-  const notes = settings.findings.map(f => f.message);
   let found: { dir: string; packet: PacketJson };
   try { found = findPacket(project.kgDir, project.workDir, { id: o.packetId, branch: o.branch }); }
   catch (e) { if (e instanceof PacketLookupError) throw new OpenError(e.message, 2, [`packet: ${e.message}`], e.kind); throw e; }
