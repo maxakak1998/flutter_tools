@@ -242,6 +242,9 @@ function ciRowsNotCurrent(o: Opened, diff: DiffHash): string[] {
   return lines;
 }
 
+/** The text of the packet is no longer the one the check took its fingerprint of; the message is the line to print. */
+class TextChanged extends Error {}
+
 /** An answer that could be read gives its value; else the reasons. */
 type Read<T> = { value: T; problems?: undefined } | { problems: string[]; value?: undefined };
 interface Asked<T> { run: StepRun; value: T | null; error: { code: string; message: string } | null }
@@ -250,12 +253,13 @@ interface Asked<T> { run: StepRun; value: T | null; error: { code: string; messa
  * One question to the runner; when its answer cannot be read, once more with the reasons. A run that fails or runs out of
  * time is not asked again. null: a stop signal reached the run.
  */
-async function ask<T>(q: { question: string; again: string; prefix: string; timeoutMs: number; start: (question: string) => Promise<StepRun>; read: (output: string) => Read<T> }): Promise<Asked<T> | null> {
+async function ask<T>(q: { question: string; again: string; prefix: string; timeoutMs: number; before?: () => Promise<void>; start: (question: string) => Promise<StepRun>; read: (output: string) => Read<T> }): Promise<Asked<T> | null> {
   let question = q.question;
   let run!: StepRun;
   let error: Asked<T>['error'] = null;
   const failed = (code: string, message: string): Asked<T> => ({ run, value: null, error: { code, message: `${q.prefix}${message}` } });
   for (let attempt = 1; attempt <= 2; attempt++) {
+    await q.before?.();
     run = await q.start(question);
     if (run.kind === 'interrupted') return null;
     if (run.kind === 'timeout') return failed('runner_timeout', `killed after ${q.timeoutMs / 1000} s`);
@@ -285,15 +289,15 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   // the fingerprint of the text this check judges, taken before anything slow: the verdict carries this one
   const beadAtStart = o.model?.bead ?? null;
   const startHash = packetHash(o, beadAtStart?.contentSha256 ?? null);
-  /** After a question is built: the line that stops the check because the text is no longer the one above, else null. */
-  const textChanged = async (): Promise<string | null> => {
+  /** Until the last question is sent, a changed text stops the check: this throws the line that says so. */
+  const stopIfChanged = async (): Promise<void> => {
     let sha: string | null = null;
     if (beadAtStart) {
       const now = (await readBead(o.project, o.packet.bead.ref, v.sessionId)).bead;
-      if (!now) return `validate: bead ${o.packet.bead.ref} could not be read again, so kg cannot tell whether the text of packet ${o.packet.id} changed; nothing was saved | fix: kg change validate`;
+      if (!now) throw new TextChanged(`validate: bead ${o.packet.bead.ref} could not be read again, so kg cannot tell whether the text of packet ${o.packet.id} changed; nothing was saved | fix: kg change validate`);
       sha = now.contentSha256;
     }
-    return packetHash(o, sha) === startHash ? null : `validate: the text of packet ${o.packet.id} changed since this command read it; nothing was saved | fix: kg change validate`;
+    if (packetHash(o, sha) !== startHash) throw new TextChanged(`validate: the text of packet ${o.packet.id} changed since this command read it; nothing was saved | fix: kg change validate`);
   };
   const info = [...o.notes];
   const name = o.set.set.step_prompts.validate;
@@ -362,13 +366,11 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     try {
       if (table) {
         prompt = firstQuestion(o);
-        const stop = await textChanged();
-        if (stop) return { exitCode: 2, lines: [stop], info };
         const empty = mkdtempSync(join(tmpdir(), 'kg-effects-')); // no file of the change is in reach of the first run
         const began = Date.now();
         try {
           listed = await ask({
-            question: prompt, again: 'Answer again with the complete list, for every requirement, in the required format only.', prefix: 'effect list: ', timeoutMs, start: start(empty),
+            question: prompt, again: 'Answer again with the complete list, for every requirement, in the required format only.', prefix: 'effect list: ', timeoutMs, before: stopIfChanged, start: start(empty),
             read: output => { const r = readEffects(output, required); return r.missing.length ? { problems: [`no line for ${r.missing.join(', ')}`] } : { value: r.effects }; },
           });
         } finally { rmSync(empty, { recursive: true, force: true }); }
@@ -380,8 +382,10 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
         // the question is built after the copy, from what the copy step found, so every path it names exists and matches its record
         try { prompt = question(copy.dir, effects.length ? [EFFECTS_HEADER, ...effects.map(e => `${e.number} ${e.requirement}: ${e.text}`)] : undefined); }
         catch (e) { return couldNotCopy(e); }
-        const stop = await textChanged();
-        if (stop) return { exitCode: 2, lines: [stop], info };
+      }
+      // after the first run, whatever its end, and after the last question is built: one comparison for both
+      await stopIfChanged();
+      if (!listed?.error) {
         checked = await ask({
           question: prompt, again: 'Answer again, in the required format only.', prefix: '', timeoutMs, start: start(copy.dir),
           read: answer => {
@@ -427,7 +431,11 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
       // every verdict is kept: one line per finished check, with the full answer; repeatNotice counts its fails, and no command reads it as a verdict (knowle-nj1tn3i, knowle-28ctmpl)
       appendFileSync(join(o.dir, 'verdicts.jsonl'), line);
       writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
-      if (!parsed) return false;
+      if (!parsed) {
+        if (!p.provenance[vName]) return false;
+        delete p.provenance[vName]; // the entry of the earlier run goes with its text
+        return;
+      }
       p.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
     });
     const head = `validation ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened, 7.7)` : ''}: runner ${run.resolved.name} via ${run.resolved.launcher_program}, model ${run.resolved.model}, ${Math.round(run.durationMs / 1000)} s`;
@@ -436,7 +444,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
       ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`), ...(again ? [again] : [])];
     return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, info: [...info, ...lint.info] };
   } catch (e) {
-    if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info };
+    if (e instanceof RunnerError || e instanceof TextChanged) return { exitCode: 2, lines: [e.message], info };
     throw e;
   } finally {
     for (const sig of SIGNALS) process.off(sig, onSignal);
