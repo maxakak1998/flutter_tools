@@ -89,8 +89,8 @@ class World {
     });
     return id;
   }
-  step(p: string, bead: string, t: string, o: { closed?: boolean; dropped?: boolean; summary?: string; updated?: string } = {}): void {
-    const ref = `${bead}/pk-${bead}/${t}`;
+  step(p: string, bead: string, t: string, o: { closed?: boolean; dropped?: boolean; summary?: string; updated?: string; packet?: string } = {}): void {
+    const ref = `${bead}/${o.packet ?? `pk-${bead}`}/${t}`;
     const id = randomUUID();
     this.put(p, 'chunks', id, {
       sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.closed ? 'closed' : 'open', issue_priority: 'p2', blocked_by: [],
@@ -598,6 +598,48 @@ async function main(): Promise<void> {
     eq(bead(d, 'e5c').stage, 'planned', 'E-5: a dropped closed step counts in neither k nor n and is no signal');
     eq((bead(d, 'e6') as { last_activity: string | null }).last_activity, ago(3 * HOUR), 'E-6: last_activity is the run file time');
     eq((bead(d, 'e2') as { last_activity: string | null }).last_activity !== null, true, 'E-2: a run file gives a last_activity');
+  }
+
+  console.error('R-1 the list of steps and the count say the same (Epic knowle-jypwxik)');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    const T = (n: number): Record<string, { at: string }> => ({ [`T-${n}`]: { at: ago(2 * HOUR) } });
+    const steps = (ref: string, n: number, closed: number[] = []): void => { for (let i = 1; i <= n; i++) w.step(p, ref, `T-${i}`, { closed: closed.includes(i) }); };
+    w.bead(p, 'tick'); steps('tick', 3); w.packet(p, 'pk-tick', { bead: 'tick', ticks: T(2) });
+    w.bead(p, 'shut'); steps('shut', 2, [1]); w.packet(p, 'pk-shut', { bead: 'shut' });
+    w.bead(p, 'far'); steps('far', 2, [2]);
+    w.bead(p, 'back'); steps('back', 2, [1]); w.packet(p, 'pk-back', { bead: 'back', ticks: T(2) });
+    w.bead(p, 'drop'); w.step(p, 'drop', 'T-1', { dropped: true }); w.step(p, 'drop', 'T-2', { closed: true, dropped: true }); w.step(p, 'drop', 'T-3', { closed: true }); w.packet(p, 'pk-drop', { bead: 'drop', ticks: T(1) });
+    // two packets with steps of their own and one task id in both: `<bead>-a` ticks it, `<bead>-b` does not, `gone` is not here
+    for (const [ref, shown] of [['mine', 'a'], ['other', 'b']]) {
+      w.bead(p, ref);
+      for (const [k, t, closed] of [['a', 'T-1', false], ['b', 'T-1', false], ['b', 'T-2', true], ['gone', 'T-1', false]] as const) w.step(p, ref, t, { closed, packet: `${ref}-${k}` });
+      for (const k of ['a', 'b']) w.packet(p, `${ref}-${k}`, { bead: ref, updated_at: ago(k === shown ? HOUR : 5 * DAY), ...(k === 'a' ? { ticks: T(1) } : {}) });
+    }
+    // the only tick is in the packet the card does not show, and every step bead is open
+    w.bead(p, 'hid');
+    for (const k of ['a', 'b']) w.step(p, 'hid', 'T-1', { packet: `hid-${k}` });
+    w.packet(p, 'hid-a', { bead: 'hid', updated_at: ago(5 * DAY), ticks: T(1) }); w.packet(p, 'hid-b', { bead: 'hid', updated_at: ago(HOUR) });
+    w.bead(p, 'open'); steps('open', 2); w.packet(p, 'pk-open', { bead: 'open', ticks: T(1), url: 'https://example.com/pr/1', ready_at: ago(HOUR) });
+    const seen = (d: BoardData, ref: string): unknown => { const b = bead(d, ref); return [b.stage, b.k, b.n, b.steps.map(x => x.closed)]; };
+    let d = await read(w);
+    eq(seen(d, 'tick'), ['building', 1, 3, [false, true, false]], 'R-1: a ticked step with an open step bead is closed in the list and counted');
+    eq(seen(d, 'shut'), ['building', 1, 2, [true, false]], 'R-2: closed without a tick is closed; R-2: neither ticked nor closed is not');
+    eq(seen(d, 'far'), ['building', 1, 2, [false, true]], 'R-2: no packet on this machine: the closed step bead decides');
+    eq(seen(d, 'back'), ['building', 2, 2, [true, true]], 'R-2: before the tick is taken back both steps are closed');
+    eq(seen(d, 'drop'), ['building', 1, 1, [true]], 'E-1: a dropped step, ticked or closed, is in neither the list nor the count');
+    for (const [ref, shown] of [['mine', 'the ticked packet'], ['other', 'the other packet']]) {
+      const b = bead(d, ref);
+      eq([b.packet?.id, b.k, b.n, Object.fromEntries(b.steps.map(x => [x.ref, x.closed]))],
+        [`${ref}-${ref === 'mine' ? 'a' : 'b'}`, 2, 4, { [`${ref}/${ref}-a/T-1`]: true, [`${ref}/${ref}-b/T-1`]: false, [`${ref}/${ref}-b/T-2`]: true, [`${ref}/${ref}-gone/T-1`]: false }],
+        `E-2: the card shows ${shown}: each step is judged by the tick of its own packet, a packet not here by its step bead`);
+    }
+    eq(seen(d, 'open'), ['change_open', null, null, [true, false]], 'E-3: a card with no count lists a ticked step as closed');
+    eq([bead(d, 'hid').packet?.id, seen(d, 'hid')], ['hid-b', ['building', 1, 2, [true, false]]], 'E-2: a tick only in the packet the card does not show still puts the card in Building, with its count');
+    w.packet(p, 'pk-back', { bead: 'back', ticks: {} });
+    d = await read(w);
+    eq(seen(d, 'back'), ['building', 1, 2, [true, false]], 'R-2: tick taken back: the step is not closed and not counted');
   }
 
   console.error('E-7 parts');

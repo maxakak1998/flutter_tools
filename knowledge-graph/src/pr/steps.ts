@@ -43,10 +43,23 @@ export async function syncSteps(o: Opened, sessionId: string, override?: StepSpe
     const d = desiredSteps(o);
     if (!d.steps) return notSynced(d.why);
     steps = d.steps;
+    forgetTicks(o, steps); // before the daemon call: it holds with no daemon too
   }
   const r = await pushSteps(o.project, o.packet.bead.ref, o.packet.id, steps, sessionId);
   if (r.synced && !override) clearStepsOpen(o.dir);
   return r;
+}
+
+/**
+ * A box emptied in the task file takes its tick back. Only the entry this sync opened with is removed (re-read from disk):
+ * one written meanwhile, for this task or another, belongs to a box marked after the task file was read.
+ */
+function forgetTicks(o: Opened, steps: StepSpec[]): void {
+  const p = readPacket(o.dir);
+  const gone = steps.filter(s => !s.done && p.ticks?.[s.tid] && p.ticks[s.tid].at === o.packet.ticks?.[s.tid]?.at);
+  if (!gone.length) return;
+  for (const s of gone) delete p.ticks![s.tid];
+  writePacket(o.dir, p);
 }
 
 /** A step sync through the daemon closed the beads of the ticked tasks: forget every `steps_open` flag (re-read from disk, so a tick written meanwhile is kept). */
