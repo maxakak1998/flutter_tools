@@ -780,7 +780,7 @@ export async function resolveConflict(
     const out = await exportChunkToFile(chunk, syncDir, { base, guard: opts.writeGuard });
     if (out === 'refused_marker') throw new Error(`chunks/${sid}.json still holds git conflict markers: resolve them in git first`);
     if (out === 'refused_format') throw new Error(opts.writeGuard?.() ?? 'export refused');
-    if (out !== 'refused_empty') recordSelfWrites(syncDir, [chunkRelPath(sid)]);
+    recordSelfWrites(syncDir, [chunkRelPath(sid)]);
   };
   if (action === 'keep-local') {
     if (!local) throw new Error(`Cannot keep-local: ${sid} is not in the local database`);
