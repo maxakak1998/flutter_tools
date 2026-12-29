@@ -120,8 +120,22 @@ export function splitCommand(s: string): string[] {
 /** The options of `gh run view` that take a value (`gh run view --help`): as the next word, behind `=`, or for a short one in the same word. */
 const GH_VALUE_OPTIONS = new Set(['-R', '--repo', '-a', '--attempt', '-j', '--job', '-q', '--jq', '--json', '-t', '--template']);
 
-/** A CI proof command: its words, where the program and the run number stand (`at` -1: no number) and its repository option. */
-interface CiCommand { words: string[]; gh: number; at: number; number: string | null; repo: string[] }
+/** A CI proof command: its words, where the program and the run number stand (`at` -1: no number) and the repository it names. */
+interface CiCommand { words: string[]; gh: number; at: number; number: string | null; repo: string | undefined }
+
+/** The option of a dashed word that takes a value, and that value when the word itself holds it. Short options are read letter by letter, as `gh` does. */
+function ghOption(word: string): { name: string; value?: string } | null {
+  if (word.startsWith('--')) {
+    const [name, ...rest] = word.split('=');
+    return GH_VALUE_OPTIONS.has(name) ? { name, ...(rest.length ? { value: rest.join('=') } : {}) } : null;
+  }
+  for (let i = 1; i < word.length; i++) {
+    if (!GH_VALUE_OPTIONS.has(`-${word[i]}`)) continue;
+    const value = word.slice(i + 1).replace(/^=/, '');
+    return { name: `-${word[i]}`, ...(value ? { value } : {}) };
+  }
+  return null;
+}
 
 /**
  * The one rule for what a CI proof is: behind `env` and its assignments, the program is `gh` (or a path ending in `/gh`), and
@@ -135,12 +149,13 @@ function ciCommand(command: string | undefined): CiCommand | null {
   if (/(^|\/)env$/.test(words[0] ?? '')) { gh = 1; while (/^[A-Za-z_]\w*=/.test(words[gh] ?? '')) gh++; }
   if (!/(^|\/)gh$/.test(words[gh] ?? '')) return null;
   const left: number[] = [];
-  const repo: string[] = [];
+  let repo: string | undefined;
   for (let i = gh + 1; i < words.length; i++) {
-    const w = words[i];
-    if (!w.startsWith('-')) { left.push(i); continue; }
-    const value = GH_VALUE_OPTIONS.has(w) ? words[++i] : undefined;
-    if (w.startsWith('-R') || w === '--repo' || w.startsWith('--repo=')) repo.push(w, ...(value === undefined ? [] : [value]));
+    if (!words[i].startsWith('-')) { left.push(i); continue; }
+    const option = ghOption(words[i]);
+    if (!option) continue;
+    const value = option.value ?? words[++i];
+    if (option.name === '-R' || option.name === '--repo') repo = value;
   }
   const [run, view, number] = left.map(i => words[i]);
   if (run !== 'run' || view !== 'view' || left.length > 3 || (number !== undefined && !/^\d+$/.test(number))) return null;
@@ -218,10 +233,10 @@ export function ciCommandTemplate(command: string | undefined): string | null {
   return c ? c.words.map((x, i) => (i === c.at ? '<run id>' : quoteArg(x))).join(' ') : null;
 }
 
-/** The command that asks for the result, for a proof whose answer named none: its `env` words, program path and repository kept. */
+/** The command that asks for the result, for a proof whose answer named none: its `env` words, program path kept, the repository as `-R`. */
 export function ciAskTemplate(command: string | undefined): string | null {
   const c = ciCommand(command);
-  return c ? [...c.words.slice(0, c.gh + 1).map(quoteArg), 'run view <run id> --exit-status --json headSha,conclusion', ...c.repo.map(quoteArg)].join(' ') : null;
+  return c ? [...c.words.slice(0, c.gh + 1).map(quoteArg), 'run view <run id> --exit-status --json headSha,conclusion', ...(c.repo ? ['-R', quoteArg(c.repo)] : [])].join(' ') : null;
 }
 
 /** `evidence run|manual|attach --row`: null when every id is an evidence row of the packet, else one line naming the first fault. */
