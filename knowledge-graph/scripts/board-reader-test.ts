@@ -617,6 +617,10 @@ async function main(): Promise<void> {
       for (const [k, t, closed] of [['a', 'T-1', false], ['b', 'T-1', false], ['b', 'T-2', true], ['gone', 'T-1', false]] as const) w.step(p, ref, t, { closed, packet: `${ref}-${k}` });
       for (const k of ['a', 'b']) w.packet(p, `${ref}-${k}`, { bead: ref, updated_at: ago(k === shown ? HOUR : 5 * DAY), ...(k === 'a' ? { ticks: T(1) } : {}) });
     }
+    // the only tick is in the packet the card does not show, and every step bead is open
+    w.bead(p, 'hid');
+    for (const k of ['a', 'b']) w.step(p, 'hid', 'T-1', { packet: `hid-${k}` });
+    w.packet(p, 'hid-a', { bead: 'hid', updated_at: ago(5 * DAY), ticks: T(1) }); w.packet(p, 'hid-b', { bead: 'hid', updated_at: ago(HOUR) });
     w.bead(p, 'open'); steps('open', 2); w.packet(p, 'pk-open', { bead: 'open', ticks: T(1), url: 'https://example.com/pr/1', ready_at: ago(HOUR) });
     const seen = (d: BoardData, ref: string): unknown => { const b = bead(d, ref); return [b.stage, b.k, b.n, b.steps.map(x => x.closed)]; };
     let d = await read(w);
@@ -632,6 +636,7 @@ async function main(): Promise<void> {
         `E-2: the card shows ${shown}: each step is judged by the tick of its own packet, a packet not here by its step bead`);
     }
     eq(seen(d, 'open'), ['change_open', null, null, [true, false]], 'E-3: a card with no count lists a ticked step as closed');
+    eq([bead(d, 'hid').packet?.id, seen(d, 'hid')], ['hid-b', ['building', 1, 2, [true, false]]], 'E-2: a tick only in the packet the card does not show still puts the card in Building, with its count');
     w.packet(p, 'pk-back', { bead: 'back', ticks: {} });
     d = await read(w);
     eq(seen(d, 'back'), ['building', 1, 2, [true, false]], 'R-2: tick taken back: the step is not closed and not counted');
