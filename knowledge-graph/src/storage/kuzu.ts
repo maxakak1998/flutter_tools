@@ -1,6 +1,6 @@
 import type { Connection, PreparedStatement, QueryResult } from 'kuzu';
 import { AsyncLocalStorage } from 'async_hooks';
-import { mkdirSync } from 'fs';
+import { existsSync, mkdirSync, statSync } from 'fs';
 import { dirname } from 'path';
 import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log, logError } from '../types.js';
 import { IStorage } from './interface.js';
@@ -85,6 +85,10 @@ export class KuzuStorage implements IStorage {
     const parentDir = dirname(this.dbPath);
     mkdirSync(parentDir, { recursive: true });
     await this.open();
+    // A log that is here at the start may belong to a save that failed in close(), which no rebuild followed: the first
+    // change saves, and a failure there is repaired. Not in open(): a repair uses that one.
+    const wal = `${this.dbPath}.wal`;
+    if (existsSync(wal) && statSync(wal).size > 0) this.writesSinceCheckpoint = CHECKPOINT_EVERY_WRITES - 1;
 
     await this.createSchema();
     await this.createIndices();
