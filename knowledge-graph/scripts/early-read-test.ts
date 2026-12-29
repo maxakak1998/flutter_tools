@@ -18,7 +18,7 @@ import { commitAll, gitc } from './fixtures/pr-git.js';
 import { runGate } from '../src/pr/gate.js';
 import { OWN_RESULT_REASON } from '../src/pr/proof-command.js';
 import { runValidate, type ValidateOptions } from '../src/pr/validate.js';
-import { early, IDS as ALL_IDS, kindRow, NO_AI_PATH, standIn, type Stand } from './fixtures/early-read-run.js';
+import { early, IDS as ALL_IDS, kindRow, kindsTable, NO_AI_PATH, standIn, type Stand } from './fixtures/early-read-run.js';
 
 const REPO = new URL('..', import.meta.url).pathname;
 const walk = (dir: string): string[] => readdirSync(dir).flatMap(f => { const p = join(dir, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
@@ -53,7 +53,7 @@ A requirement often holds for the example it names and breaks for another kind o
 
 function reader(): void {
   console.error('\n📋 the reader of the table (R-4, E-3, E-4)');
-  const last = (cell: string): { kinds: Kind[]; problems: string[] } => readKinds(table(good('R-1', cell)), ['R-1']);
+  const last = (cell: string): { kinds: Kind[]; problems: string[] } => readKinds(table(good('R-1', cell)), ['R-1'], out);
   for (const [cell, breaks] of [['**Breaks**', true], ['breaks: two at once', true], ['`breaks`', true], ['holds as far as reading shows', false], ['**HOLDS**', false]] as Array<[string, boolean]>) {
     const r = last(cell);
     assert(r.problems.length === 0 && r.kinds[0]?.breaks === breaks, `last cell ${cell}: ${breaks ? 'breaks' : 'holds'}`, JSON.stringify(r));
@@ -62,18 +62,18 @@ function reader(): void {
     const r = last(cell);
     assert(r.problems.length === 1 && r.kinds.length === 0, `last cell "${cell}" is not readable`, JSON.stringify(r));
   }
-  const ids = readKinds(table(good('R-1'), good('[R-1]'), good('**R-1**'), good('E-3', 'partly'), good('R-7', 'partly'), good('R-2 (also R-7)')), IDS);
+  const ids = readKinds(table(good('R-1'), good('[R-1]'), good('**R-1**'), good('E-3', 'partly'), good('R-7', 'partly'), good('R-2 (also R-7)')), IDS, out);
   assert(ids.problems.length === 0 && ids.kinds.map(k => k.id).join() === 'R-1,R-1,R-1,R-2', 'the marks around an id do not count; rows of another id are skipped', JSON.stringify(ids));
-  const pipe = readKinds(table('| R-1 | `a | b` given | src/a.ts:1 | no test | holds |'), ['R-1']);
+  const pipe = readKinds(table('| R-1 | `a | b` given | src/a.ts:1 | no test | holds |'), ['R-1'], out);
   assert(pipe.problems.length === 0 && pipe.kinds[0].kind === '`a | b` given', 'a | between backticks splits no cell', JSON.stringify(pipe));
-  const double = readKinds(table('| R-1 | ``a | `b` `` given | src/a.ts:1 | no test | holds |'), ['R-1']);
+  const double = readKinds(table('| R-1 | ``a | `b` `` given | src/a.ts:1 | no test | holds |'), ['R-1'], out);
   assert(double.problems.length === 0 && double.kinds[0].kind === '``a | `b` `` given', 'a | between double backticks splits no cell', JSON.stringify(double));
-  const rest = withoutKinds(['### Effects', '| F-1 | x |', '### Kinds of input', '| F-1 | holds |', '### Validation Result', 'Status: PASS', '### Kinds of input', '| R-1 | y |'].join('\n'));
+  const rest = withoutKinds(['### Effects', '| F-1 | x |', '### Kinds of input', '| F-1 | holds |', '### Validation Result', 'Status: PASS', '### Kinds of input', '| R-1 | y |'].join('\n'), out);
   assert(rest === ['### Effects', '| F-1 | x |', '### Validation Result', 'Status: PASS'].join('\n'), 'the table of kinds is left out of what the other readers get, wherever it stands', rest);
-  assert(readKinds(table('| R-1 | empty | src/a.ts:1 | holds |'), ['R-1']).problems.length === 1, 'a row of four cells is not readable');
-  assert(readKinds(table('| R-1 | empty |  | no test | holds |'), ['R-1']).problems.length === 1, 'a row with an empty cell is not readable');
-  assert(readKinds(table(good('R-1')), IDS).problems.join() === 'the table "### Kinds of input" has no row for R-2', 'a requirement with no row is named');
-  assert(readKinds('no table at all', IDS).problems.length === 2, 'no table: each requirement is named');
+  assert(readKinds(table('| R-1 | empty | src/a.ts:1 | holds |'), ['R-1'], out).problems.length === 1, 'a row of four cells is not readable');
+  assert(readKinds(table('| R-1 | empty |  | no test | holds |'), ['R-1'], out).problems.length === 1, 'a row with an empty cell is not readable');
+  assert(readKinds(table(good('R-1')), IDS, out).problems.join() === 'the table "### Kinds of input" has no row for R-2', 'a requirement with no row is named');
+  assert(readKinds('no table at all', IDS, out).problems.length === 2, 'no table: each requirement is named');
 }
 
 const row = (id: string, result: string, reason = 'src/a.ts:1'): VerdictRow => ({ id, text: id, result, reason });
@@ -154,6 +154,18 @@ async function serverRowPacket(): Promise<GoodPacket> {
   const g = await makeGoodPacketCopy({ prefix: 'kg-early-q-' });
   edit(join(g.dir, 'OUTPUT.md'), /(- \[x\] \[EV-5\].*\n)/, '$1- [x] [EV-6] Capture of the suite on the test server: `gh run view` for the run (R-5)\n');
   return g;
+}
+
+function bareHeadings(): void {
+  console.error('\n📋 a template whose answer headings have no # (R-4, E-14)');
+  const bare = JSON.parse(JSON.stringify(out)) as typeof out;
+  bare.verdict!.heading = '**Validation Result**';
+  bare.effects!.heading = '**Effects**';
+  const rows = ['### Kinds of input', '| R-1 | empty | src/a.ts:1 | no test | holds |'];
+  const answer = [...rows, '**Validation Result**', 'Status: x', '| R-1 | a row of the required output |', '**Effects**', '| R-2 | a row of the effect table |'];
+  const read = readKinds(answer.join('\n'), ['R-1'], bare);
+  assert(read.problems.length === 0 && read.kinds.length === 1, 'the table of kinds ends at a declared heading without #', JSON.stringify(read));
+  assert(withoutKinds(answer.join('\n'), bare) === answer.slice(2).join('\n'), 'the other readers get the answer from that heading on', withoutKinds(answer.join('\n'), bare));
 }
 
 async function questions(): Promise<void> {
@@ -253,6 +265,16 @@ async function answers(): Promise<void> {
       // a failed status beside missing evidence, a row not proven or a fault names something, so it is read
       assert(x.r.exitCode === 0 && x.checks.length === 1 && x.r.lines[0].includes('nothing found') && (!line || x.r.lines.includes(line)), `${name}, status ${status}: nothing found, exit 0`, x.r.lines.join('; '));
     }
+    s.hook(1, 'sleep 6'); // the first check question: its time is part of the time of the command
+    const slow = await s.run({ answers: [answer(), early()] });
+    rmSync(join(g.repo.tmp, 'stand', 'hook-1'));
+    assert(slow.r.exitCode === 0 && slow.checks.length === 2 && Number(/, (\d+) s$/.exec(slow.r.lines[0])?.[1]) >= 6, 'the printed seconds hold the question that was asked again', slow.r.lines[0]);
+
+    writeFileSync(join(g.dir, 'runs', 'r-bad.json'), 'null\n');
+    const bad2 = await s.run();
+    assert(bad2.r.exitCode === 0, 'a damaged run record does not touch an early read: it reads no run', bad2.r.lines.join('; '));
+    rmSync(join(g.dir, 'runs', 'r-bad.json'));
+
     const failed = await s.run({ answers: [early({ rows: [...rows, ['[E-3] a failed job', 'FAIL', 'no handling']] })] });
     assert(failed.r.exitCode === 1 && failed.r.lines[0].includes('1 requirement(s) and 0 fault(s)') && failed.r.lines.includes('  E-3: no handling'), 'a failed row E-3 alone is one finding', failed.r.lines.join('; '));
 
@@ -286,6 +308,15 @@ async function customTemplates(): Promise<void> {
     commitAll(g.root, withRefs('template copy', g.beadRef));
     const x = await standIn(g).run();
     assert(x.r.exitCode === 0 && x.lists.length === 0 && x.checks.length === 1 && !x.question.includes('effects to judge:') && !x.question.includes('----- effects to judge') && x.question.includes('### Kinds of input'), 'one run, no effects part, the table of kinds is asked for', x.r.lines.join('; '));
+    cpSync(shippedTemplatesDir(), dir, { recursive: true });
+    const headings = ['### Validation Result', '### Requirement Validation', '### Issues Found', '### Missing Evidence', '### Final Summary', '### Effects'];
+    const bare = (text: string): string => headings.reduce((t, h) => t.split(h).join(`**${h.slice(4)}**`), text);
+    for (const f of ['VALIDATION_PROMPT.md', 'VALIDATION_PROMPT.roles.json']) writeFileSync(join(dir, f), bare(readFileSync(join(dir, f), 'utf-8')));
+    commitAll(g.root, withRefs('headings without #', g.beadRef));
+    for (const [place, text] of [['in front of', `${kindsTable()}${bare(answer())}`], ['behind', `${bare(answer())}\n${kindsTable()}`]]) {
+      const y = await standIn(g).run({ answers: [text] });
+      assert(y.r.exitCode === 0 && y.checks.length === 1, `headings without #, the table ${place} the required output: read at the first try`, y.r.lines.join('; '));
+    }
   } finally { g.cleanup(); }
 }
 
@@ -445,7 +476,9 @@ async function duringTheRun(): Promise<void> {
       const gate = join(g.repo.tmp, 'gate');
       const answersOf = (name: string, text: string): Record<string, string> => { writeFileSync(join(g.repo.tmp, name), JSON.stringify([text])); return { FAKE_RUNNER_ANSWERS: join(g.repo.tmp, name) }; };
       const first = runValidate(s.options({}, { ...answersOf('first.json', early({ issues: ['* [HIGH] of the first'] })), FAKE_RUNNER_GATE: gate }));
-      while (!readText(s.log).includes('"argv"')) await new Promise(r => setTimeout(r, 20)); // the first one has asked its check question
+      let ended = false;
+      void first.finally(() => { ended = true; });
+      while (!ended && !readText(s.log).includes('"argv"')) await new Promise(r => setTimeout(r, 20)); // the first one has asked its check question, or has ended
       const second = await runValidate(s.options({}, answersOf('second.json', early({ issues: ['* [HIGH] of the second'] }))));
       assert(second.exitCode === 1 && readText(join(g.dir, EARLY_FILE)).includes('of the second'), 'the second read ends first', second.lines.join('; '));
       writeFileSync(gate, '');
@@ -532,7 +565,7 @@ async function statusLine(): Promise<void> {
 }
 
 const part = process.argv[2];
-if (!part || part === 'A') { section(); reader(); rule(); printed(); await questions(); await answers(); await customTemplates(); }
+if (!part || part === 'A') { section(); reader(); rule(); printed(); bareHeadings(); await questions(); await answers(); await customTemplates(); }
 if (!part || part === 'B') { await staysAsItIs(); await refusals(); await duringTheRun(); await statusLine(); }
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

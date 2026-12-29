@@ -10,7 +10,7 @@ import type { Effect } from './effects.js';
 import { splitRow } from './roles-parse.js';
 import type { Opened } from './packet-store.js';
 import { fileDeclaring, type OutputDecl } from './templates.js';
-import type { VerdictIssue, VerdictRow } from './verdict.js';
+import { answerHeadings, type VerdictIssue, type VerdictRow } from './verdict.js';
 
 export const EARLY_FILE = 'EARLY_READ.md';
 const SCHEMA = 'kg-early-read/1';
@@ -47,28 +47,37 @@ function cellsOf(line: string): string[] {
 }
 
 /**
- * The answer without the table of kinds: the readers of the required output and of the effect table must not take its
- * rows for theirs, wherever the AI program put it.
+ * The lines of an answer, each marked when it belongs to the table of kinds: from its heading up to the next line that
+ * starts with `#` or is a heading the roles declare for the answer, which a project's templates may write without `#`.
  */
-export function withoutKinds(answer: string): string {
+function kindLines(answer: string, out: OutputDecl): Array<{ line: string; inside: boolean }> {
+  const ends = [...answerHeadings(out), ...(out.effects ? [out.effects.heading] : [])];
   let inside = false;
-  return answer.split('\n').filter(line => {
-    if (line.trim().startsWith('#')) inside = line.trim() === KINDS_HEADING;
-    return !inside;
-  }).join('\n');
+  return answer.split('\n').map(line => {
+    const t = line.trim();
+    if (t.startsWith('#') || ends.includes(t)) inside = t === KINDS_HEADING;
+    return { line, inside };
+  });
 }
 
 /**
- * The table of kinds: the lines that start with `|` under its heading, up to the next line that starts with `#`.
+ * The answer without the table of kinds: the readers of the required output and of the effect table must not take its
+ * rows for theirs, wherever the AI program put it.
+ */
+export function withoutKinds(answer: string, out: OutputDecl): string {
+  return kindLines(answer, out).filter(l => !l.inside).map(l => l.line).join('\n');
+}
+
+/**
+ * The table of kinds: the lines that start with `|` under its heading, up to where `kindLines` ends it.
  * `problems`: each requirement with no row, and each of its rows that cannot be read. A row of another id is skipped.
  */
-export function readKinds(answer: string, requiredIds: string[]): { kinds: Kind[]; problems: string[] } {
+export function readKinds(answer: string, requiredIds: string[], out: OutputDecl): { kinds: Kind[]; problems: string[] } {
   const kinds: Kind[] = [];
   const problems: string[] = [];
   const seen = new Set<string>();
-  let inside = false;
-  for (const line of answer.split('\n').map(l => l.trim())) {
-    if (line.startsWith('#')) { inside = line === KINDS_HEADING; continue; }
+  for (const { line: raw, inside } of kindLines(answer, out)) {
+    const line = raw.trim();
     if (!inside || !line.startsWith('|')) continue;
     const cells = cellsOf(line);
     const id = ROW_ID.exec(cells[0])?.[0];

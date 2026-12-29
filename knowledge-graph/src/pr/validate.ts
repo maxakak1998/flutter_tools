@@ -172,7 +172,7 @@ export function buildPrompt(i: PromptInput): string {
   const files = git(root, ['-c', 'core.quotepath=off', 'diff', '--numstat', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
     .map(l => { const [a, d, f] = l.split('\t'); return `  - ${f} (+${a} -${d})`; });
   const notes = proofNotes(i.proof);
-  const records = loadLedger(o.dir).records;
+  const records = i.early ? [] : loadLedger(o.dir).records; // the early read reads no run record
   const runs = records.map(r => runLine(r, diff.hash, notes.get(r.id)));
   const verdictFacts = i.early ? [] : impactFacts(o, changedPaths(root, diff.range.base, diff.range.head));
   const facts = [
@@ -361,6 +361,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   try {
     let listed: Asked<Effect[]> | null = null;
     let listSeconds = 0;
+    let checkSeconds = 0; // every attempt of the check question
     let effects: Effect[] = [];
     let prompt = '';
     let checked: Asked<{ answer: string; p: ParsedValidation; broken: Set<string>; kinds: Kind[] }> | null = null;
@@ -398,14 +399,15 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
       // after the first run, whatever its end, and after the last question is built: one comparison for both
       await stopIfChanged();
       if (!listed?.error) {
+        const asked = Date.now();
         checked = await ask({
           question: prompt, again: v.early ? 'Answer again: the tables named above, then the required output, and nothing after it.' : 'Answer again, in the required format only.', prefix: '', timeoutMs, start: start(copy.dir),
           read: answer => {
-            const output = v.early ? withoutKinds(answer) : answer;
+            const output = v.early ? withoutKinds(answer, out) : answer;
             const p = parseValidation(output, out, required);
             const rows = table && effects.length ? readEffectTable(output, table, answerHeadings(out), effects) : { missing: [], broken: new Set<string>() };
             const problems = [...p.problems, ...(rows.missing.length ? [`the table "${table?.heading}" has no full row for ${rows.missing.join(', ')}`] : [])];
-            const kindTable = v.early ? readKinds(answer, required) : { kinds: [], problems: [] };
+            const kindTable = v.early ? readKinds(answer, required, out) : { kinds: [], problems: [] };
             problems.push(...kindTable.problems);
             if (v.early && !problems.length && namesNothing({ status: p.model_status, rows: p.requirements, kinds: kindTable.kinds, broken: rows.broken, issues: p.issues, missing: p.missing_evidence })) {
               problems.push('the answer says it failed and names no requirement, kind of input, effect, fault or missing evidence that did');
@@ -414,6 +416,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
           },
         });
         if (!checked) return { exitCode: 130, lines: ['interrupted'], info };
+        checkSeconds = Math.round((Date.now() - asked) / 1000);
         if (checked.value) {
           const { p, broken } = checked.value;
           const places = out.requirement_table?.places;
@@ -432,7 +435,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     if (v.early) {
       if (!parsed || !checked?.value) return { exitCode: 4, lines: [`validate: the early read gave no answer: ${error?.code} (${error?.message}); nothing was saved | fix: remove the cause, then ${rerun}`], info };
       const found = findings({ asked: checked.value.p.requirements, held: parsed.requirements, kinds: checked.value.kinds, effects, broken: checked.value.broken, issues: parsed.issues }, out, required);
-      const facts = { head: diff.range.head, runner: run.resolved.name, model: run.resolved.model, seconds: listSeconds + Math.round(run.durationMs / 1000) };
+      const facts = { head: diff.range.head, runner: run.resolved.name, model: run.resolved.model, seconds: listSeconds + checkSeconds };
       const lines = earlyLines(found, facts, join(o.dir, EARLY_FILE));
       writeEarlyRead(o.dir, { ...facts, diff_hash: diff.hash, plan_hash: startPlan, findings: found.count, left: found.left, at: (v.now?.() ?? new Date()).toISOString() }, lines, answer);
       return { exitCode: found.count ? 1 : 0, lines, info };
