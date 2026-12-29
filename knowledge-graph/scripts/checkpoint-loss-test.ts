@@ -1484,7 +1484,7 @@ function holdRepair(db: string, ms: number): { held: () => boolean; pid: () => n
   return { held: () => pid > 0, pid: () => pid, off: () => { clearInterval(watch); clearTimeout(go); if (pid) try { process.kill(pid, 'SIGCONT'); } catch { /* gone */ } } };
 }
 
-/** E-27: kg list during a repair held for 7 s; and with a daemon that does not answer and no mark. */
+/** E-27: kg list during a repair held for 12 s; and with a daemon that does not answer and no mark. */
 async function partK(): Promise<void> {
   if (!existsSync(DIST_CLI)) { assert(false, 'E-27: dist/ is built (npm run build)'); return; }
   kgEnv();

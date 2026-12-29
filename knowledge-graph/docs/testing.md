@@ -295,7 +295,7 @@ npx tsx scripts/bead-files-test.ts
 # and F7 registry.json under concurrent writers (needs `npm run build`).
 npx tsx scripts/worktree-kg-test.ts
 
-# Cross-project gate (Epic knowle-8zu3a0g): a command into another KG project's folder is judged by that project; a command that opens, marks ready or merges a change and names the repository of the session's own project is judged by that own project, except from a second copy of the repository that uses the change flow itself, and a second kg project inside the same repository does not judge for itself (scratch projects from makeGoodPacketCopy, real git, no daemon; sockets-free, run with TMPDIR=/tmp)
+# Cross-project gate (Epic knowle-8zu3a0g): a command into another KG project's folder is judged by that project; a command that opens, marks ready or merges a change and names the repository of the session's own project is judged by that own project, except from a second copy of the repository that uses the change flow itself, and a second kg project inside the same repository does not judge a command that is run from the first project's folder (run from its own folder it does) (scratch projects from makeGoodPacketCopy, real git, no daemon; sockets-free, run with TMPDIR=/tmp)
 TMPDIR=/tmp npx tsx scripts/pr-hook-cross-project-test.ts
 
 # Handover flow (Epic knowle-85ve9zk): pr-handover-cycle-test = the mark-draft hook command, the unbroken && chain, the S3 draft route and the deadlock run end to end (temp git repos, no daemon); the proof-command refusal of the KG's own validate/gate is in pr-lint-proof-test, the water-filled change text in pr-export-test.
