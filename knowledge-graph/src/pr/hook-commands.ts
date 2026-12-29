@@ -60,9 +60,17 @@ export interface HookAction {
   id: number;
   /** The `id`s of the `mark-draft` actions this one follows through an unbroken `&&` chain (no subshell word in between). */
   afterDraft: number[];
+  /** The repository the command itself names (a flag or an api path), without `GH_REPO`. */
+  named: string | null;
+  /** Whether kg can tell the folder and `GH_REPO` of the line this command stands in (R-14). Only the question "is this about this repository" asks. */
+  told: Told;
+  /** The folders the line moved through to get here, as written: each must be there for the folder to be told. */
+  moves: string[];
   /** What a bypass records: this segment's words (KG_PR_GATE_SKIP kept, other env words dropped), one line, at most 300 chars. */
   text: string;
 }
+
+export interface Told { folder: boolean; repo: boolean }
 
 export interface Analysis { actions: HookAction[]; skipReason: string | null }
 
@@ -135,7 +143,7 @@ function fieldsOf(words: string[]): Record<string, string> {
 }
 
 const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => ({
-  draft: false, id: 0, afterDraft: [], branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
+  draft: false, id: 0, afterDraft: [], named: null, told: { folder: true, repo: true }, moves: [], branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
 });
 
 /** `git commit` flags that take a value (a bundle letter takes the rest of the word, else the next word). */
@@ -329,85 +337,77 @@ export function oneLine(s: string): string {
   return s.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
+const WRAPPERS = ['env', 'command', 'time', 'nohup'];
+
 const LEADERS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', '(', 'sudo'];
 const SHELLS = ['bash', 'sh', 'zsh', 'dash'];
-/** A folder no one can read, as `cd $DIR` leaves: the text after `$` names no path of the line. */
-const UNTOLD_DIR = '$DIRSTACK';
-/** A `GH_REPO` no one can read: it names no repository, so a mark-draft command or a skip is never counted as this repository's. */
-export const UNTOLD_REPO = '$GH_REPO';
 const isAssign = (w: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
-/** `GH_REPO` itself as a word, or an assignment to it; `$GH_REPO` in an argument is neither. */
-const namesGhRepo = (w: string): boolean => /^GH_REPO(\+?=|$)/.test(w);
-/** The words that run the command after them, each with its options that take a value. */
-const WRAPPERS: Record<string, string[]> = { builtin: [], command: [], nohup: [], time: ['-o', '-f'], env: ['-u', '-C', '-P', '-S', '--unset', '--chdir'] };
-/** The shell words behind which kg follows no move, with the word that ends their block (null: the segment alone). */
-const HIDING: Record<string, string | null> = { case: 'esac', for: 'done', select: 'done', function: '}', eval: null, exec: null, trap: null, coproc: null };
-const MOVE_WORD = /(^|[\s;&|({])(cd|pushd|popd)($|[\s;&|)}])/;
+const MOVES = ['cd', 'pushd', 'popd'];
+/** With one of these words on a line kg does not know whether, where or how often a move or an export there happens (R-14). */
+const UNSURE = ['if', 'while', 'until', 'for', 'select', 'case', 'function', 'eval', 'exec', 'trap', 'coproc', 'time', 'sudo', 'env', 'nohup', 'builtin', 'command', '!'];
+const MOVE_IN_TEXT = /(^|[\s;&|({])(cd|pushd|popd)($|[\s;&|)}])/;
 const GH_REPO_IN_TEXT = /(^|[^$A-Za-z0-9_{])GH_REPO($|[^A-Za-z0-9_])/;
 
-/** The command a segment runs, with the leading words, assignments and wrappers taken off. */
-interface Bare {
-  words: string[];
-  /** Assignments in front of the command: the prefix form. */
-  set: Record<string, string>;
-  /** `env` or `nohup` stands in front: the command runs in a process of its own, so a move there does not move the shell. */
-  apart: boolean;
-  /** What the wrappers' options say: `ran` false for `command -v`, `cleared` for an `env` that drops variables, `moved` for `env -C`. */
-  ran: boolean; cleared: boolean; moved: boolean;
-  /** The words of those options, which may name `GH_REPO`. */
-  options: string[];
-}
-
-function unwrap(all: string[]): Bare {
-  const out: Bare = { words: all, set: {}, apart: false, ran: true, cleared: false, moved: false, options: [] };
-  let words = all;
-  for (;;) {
-    const w = words[0];
-    if (w === undefined) break;
-    const bracket = /^[({]+/.exec(w);
-    if (LEADERS.includes(w)) words = words.slice(1);
-    else if (isAssign(w)) { out.set[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); words = words.slice(1); }
-    else if (bracket && w.length > bracket[0].length) words = [w.slice(bracket[0].length), ...words.slice(1)];
-    else if (Object.prototype.hasOwnProperty.call(WRAPPERS, w)) {
-      words = words.slice(1);
-      if (w === 'env' || w === 'nohup') out.apart = true;
-      while (words[0]?.startsWith('-')) {
-        const o = words[0];
-        const n = WRAPPERS[w].includes(o) ? 2 : 1;
-        out.options.push(...words.slice(0, n));
-        words = words.slice(n);
-        if (w === 'command' && /^-[a-zA-Z]*[vV]/.test(o)) out.ran = false;
-        if (w === 'env' && /^(-$|-i|-u|--unset|--ignore-environment)/.test(o)) out.cleared = true;
-        if (w === 'env' && /^(-C|--chdir)/.test(o)) out.moved = true;
-        if (o === '--') break;
-      }
-    } else break;
-  }
-  out.words = words;
-  return out;
-}
-
 /**
- * Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. The forms
- * read are a closed list (knowle-d1pphpc R-7): after anything else the folder or `GH_REPO` cannot be told.
+ * R-14: whether kg can tell the folder and `GH_REPO` of a line, from its words alone. Nothing is recovered inside a line: one form
+ * outside the list, and kg has no answer for any command of it.
  */
-export function analyzeCommand(cmd: string, depth = 0, startDir: string | null = null, startEnv: Record<string, string> = {}, ids = { n: 0 }): Analysis {
+function tellable(segments: Segment[]): Told {
+  const words = segments.flatMap(s => s.words.map(w => w.replace(/^\(+/, '')));
+  const unsure = words.some(w => UNSURE.includes(w) || w.startsWith('{') || w.startsWith('()') || /^[A-Za-z_][\w-]*\(\)/.test(w));
+  let folder = true, repo = true, moving = false, exporting = false;
+  const remembered: number[] = [0]; // the `pushd`s open at each bracket depth
+  for (const seg of segments) {
+    for (let k = 0; k < seg.opens; k++) remembered.push(remembered[remembered.length - 1]);
+    const all = seg.words.map(w => w.replace(/^\(+/, ''));
+    const [first = ''] = all;
+    // `eval` and `trap` run their words as a command line
+    const text = all.some(w => w === 'eval' || w === 'trap');
+    if (text && all.some(w => MOVE_IN_TEXT.test(w))) { folder = false; }
+    if (text && all.some(w => GH_REPO_IN_TEXT.test(w))) repo = false;
+    if (all.some(w => MOVES.includes(w))) {
+      moving = true;
+      const plain = all.length === 2 && !/^[-+]/.test(all[1]);
+      const open = remembered.length - 1;
+      if (first === 'cd' && plain) { /* told */ }
+      else if (first === 'pushd' && plain) remembered[open]++;
+      else if (first === 'popd' && all.length === 1 && remembered[open] > 0) remembered[open]--;
+      else folder = false;
+    }
+    // `GH_REPO` is told only in front of a command, or as `export GH_REPO=<value>`
+    let at = 0;
+    while (at < all.length && (LEADERS.includes(all[at]) || WRAPPERS.includes(all[at]) || all[at] === 'builtin' || isAssign(all[at]))) at++;
+    const command = all[at];
+    const rest = all.slice(at + 1);
+    if (command === undefined && (seg.env.GH_REPO !== undefined || all.some(w => w.startsWith('GH_REPO=')))) repo = false;
+    const plainExport = command === 'export' && !rest.some(w => w.startsWith('-'));
+    if (plainExport && rest.some(w => w.startsWith('GH_REPO='))) exporting = true;
+    const named = (w: string): boolean => /^GH_REPO(\+?=|$)/.test(w);
+    if (all.some((w, k) => named(w) && !(w.startsWith('GH_REPO=') && (k < at || (plainExport && k > at))))) repo = false;
+    for (let k = 0; k < seg.closes && remembered.length > 1; k++) remembered.pop();
+  }
+  return { folder: folder && !(moving && unsure), repo: repo && !(exporting && unsure) };
+}
+
+/** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
+export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir: null, env: {}, told: { folder: true, repo: true }, moves: [], ids: { n: 0 } }): Analysis {
   const actions: HookAction[] = [];
   let skipReason = null as string | null;
-  let dir = startDir;
-  const exported: Record<string, string> = { ...startEnv };
+  let dir = start.dir;
+  let moves = start.moves;
+  const exported: Record<string, string> = { ...start.env };
   const mut = { seen: false, specs: [] as string[], whole: false };
   let chain: number[] = []; // the mark-draft actions still joined to the current segment by `&&` alone
-  // the folder and GH_REPO in force at each open bracket: a `cd` or an `export` of it inside brackets ends at the closing one
+  // what a bracket gives back at its end: the folder, the folders `pushd` remembers and the exported GH_REPO
   const dirStack: { dir: string | null; pushed: (string | null)[]; repo: string | undefined }[] = [];
-  let pushed: (string | null)[] = []; // the folders `pushd` remembers, for `popd`
-  const blocks: { end: string; hides: boolean; awaits?: boolean }[] = []; // the open shell blocks, innermost last
-  // inside a `case`, a `for` or a function a bracket is no pair to follow: `x)` and `((` have only one side
-  const hiding = (): boolean => blocks.some(b => b.hides);
-  splitSegments(cmd).forEach((seg: Segment, index) => {
-    for (let k = 0; k < seg.opens && !hiding(); k++) dirStack.push({ dir, pushed: [...pushed], repo: exported.GH_REPO });
+  let pushed: (string | null)[] = [];
+  const segments = splitSegments(cmd);
+  const own = tellable(segments);
+  const told: Told = { folder: own.folder && start.told.folder, repo: own.repo && start.told.repo };
+  segments.forEach((seg: Segment, index) => {
+    for (let k = 0; k < seg.opens; k++) dirStack.push({ dir, pushed: [...pushed], repo: exported.GH_REPO });
     runSegment(seg, index);
-    for (let k = 0; k < seg.closes && dirStack.length && !hiding(); k++) {
+    for (let k = 0; k < seg.closes && dirStack.length; k++) {
       const was = dirStack.pop()!;
       ({ dir, pushed } = was);
       if (was.repo === undefined) delete exported.GH_REPO; else exported.GH_REPO = was.repo;
@@ -415,91 +415,50 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
   });
   return { actions, skipReason };
   /** The folder after `cd y`: `cd x && cd y` is x/y, as `git -C` below. */
-  function movedTo(y: string): string {
-    return dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y;
+  function moveTo(y: string | null): void {
+    dir = y !== null && dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y;
+    if (dir !== null) moves = [...moves, dir];
   }
-  function lose(): void { dir = UNTOLD_DIR; pushed = []; }
-  /**
-   * `cd X`, `pushd X`, which remembers the folder left, and `popd` with one remembered move to a folder kg can tell; after any other
-   * form (`cd` alone or with an option, `pushd` alone, `popd +1`) it can tell neither the folder nor the remembered ones.
-   */
-  function move(words: string[]): void {
-    const to = words[1] !== undefined && !/^[-+]/.test(words[1]) && (words[0] === 'cd' || words.length === 2) ? words[1] : null;
-    if (words[0] !== 'popd' && to !== null) { if (words[0] === 'pushd') pushed.push(dir); dir = movedTo(to); }
-    else if (words[0] === 'popd' && words.length === 1 && pushed.length) dir = pushed.pop()!;
-    else lose();
-  }
-  /**
-   * Follows the shell blocks of the line: `raw` is the segment as written, whose leading words may open a group or a loop, `words` the
-   * command it runs. True when the segment is a `case`, `eval` or the like, or lies in the block of one.
-   */
-  function behindShellWord(raw: string[], words: string[]): boolean {
-    let behind = hiding();
-    for (let k = 0; k < raw.length && LEADERS.includes(raw[k]); k++) {
-      const top = blocks[blocks.length - 1];
-      if (raw[k] === 'while' || raw[k] === 'until') blocks.push({ end: 'done', hides: false }); // its `done` must not end a block around it
-      else if (raw[k] === '{') { if (top?.awaits) top.awaits = false; else blocks.push({ end: '}', hides: false }); }
-    }
-    const [first = '', second = ''] = words;
-    // `name() { ... }` and `name () { ... }` hide what they hold as `function` does
-    const word = /^[A-Za-z_][\w-]*\(\)/.test(first) || second.startsWith('()') ? 'function' : first;
-    if (Object.prototype.hasOwnProperty.call(HIDING, word)) {
-      behind = true;
-      const end = HIDING[word];
-      // a function's `{` may stand on a later line, and a further one in this segment is a group inside it
-      const braces = raw.filter(w => w.includes('{')).length;
-      if (end) blocks.push({ end, hides: true, awaits: end === '}' && braces === 0 });
-      for (let k = 1; end === '}' && k < braces; k++) blocks.push({ end: '}', hides: false });
-    } else if (word === blocks[blocks.length - 1]?.end) blocks.pop();
-    // a `case` inside a `case` stands behind a pattern, never first: each further word `case` opens a block of its own
-    if (blocks.some(b => b.end === 'esac')) for (let k = raw.filter(w => w === 'case').length - (word === 'case' ? 1 : 0); k > 0; k--) blocks.push({ end: 'esac', hides: true });
-    return behind;
-  }
-  /** `export A=v` sets; any other statement with `GH_REPO` as a word leaves its value unknown. */
-  function exportOrForget(bare: Bare, env: Record<string, string>): boolean {
-    const [command, ...rest] = bare.words;
-    const plain = command === 'export' && !rest.some(w => w.startsWith('-'));
-    if (command === 'export') for (const w of rest) if (isAssign(w)) exported[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1);
-    const other = [...bare.options, ...bare.words].some(w => namesGhRepo(w) && !(plain && w.startsWith('GH_REPO=')));
-    if (other || (command === undefined && bare.set.GH_REPO !== undefined)) exported.GH_REPO = UNTOLD_REPO;
-    if (bare.cleared) env.GH_REPO = UNTOLD_REPO;
-    return command === 'export';
+  function inner(line: string, level: number, env: Record<string, string>, index: number): HookAction[] {
+    const read = analyzeCommand(line, level, { dir, env, told, moves, ids: start.ids });
+    if (read.skipReason) skipReason = read.skipReason;
+    return read.actions.map(x => ({ ...x, index }));
   }
   function runSegment(seg: Segment, index: number): void {
     // a command substitution is a command line of its own, run in the folder in force here with the exported variables (the shell expands it
     // before it sets a prefix variable); a push inside it is never freed by an earlier mark-draft
-    for (const sub of seg.subs) {
-      const inner = analyzeCommand(sub, depth, dir, exported, ids);
-      if (inner.skipReason) skipReason = inner.skipReason;
-      for (const x of inner.actions) actions.push({ ...x, index, afterDraft: [] });
-    }
+    for (const sub of seg.subs) actions.push(...inner(sub, depth, exported, index).map(x => ({ ...x, afterDraft: [] })));
     const subshell = seg.opens > 0 || seg.closes > 0 || seg.words.some(w => w.startsWith('$('));
     if (seg.sep !== '&&' || subshell) chain = [];
-    const bare = unwrap(seg.words);
-    bare.set = { ...seg.env, ...bare.set };
-    const env = { ...exported, ...bare.set };
-    const words = bare.words;
-    if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
-    if (!bare.ran) return;
-    const behind = behindShellWord(seg.words, words);
-    const isExport = exportOrForget(bare, env);
-    if (behind) { // whether and where a move or an assignment there happens is not known
-      if (seg.words.some(w => MOVE_WORD.test(w))) lose();
-      if (seg.words.some(w => GH_REPO_IN_TEXT.test(w))) exported.GH_REPO = env.GH_REPO = UNTOLD_REPO;
+    const env = { ...exported, ...seg.env };
+    let words = seg.words;
+    for (;;) {
+      if (words.length && LEADERS.includes(words[0])) { words = words.slice(1); continue; }
+      if (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); continue; }
+      const m = /^[({]+/.exec(words[0] ?? '');
+      if (m && words[0].length > m[0].length) { words = [words[0].slice(m[0].length), ...words.slice(1)]; continue; }
+      break;
     }
-    if (isExport) return;
-    if (['cd', 'pushd', 'popd'].includes(words[0])) { if (bare.apart) lose(); else if (!behind) move(words); return; }
-    const here = bare.moved ? UNTOLD_DIR : dir;
+    if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
+    while (words.length && WRAPPERS.includes(words[0])) {
+      words = words.slice(1);
+      while (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); }
+    }
+    if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
+    if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
+    if (words[0] === 'cd') { moveTo(words[1] ?? null); return; }
+    // `pushd <path>` and `popd` are followed only on a line kg can tell: on any other the folder stays, as before they were read
+    if (words[0] === 'pushd' || words[0] === 'popd') {
+      if (!told.folder) return;
+      if (words[0] === 'pushd') { pushed.push(dir); moveTo(words[1]); }
+      else dir = pushed.pop() as string | null;
+      return;
+    }
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
-      if (at > 0 && words[at + 1]) {
-        const inner = analyzeCommand(words[at + 1], 1, here, env, ids); // the inner line starts in the folder and with the variables in force
-        if (inner.skipReason) skipReason = inner.skipReason;
-        for (const x of inner.actions) actions.push({ ...x, index });
-        return;
-      }
+      if (at > 0 && words[at + 1]) { actions.push(...inner(words[at + 1], 1, env, index)); return; }
     }
-    const a = classify(words, env, index, here);
+    const a = classify(words, env, index, dir);
     if (a?.commit) { a.commit.after = mut.seen; a.commit.addSpecs = mut.seen && !mut.whole ? mut.specs : null; }
     if (!a && words[0] === 'git') {
       let k = 1;
@@ -513,8 +472,15 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
         else mut.specs.push(...specs);
       }
     }
+    if (!a) return;
+    Object.assign(a, { id: ++start.ids.n, told, moves, named: classify(words, {}, index, dir)?.repo ?? null });
     // after `||`, `|` or `&` a mark-draft command may never run while the push does: it starts no chain
-    if (a) { a.id = ++ids.n; a.afterDraft = [...chain]; if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(a.id); }
-    if (a) { a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' ')); actions.push(a); }
+    a.afterDraft = [...chain];
+    if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(a.id);
+    a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' '));
+    actions.push(a);
   }
 }
+
+/** What an inner line starts with: the state in force where it stands. */
+interface Inherited { dir: string | null; env: Record<string, string>; told: Told; moves: string[]; ids: { n: number } }
