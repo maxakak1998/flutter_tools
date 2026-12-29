@@ -323,6 +323,18 @@ const MORE_LINES: [string, string, string[]][] = [
   ['E-14', "cat <<$'E\\tF'\ndon't\nE\tF\ngit commit -m \"a\nb\" && gh pr merge 1", ['commit', 'merge']],
 ];
 
+/** E-15, and `<<-` and two texts inside `$(...)`. No table rows: the bash 3.2 of macOS ends a `$(...)` at a `)` inside a text. */
+const INNER_LINES: [string, string, string][] = [
+  ['E-15', 'echo "$(cat $(dirname x)#y <<E\n:)\nE\ngit push)"', 'push'],
+  ['E-15', 'echo "$(cat a\\ #y <<E\n:)\nE\ngit push)"', 'push'],
+  ['E-15', 'echo "$(cat $((1+1))#y <<E\n:)\nE\ngit push)"', 'push'],
+  ['E-15', 'echo "$(true; #y <<E\n:)"\ngit push\nE', 'push'],
+  ['E-15', 'echo "$(true #y <<E\n:)"\ngit push\nE', 'push'],
+  ['E-15', 'echo "$(true\n#y <<E\n:)"\ngit push\nE', 'push'],
+  ['E-5', 'echo "$(cat <<-E\n\tgit push\n\tE\ngh pr merge 1)"', 'merge'],
+  ['E-5', 'echo "$(cat <<A <<B\ngit push\nA\ngit push\nB\ngh pr merge 1)"', 'merge'],
+];
+
 const count = (l: string[], k: string) => l.filter(x => x === k).length;
 const KINDS = ['push', 'merge', 'commit'];
 
@@ -362,6 +374,7 @@ function partG(): void {
   const paths = acts('git commit -F - 0<<E\nE')[0]?.commit?.paths;
   check(JSON.stringify(paths) === '[]', 'E-8: a number before << is no path', JSON.stringify(paths));
   for (const [id, line, want] of MORE_LINES) is(id, line, want);
+  for (const [id, line, want] of INNER_LINES) is(id, line, [want]);
   // R-5 past one line: a `<<` in arithmetic or in a comment opens no text, so the next line is judged
   is('R-5', 'echo $((1 << 2))\ngit push', ['push']);
   is('R-5', '((x = 1 << 2))\ngit push', ['push']);
