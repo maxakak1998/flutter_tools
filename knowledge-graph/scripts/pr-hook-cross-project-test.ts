@@ -539,6 +539,8 @@ async function otherRepositories(): Promise<void> {
         `glab mr update 1 --draft -yR ${theirs}`,
         `GH_REPO=${theirs} ${gh} -R ""`,
         `export GH_REPO=${theirs}; for i in 1; do (export GH_REPO=${mine}; true); done; ${gh}`,
+        `cd ${other}; case x in x) case y in y) true;; esac; cd ${c.g.root};; esac; ${gh}`,
+        `cd ${other}; case x in z) true;; x) case y in y) true;; esac; cd ${c.g.root};; esac; ${gh}`,
       ]) {
         // a line that closes its bracket after the command gets the push before the bracket
         const inside = line.endsWith(')') ? `${line.slice(0, -1)} && ${c.push})` : `${line} && ${c.push}`;

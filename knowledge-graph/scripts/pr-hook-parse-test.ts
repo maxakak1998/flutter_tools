@@ -132,7 +132,8 @@ function partF(): void {
   check(acts('gh pr ready -yR a/b 5')[0].changeRef === '5', 'E-31: the value of a bundle is no change number', show('gh pr ready -yR a/b 5'));
   check(acts('(cd o; case x in x) true;; esac; git push)')[0]?.dir === 'o', 'E-31: the `x)` of a case closes no outer bracket', show('(cd o; case x in x) true;; esac; git push)'));
   for (const c of ['for i in 1; do while false; do true; done; cd o; done; git push', 'if true; then for i in 1; do cd o; done; fi; git push',
-    'f() { { true; }; cd o; }; git push', 'f()\n{ cd o; }; git push', 'command eval "cd o"; git push']) {
+    'f() { { true; }; cd o; }; git push', 'f()\n{ cd o; }; git push', 'command eval "cd o"; git push',
+    'case x in a) case y in b) :;; esac; cd o;; esac; git push', 'case x in a) :;; b) case y in c) :;; esac; cd o;; esac; git push']) {
     check(acts(c)[0]?.dir?.startsWith('$') === true, `E-31: ${c}: the folder cannot be told`, show(c));
   }
   for (const c of ['(case x in x) cd a;; esac); cd /o && git push', 'f()\n{ true; }; cd /o && git push', 'for i in 1; do { true; }; done; cd /o && git push']) {
