@@ -24,7 +24,8 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   const hash = d.hash;
   const records = loadLedger(o.dir).records;
   const named = (model.byRole.problems ?? []).map(p => p.text).join('\n');
-  const redFirst = (r: RunRecord): boolean => r.kind === 'run' && r.exit_code !== 0 && named.includes(r.id);
+  // a CI proof that is not green is never a test kept red: lint E8 asks for a problem line that names each failed run
+  const redFirst = (r: RunRecord): boolean => r.kind === 'run' && r.exit_code !== 0 && !ciNotGreen(r) && named.includes(r.id);
   // out of date = the shared judge says stale or dirty; a proof of the old code is never re-run or listed: no run of today can show it again
   const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash, proofHead(root, o.packet, d, r.ci_head_sha)).state); // proofHead: what a CI proof must have tested
 

@@ -640,10 +640,10 @@ export interface ProofJudgement { state: ProofState; /** why the proof does not 
 /**
  * The one judge of a proof record, shared by the row status, W4, E2, E8 and rerun. `hash` is the diff hash the proof must
  * match; null skips the staleness check (a tick judges the proof of the moment).
- * A current-code proof: failed on a non-zero exit at this diff, dirty when it ran in a dirty tree, stale when captured for
- * another diff. An old-code proof (`old_code`) is never stale: a run counts for exit 1 to 125 and fails for 0 (the test
+ * A current-code proof: failed on a non-zero exit, a commit mismatch or a CI result that is not `success`, dirty when it ran
+ * in a dirty tree, stale when captured for another diff (a non-zero exit and a CI result are stale then, not failed). An old-code proof (`old_code`) is never stale: a run counts for exit 1 to 125 and fails for 0 (the test
  * passed on the old code), 126 or 127 (the command did not start) and 128 or more (stopped); an attached file counts.
- * A dirty proof of either kind never proves. `reason` names the first fault in the order exit, dirty, stale.
+ * A dirty proof of either kind never proves. `reason` names the first fault in the order exit (with the CI result behind it), commit, CI result, dirty, stale.
  * `head` (the current head commit; lint E2 and rerun pass it, a tick and the evidence file do not): a current-code CI proof that
  * holds `ci_head_sha` for another commit is stale, whatever the diff hash, because the run tested other code than the head now holds.
  */
