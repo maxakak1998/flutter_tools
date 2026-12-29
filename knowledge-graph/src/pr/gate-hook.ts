@@ -127,8 +127,7 @@ function parenEnd(s: string, from: number): number {
   let depth = 1;
   let j = from;
   const bodies: { tag: string; strip: boolean }[] = [];
-  let texts = false; // a text was skipped, or waits for its line end: without a `)` it may have hidden it
-  const none = (): number => { if (texts) throw new NoEnd(); return -1; };
+  const none = (): number => { if (s.includes('<<', from)) throw new NoEnd(); return -1; }; // without a `)` a text may have hidden it, in whatever bracket or quote it stands
   let noText = 0; // up to here (arithmetic, a comment) `<<` opens no text
   let braces = 0; // open `${`: a `#` in there starts no comment
   let wordStart = from; // where a word surely starts: first, or behind a blank, line end or `; & | (` that this loop took as itself
@@ -153,7 +152,7 @@ function parenEnd(s: string, from: number): number {
     else if (c === ')') { depth--; if (depth === 0) return j; }
     else if (c === '<' && s[j + 1] === '<' && j >= noText) {
       const h = hereDoc(s, j);
-      if (h.body) { bodies.push(h.body); texts = true; }
+      if (h.body) bodies.push(h.body);
       j = h.end; continue;
     } else if (c === '\n') {
       j++;
@@ -236,15 +235,16 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}): Segme
     if (words.length || Object.keys(env).length || subs.length || opens || closes) { segs.push({ words, env, sep: nextSep, subs, opens, closes }); nextSep = ''; }
     words = []; subs = []; opens = 0; closes = 0; plain = 0; start = i;
   };
-  /** kg cannot read on: the command that begins at `from` and all behind it are not read. */
-  const giveUp = (from: number, kept: number): void => {
-    if (mayChange(cmd.slice(from))) refuse();
-    stopped = true; segs.length = kept; words = []; subs = []; opens = 0; closes = 0; cur = ''; inWord = false;
+  /** kg cannot read on: the command that is read now, or the first one whose text still waits, and all behind it are not read. */
+  const giveUp = (): void => {
+    const from = heredocs[0] ?? { start, kept: segs.length };
+    if (mayChange(cmd.slice(from.start))) refuse();
+    stopped = true; segs.length = from.kept; words = []; subs = []; opens = 0; closes = 0; cur = ''; inWord = false;
   };
   const skipHeredocBodies = (): void => {
     while (heredocs.length) {
       const end = textEnd(cmd, i, heredocs[0]);
-      if (end === -1) { giveUp(heredocs[0].start, heredocs[0].kept); return; }
+      if (end === -1) { giveUp(); return; }
       heredocs.shift();
       i = start = end; // a text that ended belongs to no later rest
     }
@@ -252,7 +252,7 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}): Segme
   /** `readSub`; when kg cannot tell where the substitution ends it gives up (`stopped` is set) and this is null. */
   const subAt = (at: number, process: boolean): ReturnType<typeof readSub> => {
     try { return readSub(cmd, at, { dollar: true, backtick: true, process }); }
-    catch (e) { if (!(e instanceof NoEnd)) throw e; giveUp(start, segs.length); return null; }
+    catch (e) { if (!(e instanceof NoEnd)) throw e; giveUp(); return null; }
   };
   while (i < cmd.length && !stopped) {
     const c = cmd[i];
