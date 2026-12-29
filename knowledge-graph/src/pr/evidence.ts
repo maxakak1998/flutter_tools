@@ -121,7 +121,7 @@ export function splitCommand(s: string): string[] {
 const GH_VALUE_OPTIONS = new Set(['-R', '--repo', '-a', '--attempt', '-j', '--job', '-q', '--jq', '--json', '-t', '--template']);
 
 /** A CI proof command: its words, where the program and the run number stand (`at` -1: no number) and the repository it names. */
-interface CiCommand { words: string[]; gh: number; at: number; number: string | null; repo: string | undefined }
+interface CiCommand { words: string[]; gh: number; at: number; number: string | null; repo: string | undefined; namesPart: boolean }
 
 /** The option of a dashed word that takes a value, and that value when the word itself holds it. Short options are read letter by letter, as `gh` does. */
 function ghOption(word: string): { name: string; value?: string } | null {
@@ -157,16 +157,18 @@ function ciCommand(command: string | undefined): CiCommand | null {
 function runView(words: string[], gh: number): CiCommand | null {
   const left: number[] = [];
   let repo: string | undefined;
+  let namesPart = false; // `--job`, `--attempt`: a part of one run
   for (let i = gh + 1; i < words.length; i++) {
     if (!words[i].startsWith('-')) { left.push(i); continue; }
     const option = ghOption(words[i]);
     if (!option) continue;
     const value = option.value ?? words[++i];
     if (option.name === '-R' || option.name === '--repo') repo = value;
+    if (['-j', '--job', '-a', '--attempt'].includes(option.name)) namesPart = true;
   }
   const [run, view, number] = left.map(i => words[i]);
   if (run !== 'run' || view !== 'view' || left.length > 3 || (number !== undefined && !/^\d+$/.test(number))) return null;
-  return { words, gh, at: left[2] ?? -1, number: number ?? null, repo };
+  return { words, gh, at: left[2] ?? -1, number: number ?? null, repo, namesPart };
 }
 
 /** The run number of a CI proof command; null when it names none or the command is no CI proof. */
@@ -226,9 +228,19 @@ export function ciConclusion(text: string): string | null | undefined {
   return other !== undefined ? other : results.length ? 'success' : undefined;
 }
 
-/** Why the result of its CI run keeps a current-code proof with exit code 0 from counting; null when it does not. */
-export function ciResultReason(p: RunRecord): string | null {
-  if (p.old_code || p.exit_code !== 0 || p.ci_conclusion === undefined || p.ci_conclusion === 'success') return null;
+/** True when the command names a job or an attempt: it belongs to the old run, so it cannot record a new one. */
+export function ciNamesPart(command: string | undefined): boolean {
+  return !!ciCommand(command)?.namesPart;
+}
+
+/** A current-code CI proof with the field `ci_conclusion` that is not green: the result `success` together with exit code 0. */
+export function ciNotGreen(p: RunRecord): boolean {
+  return !p.old_code && p.ci_conclusion !== undefined && (p.ci_conclusion !== 'success' || p.exit_code !== 0);
+}
+
+/** What the result of its CI run holds against a current-code proof, whatever its exit code; null when nothing. */
+function ciResultReason(p: RunRecord): string | null {
+  if (p.old_code || p.ci_conclusion === undefined || p.ci_conclusion === 'success') return null;
   const run = `CI run ${ciRunNumber(p.command) ?? '?'}`;
   if (p.ci_conclusion === null) return `the answer of ${run} names no result; record it with --json headSha,conclusion, then kg change evidence retire ${p.id} --reason TEXT`;
   return p.ci_conclusion === '' ? `${run} has not finished` : `${run} ended ${p.ci_conclusion}`;
@@ -645,9 +657,9 @@ export function proofState(p: RunRecord, hash: string | null, head?: string): Pr
     if (e < 0) return { state: 'failed', reason: `old-code run ${p.id} exit ${e}: the run was stopped or did not end normally` };
   }
   const fresh = hash === null || p.diff_hash === hash || !!p.old_code;
-  if (!p.old_code && p.exit_code !== 0) return { state: fresh ? 'failed' : 'stale', reason: `${what} exited ${p.exit_code}` };
-  if (!p.old_code && p.ci_head_sha && p.ci_head_sha !== p.head_sha) return { state: 'failed', reason: `CI run ${ciRunNumber(p.command) ?? '?'} is for commit ${p.ci_head_sha.slice(0, 7)}, recorded at ${(p.head_sha ?? '').slice(0, 7)}` };
   const result = ciResultReason(p);
+  if (!p.old_code && p.exit_code !== 0) return { state: fresh ? 'failed' : 'stale', reason: `${what} exited ${p.exit_code}${result ? `; ${result}` : ''}` };
+  if (!p.old_code && p.ci_head_sha && p.ci_head_sha !== p.head_sha) return { state: 'failed', reason: `CI run ${ciRunNumber(p.command) ?? '?'} is for commit ${p.ci_head_sha.slice(0, 7)}, recorded at ${(p.head_sha ?? '').slice(0, 7)}` };
   if (result) return { state: fresh ? 'failed' : 'stale', reason: result };
   if (p.dirty) return { state: 'dirty', reason: `${what} ran in a dirty tree` };
   if (head && !p.old_code && p.ci_head_sha && p.ci_head_sha !== head) return { state: 'stale', reason: `CI run ${ciRunNumber(p.command) ?? '?'} tested ${p.ci_head_sha.slice(0, 7)}; the head is now ${head.slice(0, 7)}` };

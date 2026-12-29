@@ -3,7 +3,7 @@
  * out-of-date recorded test command once, and list what only a person can redo (a manual check, an attached file).
  * A red-first run (a failing run a problem line of the task file names, kept on purpose) is left alone.
  */
-import { captureRun, ciCommandTemplate, ciAskTemplate, loadLedger, latestProofs, proofState, splitCommand, syncEvidence, fileLabel, unfitFolder, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
+import { captureRun, ciCommandTemplate, ciAskTemplate, loadLedger, latestProofs, proofState, ciNotGreen, ciNamesPart, splitCommand, syncEvidence, fileLabel, unfitFolder, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
 import { packetDiffHash, proofHead, isDirty } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { Opened } from './packet-store.js';
@@ -28,8 +28,8 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   // out of date = the shared judge says stale or dirty; a proof of the old code is never re-run or listed: no run of today can show it again
   const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash, proofHead(root, o.packet, d, r.ci_head_sha)).state); // proofHead: what a CI proof must have tested
 
-  // a CI proof is never run again (it would only read the same run): out of date, or failed (exit code, commit or result of the run), it is listed with the CI line
-  const ciFailed = (r: RunRecord): boolean => !r.old_code && proofState(r, hash).state === 'failed';
+  // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, or not green, it is listed with the CI line
+  const ciFailed = (r: RunRecord): boolean => !r.old_code && ((!!r.ci_head_sha && r.ci_head_sha !== r.head_sha) || ciNotGreen(r)) && proofState(r, hash).state === 'failed';
   const ciLines = new Set<string>();
   const ciLine = (row: string, template: string): string => `${row} CI run: needs a CI run of ${proofHead(root, o.packet, d).slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`;
   const lines: string[] = [];
@@ -48,8 +48,8 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
     for (const p of proofs) {
       const template = p.kind === 'run' ? ciCommandTemplate(p.command) : null;
       if (template && !redFirst(p) && (outOfDate(p) || ciFailed(p))) {
-        // an answer with no result: the recorded command would get none again, and the new proof does not replace this one
-        ciLines.add(p.ci_conclusion === null ? `${ciLine(ev.id, ciAskTemplate(p.command) as string)}, then kg change evidence retire ${p.id} --reason TEXT` : ciLine(ev.id, template));
+        // an answer with no result, or a command of a job or attempt: the recorded command cannot prove the row, and the new proof does not replace this one
+        ciLines.add(p.ci_conclusion === null || (p.ci_conclusion !== undefined && ciNamesPart(p.command)) ? `${ciLine(ev.id, ciAskTemplate(p.command) as string)}, then kg change evidence retire ${p.id} --reason TEXT` : ciLine(ev.id, template));
         continue;
       }
       if (!outOfDate(p) || redFirst(p)) continue;
