@@ -120,11 +120,13 @@ export interface CompactDeps {
   /** Called after each step of the rebuild and of the swap; a test records them, or stops the work at one. */
   step?: (name: string, conn?: Connection) => void | Promise<void>;
 }
+/** What an answer says of a swap: `tables` is unknown when the mark is the one of an earlier run. */
+export interface SwapFacts { oldBytes: number; tables?: number; backup: string }
 export type CompactResult =
   /** `afterFailure`: a step behind the swap mark failed, and the swap was finished after it. */
-  | { ok: true; oldBytes: number; newBytes: number; tables: number; backup: string; afterFailure?: string }
-  /** `pending`: the swap mark is there, so the new file takes the place as soon as the swap is finished. */
-  | { ok: false; reason: string; pending?: { oldBytes: number; tables: number; backup: string } };
+  | { ok: true; oldBytes: number; newBytes: number; tables?: number; backup: string; afterFailure?: string }
+  /** `pending`: the swap mark was written, so the new file takes the place as soon as the swap is finished. */
+  | { ok: false; reason: string; pending?: SwapFacts };
 
 export interface KuzuHandle { db: Database; conn: Connection }
 
@@ -366,9 +368,12 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
   const next = newPath(dbPath);
   const backup = backupPath(dbPath);
   let linked = false;
-  let pending: { oldBytes: number; tables: number; backup: string } | undefined;
+  let marked = false;   // the swap mark was written: from then on the new file counts
+  const facts: SwapFacts = { oldBytes: existsSync(dbPath) ? statSync(dbPath).size : 0, backup };
   const fail = (reason: string): CompactResult => {
-    if (!existsSync(swapMarkPath(dbPath))) {
+    // one question: was the mark written, or is one there. Then nothing of the swap is taken away
+    const swapping = marked || existsSync(swapMarkPath(dbPath));
+    if (!swapping) {
       try {
         removeCompactLeftovers(dbPath);
         if (linked) for (const p of [backup, `${backup}.wal`]) rmSync(p, { force: true });
@@ -377,12 +382,14 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
         reason = `${reason}; its clean-up failed: ${e instanceof Error ? e.message : String(e)}`;
       }
     }
-    return { ok: false, reason: reason.startsWith('not compacted') ? reason : `not compacted: ${reason}`, ...(existsSync(swapMarkPath(dbPath)) ? { pending } : {}) };
+    return { ok: false, reason: reason.startsWith('not compacted') ? reason : `not compacted: ${reason}`, ...(swapping ? { pending: facts } : {}) };
   };
   checkRepairMark(dbPath);   // outside the try: the clean-up of a refusal removes files
   let handle: KuzuHandle | null = null;
   try {
+    marked = existsSync(swapMarkPath(dbPath));   // the mark of an earlier run counts as well, also once its swap removed it
     await finishSwap(dbPath, step);
+    marked = false;
     removeCompactLeftovers(dbPath);
     const oldBytes = statSync(dbPath).size;
     handle = await openDatabase(dbPath);
@@ -425,12 +432,14 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
     flush(dir);
     await step('flushed-backup');
     // from the mark on the new file counts
+    facts.oldBytes = oldBytes;
+    facts.tables = Object.keys(after).length;
     writeFileSync(swapMarkPath(dbPath), '');
+    marked = true;
     await step('wrote-mark');
     flush(swapMarkPath(dbPath));
     flush(dir);
     await step('flushed-mark');
-    pending = { oldBytes, tables: Object.keys(after).length, backup };
     await finishSwap(dbPath, step);
     return { ok: true, oldBytes, newBytes: statSync(dbPath).size, tables: Object.keys(after).length, backup };
   } catch (e) {

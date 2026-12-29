@@ -1524,7 +1524,7 @@ async function compactProject(project: ProjectInfo, parsed: ParsedArgs): Promise
     if (!result.ok) { console.error(result.reason); return 1; }
     const mb = (n: number): string => (n / 1048576).toFixed(1);
     const after = result.afterFailure ? `; the new file is in use (a step after the swap mark failed: ${result.afterFailure})` : '';
-    console.log(`${mb(result.oldBytes)} MB -> ${mb(result.newBytes)} MB, backup ${basename(result.backup)} (${result.tables} tables, every row count equal)${after}`);
+    console.log(`${mb(result.oldBytes)} MB -> ${mb(result.newBytes)} MB, backup ${basename(result.backup)} (${result.tables === undefined ? '' : `${result.tables} tables, `}every row count equal)${after}`);
     return 0;
   } catch (e) {
     // a repair that began after the first question
