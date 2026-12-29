@@ -352,6 +352,11 @@ async function emptiedBox(): Promise<void> {
     const closedInSync = (tid: string) => readdirSync(join(g.kgDir, 'sync', 'chunks')).some(f => { try { const j = JSON.parse(readFileSync(join(g.kgDir, 'sync', 'chunks', f), 'utf-8')); return j.issue_ref === `${g.beadRef}/${g.id}/${tid}` && j.issue_status === 'closed'; } catch { return false; } });
     const wait = async (done: () => boolean) => { const end = Date.now() + 10_000; while (!done() && Date.now() < end) await new Promise(res => setTimeout(res, 250)); }; // the exporter writes after its debounce
     await wait(() => closedInSync('T-4.1') && closedInSync('T-3.2'));
+    const mark = (tid: string) => writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace(`- [ ] [${tid}]`, `- [x] [${tid}]`));
+    writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [x] [T-2.1]', '- [ ] [T-2.1]'));
+    await syncSteps(await opened(g, d.sessionId), d.sessionId);
+    await wait(() => !closedInSync('T-2.1'));
+    mark('T-2.1');
     await d.stop(); running = false;
     writeFileSync(join(g.home, '.knowledge-graph', 'registry.json'), JSON.stringify({ version: 1, projects: { [g.root]: { name: 'steps', path: g.root, id: 'steps' } } }));
     const board = async (tid: string) => {
@@ -375,6 +380,12 @@ async function emptiedBox(): Promise<void> {
     assert(JSON.stringify([ticksOf(g)['T-3.2'], ticksOf(g)['T-9.9']]) === JSON.stringify([tick, tick]), 'E-5: the other entries, also one of a task the file no longer holds, are as before', JSON.stringify(ticksOf(g)));
     let b = await board('T-4.1');
     assert(b.closed === true, 'E-4: no daemon: the closed step bead is still shown as done', JSON.stringify(b));
+    write({ ...ticksOf(g), 'T-2.1': tick });
+    empty('T-2.1');
+    await sync();
+    b = await board('T-2.1');
+    assert(!ticksOf(g)['T-2.1'] && b.closed === false, 'E-4: no daemon: an open step bead is not shown as done once its entry is removed', `${JSON.stringify(ticksOf(g))} ${JSON.stringify(b)}`);
+    mark('T-2.1');
     d = await startTempDaemon(g.root); running = true;
     await sync();
     await wait(() => !closedInSync('T-4.1'));
@@ -392,6 +403,19 @@ async function emptiedBox(): Promise<void> {
     write({ 'T-3.2': { ...tick, at: new Date(Date.now() + 1000).toISOString() }, 'T-9.9': tick });
     await syncSteps(stale, d.sessionId);
     assert(Object.keys(ticksOf(g)).sort().join() === 'T-3.2,T-9.9', 'R-4: a tick made after the sync opened the packet stays', JSON.stringify(ticksOf(g)));
+    // a daemon runs and the sync does not reach the step beads
+    write({ 'T-1.1': tick });
+    empty('T-1.1');
+    const n = await runCli(['pr', 'todo', 'sync'], g.root, { ...g.env, CLAUDE_CODE_SESSION_ID: '' });
+    assert(n.status === 2 && n.stderr.includes('no session id') && !ticksOf(g)['T-1.1'] && closedInSync('T-1.1'), 'E-7: no session id: the entry is removed, the reason printed, the closed step bead stays closed', `${n.status} ${n.stderr} ${JSON.stringify(ticksOf(g))}`);
+    for (const t of ['T-1.1', 'T-4.1']) mark(t);
+    await sync();
+    await wait(() => closedInSync('T-4.1') && closedInSync('T-3.2')); // an Epic with an open step cannot be closed
+    await d.rpc('issue_close', { issue_ref: g.beadRef, no_packet_reason: 'test' });
+    write({ 'T-1.2': tick });
+    empty('T-1.2');
+    const e = await sync();
+    assert(e.status === 0 && e.stderr.includes('is closed; its steps are not synced') && !ticksOf(g)['T-1.2'] && closedInSync('T-1.2'), 'E-7: a closed Epic: the entry is removed, the reason printed, the closed step bead stays closed', `${e.status} ${e.stderr} ${JSON.stringify(ticksOf(g))}`);
   } finally { if (running) await d.stop(); g.cleanup(); }
 }
 
