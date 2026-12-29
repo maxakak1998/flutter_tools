@@ -62,6 +62,8 @@ function copyDb(from: string, to = dbIn('copy')): string {
   return to;
 }
 
+/** Waits until no statement and no save of this store runs: a save cuts the log short, and a copy of a shrinking file never ends on macOS. */
+async function idle(s: any): Promise<void> { while (s.inflight > 0 || s.gate || s.checkpointing) await sleep(20); }
 const vec = (i: number): number[] => Array.from({ length: EMBEDDING_DIMENSIONS }, (_, k) => Math.sin(i * 31 + k) + 0.01);
 const text = (i: number, v: number, len = TEXT): string => `${i}:${v} ` + String.fromCharCode(97 + (i % 26)).repeat(len);
 const note = (id: string, content: string, i: number): any => ({
@@ -175,6 +177,7 @@ async function partB(): Promise<void> {
   await seed(s, want, 20);
   s.writesSinceCheckpoint = -1e9;   // no save of kg in this part
   for (let i = 0; i < 1900; i++) { const t = text(0, i); await s.updateChunk('c0', { content: t }); want.set('c0', t); }
+  await idle(s);
   const copy = copyDb(big);
   const sizes = () => `${size(copy)}/${size(`${copy}.wal`)}`;
   const atStart = sizes();
@@ -194,6 +197,7 @@ async function partB(): Promise<void> {
   await f.initialize();
   const texts = new Map<string, string>();
   await seed(f, texts);
+  await idle(f);
   f.writesSinceCheckpoint = 0;
   // grow the file with saves that work, then stop before the save that would fail: the rebuild is refused, so the file stays grown
   const g = new Store(copyDb(db, dbIn('b-probe')));
@@ -427,6 +431,7 @@ async function withLog(): Promise<{ db: string; view: string }> {
   await t.createChunk(note('new', 'new, only in the log', 500));
   await t.createRelation('new', 'c1', 'DEPENDS_ON');
   const view = await viewOf(t);
+  await idle(t);
   const copy = copyDb(db);
   await t.close();
   return { db: copy, view };
@@ -533,6 +538,7 @@ async function partF(): Promise<void> {
   await seed(s, want);
   assert(await failASave(s, want), 'R-7: the database of this part is one on which a save fails');
   const { proj, db } = project('f');
+  await idle(s);
   copyDb(src, db);
   s.writesSinceCheckpoint = -1e9;
   await s.close();
