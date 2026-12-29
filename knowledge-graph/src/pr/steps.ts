@@ -37,17 +37,35 @@ export function desiredSteps(o: Pick<Opened, 'set' | 'packet' | 'model' | 'modeF
 
 const notSynced = (why: string): StepsSync => ({ synced: false, lines: [], info: [`info: step beads not synced: ${why}`] });
 
-/** Project the tasks (or `override`, e.g. [] to drop every step) through the daemon. */
-export async function syncSteps(o: Opened, sessionId: string, override?: StepSpec[]): Promise<StepsSync> {
+/**
+ * The step sync a command runs after its own work (lint, evidence sync and rerun, the end of tick): a side step. A save that
+ * fails becomes one line of `info` and the command goes on; the next step sync makes the save.
+ */
+export async function sideSyncSteps(o: Opened, sessionId: string): Promise<StepsSync> {
+  const failed: string[] = [];
+  const r = await syncSteps(o, sessionId, undefined, failed);
+  return { ...r, info: [...failed, ...r.info] };
+}
+
+/**
+ * Project the tasks (or `override`, e.g. [] to drop every step) through the daemon. A save of packet.json that fails ends the
+ * call with its error; with `failed` (sideSyncSteps) the error is added there instead.
+ */
+export async function syncSteps(o: Opened, sessionId: string, override?: StepSpec[], failed?: string[]): Promise<StepsSync> {
+  const save = (write: () => void): void => {
+    try { write(); }
+    catch (e) { if (!failed) throw e; failed.push((e as Error).message.split('\n')[0]); }
+  };
   let steps = override;
   if (!steps) {
     const d = desiredSteps(o);
     if (!d.steps) return notSynced(d.why);
     steps = d.steps;
-    forgetTicks(o, steps); // before the daemon call: it holds with no daemon too
+    const named = steps;
+    save(() => forgetTicks(o, named)); // before the daemon call: it holds with no daemon too
   }
   const r = await pushSteps(o.project, o.packet.bead.ref, o.packet.id, steps, sessionId);
-  if (r.synced && !override) clearStepsOpen(o.dir);
+  if (r.synced && !override) save(() => clearStepsOpen(o.dir));
   return r;
 }
 
@@ -174,7 +192,7 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     const now = await open();
     // knowle-u1n678b BR-7: nothing else names the moment the validation is due
     const next = a.undo ? null : validatorNextLine(now, diff, (await readBead(now.project, now.packet.bead.ref, a.sessionId)).bead?.contentSha256 ?? null);
-    const s = await syncSteps(now, a.sessionId);
+    const s = await sideSyncSteps(now, a.sessionId);
     info.push(...s.lines, ...s.info);
     // BR-3: the tick never starts a daemon; without one the step bead is left as it was, and the person is told how to catch up
     if (!s.synced) info.push(`warning: ${a.tid} is ${a.undo ? 'unticked' : 'ticked'} and its step bead stays ${a.undo ? 'closed' : 'open'} | fix: kg change todo sync inside a Claude Code session of this project`);
