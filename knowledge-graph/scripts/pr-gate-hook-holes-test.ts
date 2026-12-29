@@ -287,6 +287,9 @@ function table(): { line: string; join: string }[] {
   // the bash 3.2 of macOS ends a `$(...)` at a `)` inside a text and runs nothing there; bash 5 and zsh run the push, so that line has no row
   for (const [, line] of PUSH_LINES) if (!line.includes('cat <<E\n)')) rows.push({ join: ';', line });
   rows.push({ join: ';', line: 'git commit -F - 0<<E\nE' });
+  // rows only where the bash 3.2 of macOS and bash 5 run the same: `$$(` is a syntax error, a line with an open quote stops bash,
+  // and 3.2 runs nothing behind an apostrophe in a text inside `$(...)`
+  for (const [, line] of MORE_LINES) if (!line.includes('$$(') && !line.includes('echo "a\n') && !line.includes("don't\nEOF)")) rows.push({ join: ';', line });
   return rows;
 }
 
@@ -298,6 +301,18 @@ const PUSH_LINES: [string, string][] = [
   ['E-9', "cat <<< $'it\\'s done'; git push"], ['E-9', "echo $'it\\'s'; git push"], ['E-9', `echo "$(echo $'it\\'s'; git push)"`], ['E-9', "echo $'a\\\\'; git push"], ['E-9', `echo "cost $'"; git push`],
   ['E-10', 'echo "$(cat <<A $(echo x\n)\ntext\nA\ngit push)"'], ['E-10', 'echo "$(echo ${x# #} ; cat <<E\n)\nE\ngit push)"'],
   ['R-5', 'echo $((1 << 2))\ngit push\n2'], ['R-5', 'echo "$(echo $((1 << 2))\ngit push\n2\n)"'], ['R-7', "echo $$'a\\'; git push"],
+];
+
+/** E-11 to E-13: each line with what kg judges in it. */
+const MORE_LINES: [string, string, string[]][] = [
+  ['E-11', `git commit -m "$(cat <<'EOF'\nmsg\nEOF)"\ngit push\ngh pr create --body "$(cat <<'EOF'\nbody\nEOF\n)"`, ['commit', 'push', 'open']],
+  ['E-11', "x=$(cat <<'EOF'\ndon't\nEOF)\ngit push", ['push']],
+  ['E-12', "cat <<$'E\\tF'\ndon't\nE\tF\ngit push", ['push']],
+  ['E-12', 'echo $[1<<2]\ngit commit -m "a\nb" && git push', ['commit', 'push']],
+  ['E-12', 'echo $[1<<2]\necho "a\ngit push', ['push']],
+  ['E-12', "echo $[1<<2]\n# don't\n# can't\ngit push", ['push']],
+  ['E-13', 'echo "$(true # <<X\ngit push)"\nX', ['push']],
+  ['E-13', 'echo $$(git push)', ['push']],
 ];
 
 const count = (l: string[], k: string) => l.filter(x => x === k).length;
@@ -338,6 +353,7 @@ function partG(): void {
   is('E-8', 'git commit -F - 0<<E\nE', ['commit']);
   const paths = acts('git commit -F - 0<<E\nE')[0]?.commit?.paths;
   check(JSON.stringify(paths) === '[]', 'E-8: a number before << is no path', JSON.stringify(paths));
+  for (const [id, line, want] of MORE_LINES) is(id, line, want);
   // R-5 past one line: a `<<` in arithmetic or in a comment opens no text, so the next line is judged
   is('R-5', 'echo $((1 << 2))\ngit push', ['push']);
   is('R-5', '((x = 1 << 2))\ngit push', ['push']);
