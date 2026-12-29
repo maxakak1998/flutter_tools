@@ -109,7 +109,7 @@ function flagValues(words: string[], names: string[], valueFlags: string[]): str
 /** Where the first flag of `flags` stands in a bundle of short flags (`-yR`): what follows it is its value; null when there is none. */
 function shortFlagAt(w: string, flags: string[]): number | null {
   if (!w.startsWith('-') || w.startsWith('--')) return null;
-  for (let k = 1; k < w.length; k++) if (flags.includes(`-${w[k]}`)) return k;
+  for (let k = 1; k < w.length; k++) { if (flags.includes(`-${w[k]}`)) return k; if (w[k + 1] === '=') return null; } // `-i=t`: the value of -i, no -t
   return null;
 }
 
@@ -118,12 +118,15 @@ const has = (words: string[], names: string[]): boolean => words.some(w => names
 const draftFlag = (words: string[], names: string[]): boolean => has(words, names) || words.includes('--draft=true');
 
 /** Positional words after `skip` leading words, leaving out flags and the values of `valueFlags`. */
-function positionals(words: string[], skip: number, valueFlags: string[]): string[] {
-  const out: string[] = [];
+const positionals = (words: string[], skip: number, valueFlags: string[]): string[] => positionalsAt(words, skip, valueFlags).map(i => words[i]);
+
+/** Where the words of `positionals` stand. */
+function positionalsAt(words: string[], skip: number, valueFlags: string[]): number[] {
+  const out: number[] = [];
   for (let i = skip; i < words.length; i++) {
     const w = words[i];
     if (w.startsWith('-')) { if (valueFlags.includes(w) || shortFlagAt(w, valueFlags) === w.length - 1) i++; continue; }
-    out.push(w);
+    out.push(i);
   }
   return out;
 }
@@ -183,8 +186,8 @@ const GLAB_MERGE_VALUE_FLAGS = ['-m', '--message', '--sha', '--squash-message', 
 const GLAB_UPDATE_VALUE_FLAGS = ['-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone', '--reviewer', '-R', '--repo', '--target-branch', '-t', '--title', '-u', '--unlabel'];
 const GH_MERGE_VALUE_FLAGS = ['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit', '-R', '--repo'];
 const GH_READY_VALUE_FLAGS = ['-R', '--repo'];
-/** From `gh api --help` and `glab api --help`: every flag that takes a value. */
-const API_VALUE_FLAGS = ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname', '--input', '--cache', '-q', '--jq', '-t', '--template', '-p', '--preview', '--form', '--output', '--placeholder'];
+/** From `gh api --help` and `glab api --help`: every flag that takes a value (`-R` is glab's). */
+const API_VALUE_FLAGS = ['-R', '--repo', '-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname', '--input', '--cache', '-q', '--jq', '-t', '--template', '-p', '--preview', '--form', '--output', '--placeholder'];
 /** Global options of git that take the next word as their value, and those that print something and run no command (asked of git 2.50). */
 const GIT_VALUE_OPTIONS = ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source', '--shallow-file'];
 const GIT_PRINT_OPTIONS = ['-h', '--help', '-v', '--version', '--exec-path', '--html-path', '--man-path', '--info-path'];
@@ -222,16 +225,20 @@ const PRE_VALUE_FLAGS = ['-R', '--repo', '--hostname'];
  */
 function canonicalCommand(words: string[]): string[] {
   if (words[0] !== 'gh' && words[0] !== 'glab') return words;
+  const [api] = positionalsAt(words, 1, API_VALUE_FLAGS); // `api` has no verb: its path and its flags are read by the flag table, wherever they stand
+  if (words[api] === 'api') return [words[0], 'api', ...words.filter((_, i) => i > 0 && i !== api)];
   const at: number[] = [];
   const host: number[] = []; // `--hostname h` names the host, not the repository: dropped
   for (let i = 1; i < words.length && at.length < 2; i++) {
     if (words[i].startsWith('-')) { if (PRE_VALUE_FLAGS.includes(words[i])) { if (words[i] === '--hostname') host.push(i, i + 1); i++; } continue; }
     at.push(i);
-    if (words[at[0]] === 'api') break; // `gh api` has no verb: its path and its flags are read by the flag table
   }
-  if (at.length < 2 && words[at[0]] !== 'api') return words;
-  return [words[0], ...at.map(i => words[i]), ...words.filter((_, i) => i > 0 && !at.includes(i) && !host.includes(i))];
+  if (at.length < 2) return words;
+  return [words[0], words[at[0]], words[at[1]], ...words.filter((_, i) => i > 0 && !at.includes(i) && !host.includes(i))];
 }
+
+/** A project name of an api path; one that cannot be decoded is taken as written. */
+function decoded(name: string): string { try { return decodeURIComponent(name); } catch { return name; } }
 
 function classify(rawWords: string[], env: Record<string, string>, index: number, dir: string | null): HookAction | null {
   const words = canonicalCommand(rawWords);
@@ -293,7 +300,7 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
       const proj = /^\/?projects\/([^/]+)\/merge_requests$/.exec(path)?.[1] ?? null;
       return base({ kind: 'open', tool: 'glab api', index, dir,
         draft: isDraftTitle(fields.title) || fields.draft === 'true', branch: fields.source_branch ?? null,
-        repo: proj && !proj.startsWith(':') ? decodeURIComponent(proj) : null });
+        repo: proj && !proj.startsWith(':') ? decoded(proj) : null });
     }
     if (w0 === 'gh' && path.endsWith('/pulls')) {
       const m = /^\/?repos\/([^/]+)\/([^/]+)\/pulls$/.exec(path);
@@ -408,8 +415,32 @@ function tellable(segments: Segment[]): Told {
   return { folder: folder && !(moving && unsure), repo: repo && !(exporting && unsure) };
 }
 
-/** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
-export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir: null, env: {}, told: { folder: true, repo: true }, moves: [], plain: null, ids: { n: 0 } }): Analysis {
+/**
+ * Every judged command of a line, in order, with the bypass reason when one is given. The shells disagree where a comment inside
+ * `$(...)` ends, and kg cannot always tell where one starts, so a line with a `#` is read twice: first with a comment's text read as
+ * code, then with the comment skipped. What either reading finds is judged, the same command once; `noEnd` needs both.
+ */
+export function analyzeCommand(cmd: string): Analysis {
+  const ids = { n: 0 };
+  const read = (second: boolean): Analysis => readLine(cmd, second, 0, { dir: null, env: {}, told: { folder: true, repo: true }, moves: [], plain: null, ids });
+  const one = read(false);
+  if (!cmd.includes('#')) return one;
+  const two = read(true);
+  const same = (a: HookAction): string => JSON.stringify({ ...a, id: 0, index: 0, afterDraft: [] });
+  const all = [...one.actions];
+  const idOf = new Map<number, number>(); // the number of a command found twice is the one of the first reading
+  let at = 0;
+  for (const b of two.actions) {
+    const k = all.findIndex((a, i) => i >= at && same(a) === same(b));
+    if (k === -1) all.splice(at++, 0, b);
+    else { idOf.set(b.id, all[k].id); at = k + 1; }
+  }
+  const actions = all.length === one.actions.length ? all : all.map((a, index) => ({ ...a, index, afterDraft: a.afterDraft.map(id => idOf.get(id) ?? id) }));
+  return { actions, skipReason: one.skipReason ?? two.skipReason, noEnd: one.noEnd && two.noEnd };
+}
+
+/** One reading of a line. `bash -c "..."` is read one level deep. */
+function readLine(cmd: string, second: boolean, depth: number, start: Inherited): Analysis {
   const actions: HookAction[] = [];
   let skipReason = null as string | null;
   let dir = start.dir;
@@ -424,7 +455,7 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
   const dirStack: { dir: string | null; plain: string | null; pushed: (string | null)[]; repo: string | undefined }[] = [];
   let pushed: (string | null)[] = [];
   let noEnd = false;
-  const segments = splitSegments(cmd, () => { noEnd = true; });
+  const segments = splitSegments(cmd, () => { noEnd = true; }, second);
   const own = tellable(segments);
   const told: Told = { folder: own.folder && start.told.folder, repo: own.repo && start.told.repo };
   segments.forEach((seg: Segment, index) => {
@@ -446,7 +477,7 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
     return y !== null && from !== null && !/^[/~$]/.test(y) ? `${from.replace(/\/+$/, '')}/${y}` : y;
   }
   function inner(line: string, level: number, env: Record<string, string>, index: number, plain: string | null): HookAction[] {
-    const read = analyzeCommand(line, level, { dir, env, told, moves, plain, ids: start.ids });
+    const read = readLine(line, second, level, { dir, env, told, moves, plain, ids: start.ids });
     if (read.skipReason) skipReason = read.skipReason;
     if (read.noEnd) noEnd = true;
     return read.actions.map(x => ({ ...x, index }));

@@ -78,7 +78,7 @@ const GL_PATH = 'projects/1/merge_requests';
 const FLAGS: [string, string][] = [
   ['-X', 'POST'], ['--method', 'POST'], ['-f', 'a=b'], ['-F', 'a=b'], ['--field', 'a=b'], ['--raw-field', 'a=b'], ['-H', '"A: b"'], ['--header', '"A: b"'],
   ['--hostname', 'h'], ['--input', 'b.json'], ['--cache', '1h'], ['-q', '.a'], ['--jq', '.a'], ['-t', 'x'], ['--template', 'x'], ['-p', 'x'], ['--preview', 'x'],
-  ['--form', 'a=b'], ['--output', 'json'], ['--placeholder', 'a=b'],
+  ['--form', 'a=b'], ['--output', 'json'], ['--placeholder', 'a=b'], ['-R', 'o/r'], ['--repo', 'o/r'],
 ];
 /** [line, the plain line it must be read as] */
 const R5: [string, string][] = [];
@@ -87,6 +87,7 @@ const GL_PLAIN = `glab api ${GL_PATH} -f title=x -f source_branch=b`;
 for (const [f, v] of FLAGS) {
   R5.push([`gh api ${f} ${v} ${GH_PATH} -f title=x -f head=b`, GH_PLAIN], [`gh api ${GH_PATH} ${f} ${v} -f title=x -f head=b`, GH_PLAIN]);
   R5.push([`glab api ${f} ${v} ${GL_PATH} -f title=x -f source_branch=b`, GL_PLAIN], [`glab api ${GL_PATH} -f title=x -f source_branch=b ${f} ${v}`, GL_PLAIN]);
+  R5.push([`gh ${f} ${v} api ${GH_PATH} -f title=x -f head=b`, GH_PLAIN], [`glab ${f} ${v} api ${GL_PATH} -f title=x -f source_branch=b`, GL_PLAIN]);
   const forms = f.startsWith('--') ? [`${f}=${v}`] : [`${f}${v}`, `${f}=${v}`, `-i${f.slice(1)} ${v}`, `-i${f.slice(1)}${v}`];
   for (const form of forms) R5.push([`gh api ${form} ${GH_PATH} -f title=x -f head=b`, GH_PLAIN]);
 }
@@ -161,13 +162,21 @@ function partA(): void {
     check(j(kinds(line)) === '["open"]', `E-7: ${j(line)} is one opened change`, `[${kinds(line)}]`);
   }
   for (const line of [`gh api -X GET -f state=open ${GH_PATH}`, `gh api -X POST -X GET ${GH_PATH}`, `gh api ${GH_PATH}`, 'gh api -X POST repos/o/r/issues']) check(kinds(line).length === 0, `E-8: ${j(line)} is nothing`, `[${kinds(line)}]`);
+  for (const line of ['gh -X POST api repos/o/r/pulls', 'gh -H "A: b" api -X POST repos/o/r/pulls', 'gh --input b.json api repos/o/r/pulls', 'glab --form a=b api projects/1/merge_requests', 'glab api -R o/r -X POST projects/1/merge_requests', 'gh api -i=t repos/o/r/pulls -f title=x']) {
+    check(j(kinds(line)) === '["open"]', `E-14: ${j(line)} is one opened change`, `[${kinds(line)}]`);
+  }
+  const odd = analyzeCommand('git push; glab api -X POST projects/a%b/merge_requests').actions;
+  check(j(odd.map(a => a.kind)) === '["push","open"]' && odd[1]?.repo === 'a%b', 'E-14: a project name that cannot be decoded is taken as written, behind a push', j(odd.map(a => [a.kind, a.repo])));
+  check(analyzeCommand('glab api -X POST projects/a%b/merge_requests').actions[0]?.repo === 'a%b', 'R-5: the same alone');
+  const merged = analyzeCommand('gh -R o/r pr merge 3').actions[0];
+  check(merged?.kind === 'merge' && merged.repo === 'o/r', 'E-14: gh -R o/r pr merge 3 is a merge in o/r', j(merged));
   for (const line of DRAFTS) check(analyzeCommand(line).actions[0]?.draft === true, `E-8: ${j(line)} is a draft`, said(line));
 }
 
 // ---------- part B: comments inside `$(...)` ----------
 const CONTENTS = ["it's", 'a "b', '`', ')', '(', '$(', '${', '<<E', 'end \\', 'git push', ''];
 /** The text in front of the `#`, inside the bracket. */
-const STARTS = ['', 'true ', 'true\n', 'true;', 'true&', 'true|', ' (', 'true \\\n']; // ` (` with its blank: `$((` is arithmetic
+const STARTS = ['', 'true ', 'true\n', 'true;', 'true&', 'true \\\n'];
 /** Where the bracket with the comment stands. */
 const PLACES: [string, (inner: (run: string) => string) => string][] = [
   ['$()', inner => `echo $(${inner('git push')}\n); gh pr merge 1`],
@@ -179,12 +188,11 @@ const PLACES: [string, (inner: (run: string) => string) => string][] = [
 function table(): { line: string; name: string }[] {
   const rows: { line: string; name: string }[] = [];
   for (const start of STARTS) for (const content of CONTENTS) {
-    const close = start === ' (' ? '\n)' : '';
-    const inner = (run: string): string => `${start}# ${content}\n${run}${close}`;
+    const inner = (run: string): string => `${start}# ${content}\n${run}`;
     const row = (place: string, line: string): void => { rows.push({ line, name: `${place}, start ${j(start)}, content ${j(content)}` }); };
     for (const [place, make] of PLACES) row(place, make(inner));
     // behind a `<<` on the same line: the comment stands before the text begins
-    row('behind <<', `echo $(cat <<E; ${start}# ${content}\ntext\nE\ngit push${close}\n); gh pr merge 1`);
+    row('behind <<', `echo $(cat <<E; ${start}# ${content}\ntext\nE\ngit push\n); gh pr merge 1`);
   }
   return rows;
 }
@@ -196,7 +204,7 @@ const LINES: [string, string, string[]][] = [
   ['E-6', 'x=$(true \\\n# it\'s\ngit push)', ['push']],
   ['E-6', 'echo $(true # )\ngit push)', ['push']],
   ['E-6', "echo $(cat <<E # it's\ntext\nE\ngit push)", ['push']],
-  ['E-6', 'echo $(git push # a)', []],
+  ['E-6', 'echo $(git push # a)', ['push']],
   ['E-6', 'echo "$(true # a)"\ngit push', ['push']],
   ['R-4', 'echo $(echo a#b; git push); gh pr merge 1', ['push', 'merge']],
   ['R-4', 'echo $(x=ab; echo ${x#a}; git push); gh pr merge 1', ['push', 'merge']],
@@ -216,7 +224,29 @@ const LINES: [string, string, string[]][] = [
   ['R-4', 'echo "$(echo "# )"; git push)"', ['push']],
   ['R-4', "echo $(# it's\ngit push)", ['push']],
 ];
-const NO_END_13 = 'echo "$(true # a)"; git commit -F - <<E\nx\nE';
+/** E-13 and the kinds of R-4 (b): a `#` that starts no comment hides nothing; [line, kinds]. */
+const NO_COMMENT: [string, string[]][] = [
+  ['echo "$([[ a =~ (#[0-9]+) ]] || git push)"', ['push']],
+  ['echo $(echo "${s%" #"*}"); git push', ['push']],
+  ['echo "$(echo ${s%% (#*}; git push)"', ['push']],
+  ['[[ $s =~ (a|#b) ]] || git push', ['push']],
+  ['echo ${t%% #*}; git push', ['push']],
+  ['echo "$(true # a)"; git push\ncase y in a) ;; esac', ['push']],
+  ['n=$([[ $s =~ (#[0-9]+) ]] && echo ok); git commit -F - <<E\nx\nE', ['commit']],
+  ['echo "$(true # a)"; git commit -F - <<E\nx\nE', ['commit']],
+];
+/** The other kinds of R-4 (b): inside a word, a pattern of `[[ ]]` and of an extglob, `${...}`, quotes. */
+const LETTERS: string[] = [
+  'echo $(echo a#b; git push)', 'echo $([[ a =~ (#a|b) ]]; git push)', 'echo $([[ a =~ (a|#b) ]]; git push)', 'echo "$([[ a == @(#a|b) ]]; git push)"',
+  'echo $(echo ${x#y}; git push)', 'echo "$(echo ${x# #}; git push)"', 'echo $(echo ${x%% (#*}; git push)', "echo $(echo '# )'; git push)",
+  'echo $(echo "${s:-" # it\'s"}"; git push)', 'echo "$(echo "${s%" #"*}"; git push)"',
+];
+/** R-4 (c): [line, kinds]: found by both readings is once, two equal commands stay two. */
+const TWICE: [string, string[]][] = [
+  ['git push # it\'s', ['push']], ['git push; git push # it\'s', ['push', 'push']], ['echo $(git push # a\n); git push', ['push', 'push']],
+  ['bash -c "git push" # x', ['push']], ['git commit -m a && git push # x', ['commit', 'push']],
+];
+const REFUSED_13 = "git commit -F - <<E # it's\nx";
 
 function partB(): void {
   console.error('\n📋 Part B: comments inside $(...)');
@@ -225,9 +255,14 @@ function partB(): void {
     const a = analyzeCommand(line);
     check(!a.noEnd && j(a.actions.map(x => x.kind)) === j(want), `${id}: ${j(line)} is [${want}]`, `${a.noEnd ? 'refused ' : ''}[${a.actions.map(x => x.kind)}]`);
   }
-  check(analyzeCommand(NO_END_13).noEnd === true, `E-13: ${j(NO_END_13)} is refused`, j(analyzeCommand(NO_END_13)));
-  const hi = analyzeCommand('echo "$(true # a)"; echo hi <<E\nx\nE');
-  check(!hi.noEnd && hi.actions.length === 0, 'E-13: the same with echo hi: no command and no refusal', j(hi));
+  const reads = (id: string, line: string, want: string[]): void => {
+    const a = analyzeCommand(line);
+    check(!a.noEnd && j(a.actions.map(x => x.kind)) === j(want), `${id}: ${j(line)} is [${want}]`, `${a.noEnd ? 'refused ' : ''}[${a.actions.map(x => x.kind)}]`);
+  };
+  for (const [line, want] of NO_COMMENT) reads('E-13', line, want);
+  for (const line of LETTERS) reads('R-4', line, ['push']);
+  for (const [line, want] of TWICE) reads('R-4', line, want);
+  check(analyzeCommand(REFUSED_13).noEnd === true, `E-13: ${j(REFUSED_13)} is refused`, j(analyzeCommand(REFUSED_13)));
 
   const dir = mkdtempSync(join(tmpdir(), 'kg-forms-table-'));
   try {

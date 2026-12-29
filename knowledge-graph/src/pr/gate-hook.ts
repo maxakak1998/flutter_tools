@@ -50,13 +50,16 @@ function dollarsBeforeBrace(s: string, i: number): { end: number; opens: boolean
 }
 
 /** End of a double-quoted run that starts after its opening mark (index just past the closing mark), or -1. */
-function dqEnd(s: string, from: number): number {
+function dqEnd(s: string, from: number, second: boolean): number {
   let j = from;
+  let braces = 0;
   while (j < s.length) {
     const c = s[j];
     if (c === '\\') { j += 2; continue; }
-    if (c === '"') return j + 1;
-    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const r = parenEnd(s, j + 2); if (r === -1) return -1; j = r + 1; continue; }
+    if (second && c === '$' && s[j + 1] === '{') braces++;
+    if (c === '}' && braces) braces--;
+    if (c === '"' && !braces) return j + 1;
+    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const r = parenEnd(s, j + 2, second); if (r === -1) return -1; j = r + 1; continue; }
     if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return -1; j = k + 1; continue; }
     j++;
   }
@@ -129,34 +132,41 @@ function textEnd(s: string, from: number, h: { tag: string; strip: boolean }, br
 /** Thrown by `parenEnd`: kg cannot tell where a text in the substitution ends, so it cannot tell where the substitution ends. */
 class NoEnd extends Error {}
 
-/** Index of the `)` that closes a substitution whose text starts at `from`, or -1: skips quotes, escapes, nested brackets and texts. */
-function parenEnd(s: string, from: number): number {
+/**
+ * Index of the `)` that closes a substitution whose text starts at `from`, or -1: skips quotes, escapes, nested brackets and texts.
+ * In the `second` reading (see `analyzeCommand`) a comment is skipped to its line end; in the first its quotes and brackets are read as code.
+ */
+function parenEnd(s: string, from: number, second: boolean): number {
   let depth = 1;
   let j = from;
   const bodies: { tag: string; strip: boolean }[] = [];
   const none = (): number => { if (s.includes('<<', from)) throw new NoEnd(); return -1; }; // without a `)` a text may have hidden it, in whatever bracket or quote it stands
-  let noText = 0; // up to here (arithmetic) `<<` opens no text
+  let noText = 0; // up to here (arithmetic, a comment) `<<` opens no text
   let braces = 0; // open `${`: a `#` in there starts no comment
-  let wordStart = from; // where a word surely starts: first, or behind a blank, line end or `; & | (` that this loop took as itself
+  let wordStart = from; // where a comment can start: first, or behind a blank, line end or `; &` (reading one: also `| (`) that this loop took as itself
   while (j < s.length) {
     const c = s[j];
-    if (c === '\\') { if (s[j + 1] === '\n' && j === wordStart) wordStart = j + 2; j += 2; continue; } // a joined line: the word still starts behind it
+    if (c === '\\') { if (second && s[j + 1] === '\n' && j === wordStart) wordStart = j + 2; j += 2; continue; } // a joined line: the word still starts behind it
     if (c === '$') {
       const n = dollarsBeforeQuote(s, j);
       if (n % 2) { const k = ansiEnd(s, j + n + 1); if (k === s.length) return none(); j = k + 1; continue; }
       if (n) { j += n; continue; }
       const b = dollarsBeforeBrace(s, j);
-      if (b) { if (b.opens) braces++; j = b.end; continue; }
+      if (b) { if (b.opens || !second) braces++; j = b.end; continue; }
     }
     if (c === '}' && braces) braces--;
-    // a comment is skipped whole: its quotes and brackets are no code (inside arithmetic a `#` is a sign, not a comment)
-    if (c === '#' && !braces && j === wordStart && j >= noText) { const nl = s.indexOf('\n', j); if (nl === -1) return none(); j = nl; continue; }
-    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2); if (k === -1) return none(); j = k + 1; continue; }
+    if (c === '#' && !braces && j === wordStart && j >= noText) { // inside arithmetic a `#` is a sign, not a comment
+      const nl = s.indexOf('\n', j);
+      if (!second) noText = nl === -1 ? s.length : nl;
+      else { if (nl === -1) return none(); j = nl; continue; }
+    }
+    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2, second); if (k === -1) return none(); j = k + 1; continue; }
     if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return none(); j = k + 1; continue; }
-    if (c === '"') { const k = dqEnd(s, j + 1); if (k === -1) return none(); j = k; continue; }
+    if (c === '"') { const k = dqEnd(s, j + 1, second); if (k === -1) return none(); j = k; continue; }
     if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return none(); j = k + 1; continue; }
     if (c === '(' && s[j + 1] === '(') noText = Math.max(noText, arithEnd(s, j));
     if (s.startsWith('<<<', j)) { j += 3; continue; }
+    if (second && braces && '()'.includes(c)) { j++; continue; } // `${s%% (*}`: a letter of the pattern
     if (c === '(') depth++;
     else if (c === ')') { depth--; if (depth === 0) return j; }
     else if (c === '<' && s[j + 1] === '<' && j >= noText) {
@@ -173,21 +183,21 @@ function parenEnd(s: string, from: number): number {
       wordStart = j;
       continue;
     }
-    if (' \t;&|('.includes(c)) wordStart = j + 1;
+    if ((second ? ' \t;&' : ' \t;&|(').includes(c)) wordStart = j + 1;
     j++;
   }
   return none();
 }
 
 /** A substitution that starts at `i` (`$(`, a backtick, `<(` or `>(`): its raw text, its inner text and the index past it; null when there is none or it has no end. */
-function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boolean; process: boolean }): { raw: string; inner: string; end: number } | null {
+function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boolean; process: boolean; second: boolean }): { raw: string; inner: string; end: number } | null {
   const c = s[i];
   if (kinds.dollar && c === '$' && s[i + 1] === '(' && s[i + 2] !== '(') {
-    const e = parenEnd(s, i + 2);
+    const e = parenEnd(s, i + 2, kinds.second);
     return e === -1 ? null : { raw: s.slice(i, e + 1), inner: s.slice(i + 2, e), end: e + 1 };
   }
   if (kinds.process && (c === '<' || c === '>') && s[i + 1] === '(') {
-    const e = parenEnd(s, i + 2);
+    const e = parenEnd(s, i + 2, kinds.second);
     return e === -1 ? null : { raw: s.slice(i, e + 1), inner: s.slice(i + 2, e), end: e + 1 };
   }
   if (kinds.backtick && c === '`') {
@@ -212,7 +222,7 @@ const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!',
  * A heredoc body is text, never a command. At a text without an end line the reading stops: the rest, from the command that
  * holds the `<<` on, is left out, and `refuse` is called when `mayChange` says so.
  */
-export function splitSegments(cmd: string, refuse: () => void = () => {}): Segment[] {
+export function splitSegments(cmd: string, refuse: () => void = () => {}, second = false): Segment[] {
   const segs: Segment[] = [];
   let words: string[] = [];
   let cur = '';
@@ -261,7 +271,7 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}): Segme
   };
   /** `readSub`; when kg cannot tell where the substitution ends it gives up (`stopped` is set) and this is null. */
   const subAt = (at: number, process: boolean): ReturnType<typeof readSub> => {
-    try { return readSub(cmd, at, { dollar: true, backtick: true, process }); }
+    try { return readSub(cmd, at, { dollar: true, backtick: true, process, second }); }
     catch (e) { if (!(e instanceof NoEnd)) throw e; giveUp(); return null; }
   };
   while (i < cmd.length && !stopped) {
@@ -283,7 +293,10 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}): Segme
     }
     if (c === '"') {
       let j = i + 1;
-      while (j < cmd.length && cmd[j] !== '"') {
+      let inner = 0; // open `${` in this text: a quote in there closes nothing
+      while (j < cmd.length && (cmd[j] !== '"' || inner)) {
+        if (second && cmd[j] === '$' && cmd[j + 1] === '{') inner++;
+        if (cmd[j] === '}' && inner) inner--;
         if (cmd[j] === '\\' && j + 1 < cmd.length) { cur += cmd[j + 1]; j += 2; continue; }
         const sub = subAt(j, false);
         if (sub) { cur += sub.raw; subs.push(sub.inner); j = sub.end; continue; }
@@ -300,7 +313,7 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}): Segme
     const brace = c === '$' ? dollarsBeforeBrace(cmd, i) : null;
     if (brace) { if (brace.opens) braces++; cur += cmd.slice(i, brace.end); inWord = true; i = brace.end; continue; }
     if (c === '}' && braces) braces--;
-    if (c === '#' && !inWord && !braces) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
+    if (c === '#' && !inWord && !braces && !(second && cmd[i - 1] === '|')) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
     if (c === '(' && cmd[i + 1] === '(') arith = Math.max(arith, arithEnd(cmd, i));
     if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
