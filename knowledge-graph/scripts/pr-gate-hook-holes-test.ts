@@ -290,6 +290,8 @@ function table(): { line: string; join: string }[] {
   // rows only where the bash 3.2 of macOS and bash 5 run the same: `$$(` is a syntax error, a line with an open quote stops bash,
   // and 3.2 runs nothing behind an apostrophe in a text inside `$(...)`
   for (const [, line] of MORE_LINES) if (!line.includes('$$(') && !line.includes('echo "a\n') && !line.includes("don't\nEOF)")) rows.push({ join: ';', line });
+  for (const [line] of LONE_LINES) rows.push({ join: ';', line: BEHIND + line });
+  for (const join of JOINS) for (const line of JOINED.filter(l => l.startsWith(`cat <<< x ${join} `))) rows.push({ join, line });
   return rows;
 }
 
@@ -335,6 +337,16 @@ const INNER_LINES: [string, string, string][] = [
   ['E-5', 'echo "$(cat <<A <<B\ngit push\nA\ngit push\nB\ngh pr merge 1)"', 'merge'],
 ];
 
+/** E-16: what stands behind a text whose end line kg does not find (`<<$'E\tF'`, not decoded), after an apostrophe in it. */
+const BEHIND = "cat <<$'E\\tF'\ndon't\nE\tF\n";
+const LONE_LINES: [string, string][] = [
+  ['x=$(git push\n)', 'push'], ['out="$(gh pr merge 1 \\\n--squash)"', 'merge'], ['out="$(git commit -m "msg"\n)"', 'commit'], ['`git push\n`', 'push'],
+  ['cat < <(git push\n)', 'push'], ['cat <<< $(git push\n)', 'push'], ['cat <<< "$(git push\n)"', 'push'], ['git \\\npush', 'push'],
+  ['# a comment does not go on \\\ngit push', 'push'],
+];
+/** R-1: each of the three commands behind a `<<<` with each join. */
+const JOINED: string[] = JOINS.flatMap(j => ['git push', 'git commit -m a', 'gh pr merge 1'].map(c => `cat <<< x ${j} ${c}`));
+
 const count = (l: string[], k: string) => l.filter(x => x === k).length;
 const KINDS = ['push', 'merge', 'commit'];
 
@@ -375,6 +387,8 @@ function partG(): void {
   check(JSON.stringify(paths) === '[]', 'E-8: a number before << is no path', JSON.stringify(paths));
   for (const [id, line, want] of MORE_LINES) is(id, line, want);
   for (const [id, line, want] of INNER_LINES) is(id, line, [want]);
+  for (const [line, want] of LONE_LINES) is('E-16', BEHIND + line, [want]);
+  for (const line of JOINED) is('R-1', line, [line.endsWith('git push') ? 'push' : line.endsWith('1') ? 'merge' : 'commit']);
   // R-5 past one line: a `<<` in arithmetic or in a comment opens no text, so the next line is judged
   is('R-5', 'echo $((1 << 2))\ngit push', ['push']);
   is('R-5', '((x = 1 << 2))\ngit push', ['push']);
