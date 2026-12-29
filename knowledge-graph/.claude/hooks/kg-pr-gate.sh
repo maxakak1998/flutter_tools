@@ -13,7 +13,8 @@ EOF
   fi
 fi
 case "$INPUT" in
-  *"pr "*|*"mr "*|*merge_request*|*"/pulls"*|*"git push"*|*"git -C "*|*"git -c "*|*"git commit"*|*"/api/answer"*|*"<<"*) ;;
+  *"pr "*|*"mr "*|*merge_request*|*"/pulls"*|*"/api/answer"*|*"<<"*) ;;
+  *git*) case "$INPUT" in *push*|*commit*) ;; *) exit 0 ;; esac ;;
   *) exit 0 ;;
 esac
 command -v kg >/dev/null 2>&1 || { echo "kg-pr-gate: not gated: kg is not on PATH" >&2; exit 0; }

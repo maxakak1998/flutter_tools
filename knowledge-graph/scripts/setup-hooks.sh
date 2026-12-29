@@ -691,10 +691,14 @@ HOOKEOF
 # 40-50 ms per Bash call, half of it the shell start any command hook pays). Otherwise
 # `kg pr gate --hook` (the gate call keeps its old name, so a teammate's older kg still gates) judges the command: its exit 2 blocks
 # (the lines go to the agent), anything else lets the command run. Silent in a project that has not adopted the change flow.
-# The case names only the tool families (the group words of `gh` and `glab`, the api paths, git push / commit); which verb, flag order or
+# The case names only the tool families (the group words of `gh` and `glab`, the api paths, `<<`); which verb, flag order or
 # alias opens, readies or merges a change is decided once, by the parser in src/pr/hook-commands.ts, and
 # scripts/pr-hook-test.ts runs every form the parser classifies through this script. The address `/api/answer` also starts kg: the
 # parser refuses a request to the board's answer address (board-approvals-ui, BR-13).
+# A git command starts kg when the call holds `git` and `push` or `commit`, anywhere and in any order, because any option of git may
+# stand between the two words (knowle-9fc3cv8). Two `case` matches, not one pattern `*git*push*`: bash 3.2 walks such a pattern again
+# for each `git` and needs up to 2 seconds for 110,000 characters. Not seen: a push or commit word broken by quotes, a backslash or a
+# line end (`git pu""sh`), or kept in a variable; a script that also undoes quotes needs 0.7 seconds for 2,000 characters.
 # Before that case it leaves the start mark of the Bash call (knowle-qvvk5bf): the empty file kg-shell-start-<session_id>-<tool_use_id>
 # in the marks folder; `kg goal post-shell` compares the time of each dirty tracked file with it, so only a file the command wrote gets
 # a note, and deletes it. One jq call, no Node; no jq, no session id, no tool_use_id or an unwritable folder means no mark. Both ids
@@ -718,7 +722,8 @@ EOF
   fi
 fi
 case "$INPUT" in
-  *"pr "*|*"mr "*|*merge_request*|*"/pulls"*|*"git push"*|*"git -C "*|*"git -c "*|*"git commit"*|*"/api/answer"*|*"<<"*) ;;
+  *"pr "*|*"mr "*|*merge_request*|*"/pulls"*|*"/api/answer"*|*"<<"*) ;;
+  *git*) case "$INPUT" in *push*|*commit*) ;; *) exit 0 ;; esac ;;
   *) exit 0 ;;
 esac
 command -v kg >/dev/null 2>&1 || { echo "kg-pr-gate: not gated: kg is not on PATH" >&2; exit 0; }
