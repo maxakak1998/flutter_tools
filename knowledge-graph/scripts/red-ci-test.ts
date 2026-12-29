@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 import { makeGoodPacketCopy, makePrProject, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { writeExe } from './fixtures/exe.js';
-import { loadLedger, proofState, recordId, type RunRecord } from '../src/pr/evidence.js';
+import { ciCommandTemplate, ciRunNumber, loadLedger, proofState, recordId, splitCommand, type RunRecord } from '../src/pr/evidence.js';
 import { checkCoverage } from '../src/pr/coverage.js';
 
 let passed = 0;
@@ -54,7 +54,7 @@ const show = (g: GoodPacket) => g.kg(['change', 'evidence', 'show', '--row', 'EV
 const rowPasses = (g: GoodPacket) => show(g).split('\n').includes('EV-2 pass');
 const lineOfRecord = (g: GoodPacket, id: string) => show(g).split('\n').find(l => l.includes(id)) ?? '';
 const retire = (g: GoodPacket, id: string) => g.kg(['change', 'evidence', 'retire', id, '--reason', 'red-ci test', '--packet', g.id]);
-const retireCi = (g: GoodPacket) => { for (const r of loadLedger(g.dir).records.filter(x => x.command?.startsWith('gh '))) retire(g, r.id); };
+const retireCi = (g: GoodPacket) => { for (const r of loadLedger(g.dir).records.filter(x => x.command?.includes(' view'))) retire(g, r.id); };
 const NO_PROOF = 'does not prove its row';
 const noResult = (id: string) => `the answer of CI run 123 names no result; record it with --json headSha,conclusion, then kg change evidence retire ${id} --reason TEXT`;
 
@@ -162,6 +162,89 @@ console.error('\n== R-2, R-4, R-5: rerun, and a new commit ==');
   } finally { g.cleanup(); }
 }
 
+const ESC = '\x1b';
+const coloured = (conclusion: string, sha: string) => `${ESC}[1;37m{${ESC}[m\n  ${ESC}[1;34m"conclusion"${ESC}[m${ESC}[1;37m:${ESC}[m ${ESC}[32m"${conclusion}"${ESC}[m,\n  ${ESC}[1;34m"headSha"${ESC}[m${ESC}[1;37m:${ESC}[m ${ESC}[32m"${sha}"${ESC}[m\n${ESC}[1;37m}${ESC}[m`;
+const SHAPES: [string, (c: string, sha: string) => string][] = [
+  ['in colour and indented', coloured],
+  ['indented', (c, sha) => `   ${one(c, sha)}`],
+  ['behind a byte order mark', (c, sha) => `\ufeff${one(c, sha)}`],
+  ['behind a word on the same line', (c, sha) => `answer: ${one(c, sha)}`],
+  ['in front of other text on its last line', (c, sha) => `{\n  "conclusion": "${c}",\n  "headSha": "${sha}"\n} (end) [sic`],
+];
+const FLAGS = ['--exit-status', '--json', 'headSha,conclusion'];
+const FORMS: [string, string[]][] = [
+  ['the number behind the options', ['gh', 'run', 'view', ...FLAGS, '123']],
+  ['an option in front of run', ['gh', '--exit-status', 'run', 'view', '123', '--json', 'headSha,conclusion']],
+  ['-R o/r', ['gh', 'run', 'view', '-R', 'o/r', '123', ...FLAGS]],
+  ['-Ro/r', ['gh', 'run', '-Ro/r', 'view', '123', ...FLAGS]],
+  ['--repo o/r', ['gh', '--repo', 'o/r', 'run', 'view', '123', ...FLAGS]],
+  ['--repo=o/r', ['gh', 'run', 'view', '--repo=o/r', '123', ...FLAGS]],
+  ['env GH_REPO=o/r in front', ['env', 'GH_REPO=o/r', 'gh', 'run', 'view', '123', ...FLAGS]],
+  ['--job and no run number', ['gh', 'run', 'view', '--job', '77', ...FLAGS]],
+];
+
+console.error('\n== E-13, E-14, E-16: the form of the command and of the answer ==');
+{
+  // `evidence run` refuses a machine path, so the form with a path of gh is checked on the command reader itself
+  const path = '/opt/bin/gh -R o/r run view --exit-status 123';
+  assert(ciRunNumber(path) === '123' && ciCommandTemplate(path) === '/opt/bin/gh -R o/r run view --exit-status <run id>', 'E-13: a path of gh, options in front and behind: the number is found and replaced where it stands', `${ciRunNumber(path)} ${ciCommandTemplate(path)}`);
+}
+{
+  const g = await ciPacket('kg-red-ci-forms-');
+  try {
+    const h = head(g);
+    for (const [name, command] of FORMS) {
+      retireCi(g);
+      const red = record(g, one('failure', h), command);
+      const run = name.startsWith('--job') ? '?' : '123';
+      assert(red.r.status === 1 && lastLine(red.r).endsWith(`${NO_PROOF}: CI run ${run} ended failure`) && !rowPasses(g), `E-13: ${name}: a red answer proves nothing`, `${red.r.status} ${lastLine(red.r)} ${show(g)}`);
+      const green = record(g, one('success', h), command);
+      assert(green.r.status === 0 && green.rec.ci_conclusion === 'success' && rowPasses(g), `E-13: ${name}: a green answer proves the row`, `${text(green.r)} ${show(g)}`);
+    }
+    for (const [name, shape] of SHAPES) {
+      retireCi(g);
+      const red = record(g, shape('failure', h));
+      assert(red.rec.ci_conclusion === 'failure' && !rowPasses(g), `E-14: ${name}: red is refused`, JSON.stringify(red.rec.ci_conclusion));
+      const green = record(g, shape('success', h));
+      assert(green.rec.ci_conclusion === 'success' && green.rec.ci_head_sha === h && rowPasses(g), `E-14: ${name}: green counts`, `${JSON.stringify(green.rec)} ${show(g)}`);
+    }
+    for (const [name, answer] of [
+      ['a list', `[${one('success', h)}]`],
+      ['a list below a line of text', `runs:\n[\n${one('success', h)}\n]`],
+      ['a text inside another value', JSON.stringify({ log: one('success', h) })],
+    ]) {
+      retireCi(g);
+      const x = record(g, answer);
+      assert(x.rec.ci_conclusion === null && !rowPasses(g), `E-16: ${name} is no answer`, JSON.stringify(x.rec.ci_conclusion));
+    }
+  } finally { g.cleanup(); }
+}
+
+console.error('\n== E-15: the line of rerun, word for word ==');
+{
+  const g = await ciPacket('kg-red-ci-line-');
+  try {
+    const h = head(g);
+    for (const [name, command] of [
+      ['a plain command', cmd(123, 'headSha')],
+      ['-R o/r', ['gh', 'run', 'view', '123', '-R', 'o/r', '--exit-status', '--json', 'headSha']],
+      ['env GH_REPO=o/r', ['env', 'GH_REPO=o/r', 'gh', 'run', 'view', '123', '--exit-status', '--json', 'headSha']],
+    ] as [string, string[]][]) {
+      retireCi(g);
+      const bare = record(g, `{"headSha":"${h}"}`, command);
+      const rr = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
+      const m = /then kg change evidence run --row EV-2 -- (.*), then kg change evidence retire (r-[0-9a-f]+) --reason TEXT/.exec(rr.out);
+      assert(rr.status === 0 && !!m && m[2] === bare.rec.id && m[1].includes('gh run view <run id> --exit-status --json headSha,conclusion'), `E-15: ${name}: the line names the recommended command and the retire`, `${rr.status} ${text(rr)}`);
+      if (!m) continue;
+      const said = splitCommand(m[1].replace('<run id>', '456'));
+      assert(command.filter(w => w === 'env' || w === 'GH_REPO=o/r' || w === '-R' || w === 'o/r').every(w => said.includes(w)), `E-15: ${name}: env and the repository are kept`, m[1]);
+      record(g, one('success', h), said);
+      retire(g, m[2]);
+      assert(rowPasses(g), `E-15: ${name}: proven after the green answer and that one retire`, show(g));
+    }
+  } finally { g.cleanup(); }
+}
+
 console.error('\n== R-6: a record written before this change ==');
 {
   // written by the released kg (packet worktree-settings, 2026-12-26), copied as it stands
@@ -198,6 +281,11 @@ console.error('\n== R-7: the umbrella check U8 ==');
     assert(u8(one('success', sha)).length === 0, 'R-7: a green answer passes (both)', u8(one('success', sha)).join('; '));
     assert(u8(`suite passed for ${short}\n`).length === 0, 'R-7: a text in another form passes (both)');
     assert(u8(`[${one('failure', sha)}]`).length === 0, 'R-7: a JSON list passes (both)', u8(`[${one('failure', sha)}]`).join('; '));
+    for (const [name, shape] of SHAPES) {
+      refused(shape('failure', sha), 'the captured CI run ended failure', `E-14: U8, ${name}: red is refused`);
+      assert(u8(shape('success', sha)).length === 0, `E-14: U8, ${name}: green passes`, u8(shape('success', sha)).join('; '));
+    }
+    assert(u8(`runs:\n[\n${one('failure', sha)}\n]`).length === 0, 'E-16: U8, a list below a line of text is no answer', u8(`runs:\n[\n${one('failure', sha)}\n]`).join('; '));
     const elsewhere = u8(one('failure', '0'.repeat(40)));
     assert(elsewhere.length === 1 && elsewhere[0].includes("does not hold the commit's first 7 characters"), 'R-7: no commit in the capture: only that problem (both)', elsewhere.join('; '));
   } finally { fx.cleanup(); }
