@@ -2,7 +2,7 @@
 /**
  * The wrapper kg-run.sh with a kg that is behind the project (bead knowle-er5t2im): the format of kg (version.js beside the file the
  * `kg` link leads to) is lower than `kg_format` of the project. Generated hooks from scripts/setup-hooks.sh into a temp project and a
- * stand-in kg: a cli.js that answers as KG_STUB says, counts its starts and keeps its input. Needs bash and jq.
+ * stand-in kg: a cli.js that answers as the file KG_STUB names says, counts its starts and keeps its input. Needs bash and jq.
  * Usage: npx tsx scripts/kg-run-behind-test.ts
  */
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
@@ -22,7 +22,7 @@ const LINE = `This project needs a newer kg (format ${NEED}, this machine has ${
 const STUB = `#!/usr/bin/env node
 const fs = require('fs');
 if (process.argv[2] !== '--version') {
-  const spec = JSON.parse(process.env.KG_STUB || '{}');
+  const spec = JSON.parse(fs.readFileSync(process.env.KG_STUB, 'utf-8'));
   fs.appendFileSync(process.env.KG_STUB_STARTS, process.argv.slice(2).join(' ') + '\\n');
   fs.writeFileSync(process.env.KG_STUB_INPUT, fs.readFileSync(0));
   fs.writeSync(1, Buffer.from(spec.out || '', 'base64'));
@@ -59,7 +59,7 @@ const kgFormat = (n: number) => writeHave(`export const KG_FORMAT = ${n};\n`);
 kgFormat(HAVE);
 symlinkSync(spawnSync('sh', ['-c', 'command -v jq'], { encoding: 'utf-8' }).stdout.trim(), join(tools, 'jq'));
 symlinkSync(process.execPath, join(tools, 'node'));
-const starts = join(tmp, 'starts'), seen = join(tmp, 'input');
+const starts = join(tmp, 'starts'), seen = join(tmp, 'input'), said = join(tmp, 'answer.json');
 const PATH = `${bin}:${tools}:/usr/bin:/bin`;
 
 type Answer = { out?: string | Buffer; err?: string; code?: number; signal?: string };
@@ -67,8 +67,9 @@ function run(args: string[], answer: Answer, input = '{}', path = PATH, root = p
   rmSync(starts, { force: true });
   appendFileSync(starts, '');
   rmSync(seen, { force: true });
-  const env = { PATH: path, HOME: tmp, TMPDIR: tmp, KG_RUN_EXTRA_PATH: '', KG_STUB_STARTS: starts, KG_STUB_INPUT: seen,
-    KG_STUB: JSON.stringify({ ...answer, out: Buffer.from(answer.out ?? '').toString('base64') }) };
+  // in a file: Linux takes no environment string over 128 KiB, and an answer here is longer
+  writeFileSync(said, JSON.stringify({ ...answer, out: Buffer.from(answer.out ?? '').toString('base64') }));
+  const env = { PATH: path, HOME: tmp, TMPDIR: tmp, KG_RUN_EXTRA_PATH: '', KG_STUB_STARTS: starts, KG_STUB_INPUT: seen, KG_STUB: said };
   const r = spawnSync('bash', [join(root, '.claude', 'hooks', 'kg-run.sh'), ...args], { cwd: root, env, input, timeout: 30_000 });
   return { code: r.status, out: r.stdout ?? Buffer.alloc(0), err: (r.stderr ?? Buffer.alloc(0)).toString(),
     starts: readFileSync(starts, 'utf-8').split('\n').filter(Boolean).length, input: existsSync(seen) ? readFileSync(seen, 'utf-8') : null };
