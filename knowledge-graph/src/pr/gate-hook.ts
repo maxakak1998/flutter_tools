@@ -186,23 +186,26 @@ function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boole
   return null;
 }
 
-/** The length of a sign at `i` that opens a substitution (`$(` not `$((`, a backtick; outside quotes also `<(` and `>(`), else 0. */
-function subSign(s: string, i: number, process: boolean): number {
+/** The length of a sign at `i` that opens a substitution (`$(` not `$((`, a backtick, `<(`, `>(`), else 0. */
+function subSign(s: string, i: number): number {
   if (s[i] === '`') return 1;
-  return s[i + 1] === '(' && ((s[i] === '$' && s[i + 2] !== '(') || (process && (s[i] === '<' || s[i] === '>'))) ? 2 : 0;
+  return s[i + 1] === '(' && ((s[i] === '$' && s[i + 2] !== '(') || s[i] === '<' || s[i] === '>') ? 2 : 0;
 }
 
-/** The lines of a text read one by one: a backslash + line end keeps two together, unless a comment stands there (the shell joins none). */
+/** The lines of a text read one by one: a line that ends in a backslash keeps the next with it, unless a word in it starts with `#`. */
 function loneLines(text: string): string[] {
-  const lines = text.split('\n');
   const out: string[] = [];
-  for (let k = 0; k < lines.length; k++) {
-    let line = lines[k];
-    while (k + 1 < lines.length && /(?<!\\)(\\\\)*\\$/.test(line) && !/(^|[ \t;&|()])#/.test(line.replace(/\\.|'[^']*'|"(\\.|[^"\\])*"/g, 'q'))) line += `\n${lines[++k]}`;
-    out.push(line);
+  let held = '';
+  for (const line of text.split('\n')) {
+    held += line;
+    if (/(?<!\\)(\\\\)*\\$/.test(line) && !/(^|[\s;&|()])#/.test(line)) { held += '\n'; continue; }
+    out.push(held); held = '';
   }
-  return out;
+  return held ? [...out, held] : out;
 }
+
+/** A quoted piece of a line read alone: it closes in the line and holds no sign that could end a command. */
+const LONE_PIECE = /"((?:\\[^]|(?!\$\(|[<>]\()[^"\\;&|`\n])*)"|'((?:(?!\$\(|[<>]\()[^';&|`\n])*)'/y;
 
 /** Words that may stand before a command and before its bracket: `if (git push); then` has a bracket at the start of its command. */
 const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'];
@@ -210,8 +213,9 @@ const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!',
 /**
  * Split at `&&`, `||`, `;`, `|`, `&` and line ends, outside quotes and outside heredoc bodies;
  * drop redirections (`2>&1`, `> f`, `<f`), and drop a shell comment (an unquoted `#` that starts a word, to the line end).
- * A heredoc body is text, never a command. `lone` reads one line of a text without an end line: a quote not closed in it is a
- * letter, and a substitution not closed in it ends the command before it; what follows is read as a new command.
+ * A heredoc body is text, never a command. A text without an end line cannot be told from commands: from its first line on each
+ * line is read alone (`lone`). There only a quoted piece of `LONE_PIECE` counts, `#` starts no comment, `<<` is read like `<`,
+ * and each of `; & | ( )` or a substitution not closed in the line ends the command.
  */
 export function splitSegments(cmd: string, lone = false): Segment[] {
   const segs: Segment[] = [];
@@ -226,8 +230,7 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
   let plain = 0; // `(` kept as text inside a word (`$((1+2))`, an unclosed `$(`, `f()`): its `)` is text too
   const heredocs: { tag: string; strip: boolean }[] = [];
   let arith = 0; // up to here `<<` is a shift
-  let open = null as { at: number; segs: number } | null; // the first line behind a text without an end line
-  let unclosed = false; // a quote was never closed
+  let open = -1; // the first line behind a text without an end line
   let i = 0;
   const flushWord = (): void => {
     if (!inWord) return;
@@ -236,6 +239,7 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
   };
   const flushSeg = (): void => {
     flushWord();
+    if (lone) dropNext = false; // a redirection ends with its command
     const env: Record<string, string> = {};
     while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) {
       const w = words.shift() as string;
@@ -248,54 +252,51 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
   const skipHeredocBodies = (): void => {
     while (heredocs.length) {
       const end = textEnd(cmd, i, heredocs.shift() as { tag: string; strip: boolean });
-      if (end === i) open ??= { at: i, segs: segs.length };
+      if (end === i) { open = i; heredocs.length = 0; return; }
       i = end;
     }
   };
-  read: while (i < cmd.length) {
+  while (i < cmd.length && open === -1) {
     const c = cmd[i];
     if (c === '\\' && i + 1 < cmd.length) {
       if (cmd[i + 1] !== '\n') { cur += cmd[i + 1]; inWord = true; }
       i += 2; continue;
     }
-    const dollars = c === '$' ? dollarsBeforeQuote(cmd, i) : 0;
+    if (lone && (c === '"' || c === "'")) { // any other quote is left out: it may close one of an earlier line
+      LONE_PIECE.lastIndex = i;
+      const m = LONE_PIECE.exec(cmd);
+      if (m) { cur += m[1] ?? m[2]; inWord = true; }
+      i += m ? m[0].length : 1; continue;
+    }
+    const dollars = !lone && c === '$' ? dollarsBeforeQuote(cmd, i) : 0;
     if (dollars % 2) {
       const end = ansiEnd(cmd, i + dollars + 1);
-      if (end < cmd.length || !lone) {
-        unclosed ||= end === cmd.length;
-        cur += '$'.repeat(dollars) + cmd.slice(i + dollars + 1, end); inWord = true; i = end + 1; continue;
-      }
+      cur += '$'.repeat(dollars) + cmd.slice(i + dollars + 1, end); inWord = true; i = end + 1; continue;
     }
-    if (dollars) { cur += '$'.repeat(dollars); inWord = true; i += dollars; continue; } // the quote is read next: a plain one, or a letter
+    if (dollars) { cur += '$'.repeat(dollars); inWord = true; i += dollars; continue; } // the quote is read next: a plain one
     if (c === "'") {
       const j = cmd.indexOf("'", i + 1);
-      if (j === -1 && lone) { cur += c; inWord = true; i++; continue; }
       const end = j === -1 ? cmd.length : j;
-      unclosed ||= j === -1;
       cur += cmd.slice(i + 1, end); inWord = true; i = end + 1; continue;
     }
     if (c === '"') {
-      const before = { cur, subs: subs.length };
       let j = i + 1;
       while (j < cmd.length && cmd[j] !== '"') {
         if (cmd[j] === '\\' && j + 1 < cmd.length) { cur += cmd[j + 1]; j += 2; continue; }
         const sub = readSub(cmd, j, { dollar: true, backtick: true, process: false });
         if (sub) { cur += sub.raw; subs.push(sub.inner); j = sub.end; continue; }
-        if (lone && subSign(cmd, j, false)) { inWord = true; flushSeg(); i = j + subSign(cmd, j, false); continue read; } // inWord: a pending `<<<` takes this word, not the next
         cur += cmd[j]; j++;
       }
-      if (j >= cmd.length && lone) { cur = before.cur + c; subs.length = before.subs; inWord = true; i++; continue; }
-      unclosed ||= j >= cmd.length;
       inWord = true; i = j + 1; continue;
     }
     const sub = readSub(cmd, i, { dollar: true, backtick: true, process: true });
     if (sub) { cur += sub.raw; subs.push(sub.inner); inWord = true; i = sub.end; continue; }
-    if (lone && subSign(cmd, i, true)) { flushSeg(); dropNext = false; i += subSign(cmd, i, true); continue; }
+    if (lone && subSign(cmd, i)) { flushSeg(); if (c !== '`') opens = 1; i += subSign(cmd, i); continue; } // left open in this line: a new command, in a bracket
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
-    if (c === '#' && !inWord) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
+    if (c === '#' && !inWord && !lone) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
     if (c === '(' && cmd[i + 1] === '(') arith = Math.max(arith, arithEnd(cmd, i));
-    if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
+    if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<' && !lone) {
       if (i < arith) { cur += '<<'; inWord = true; i += 2; continue; }
       if (inWord && /^\d+$/.test(cur)) { cur = ''; inWord = false; } else flushWord(); // `0<<E`: the number belongs to the sign
       const h = hereDoc(cmd, i);
@@ -304,7 +305,7 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
     }
     if (c === '>' || c === '<' || (c === '&' && cmd[i + 1] === '>')) {
       if (inWord && /^\d+$/.test(cur)) { cur = ''; inWord = false; } else flushWord();
-      i += c === '&' ? 2 : cmd.startsWith('<<<', i) ? 3 : 1; // `<<<` is one sign: the word behind it is input
+      i += c === '&' ? 2 : cmd.startsWith('<<<', i) ? 3 : lone && cmd.startsWith('<<', i) ? 2 : 1; // `<<<` is one sign: the word behind it is input
       if (cmd[i] === '>') i++;
       if (cmd[i] === '&') { i++; while (/[0-9-]/.test(cmd[i] ?? '')) i++; continue; }
       dropNext = true; continue;
@@ -312,17 +313,16 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
     if (c === ';' || c === '&' || c === '|') { flushSeg(); const n = cmd[i + 1] === c ? 2 : 1; nextSep = cmd.slice(i, i + n); i += n; continue; }
     if (c === '(') {
       if (!inWord && words.every(w => LEADER_WORDS.includes(w))) { opens++; i++; continue; } // a bracket at the start of a command, also after `if`, `then`, `!` ...
+      if (lone) { flushSeg(); i++; continue; }
       plain++; cur += c; inWord = true; i++; continue;
     }
     if (c === ')') {
       if (plain > 0) { plain--; cur += c; inWord = true; i++; continue; }
-      flushWord(); closes++; i++; continue;
+      flushWord(); closes++; i++; if (lone) flushSeg(); continue;
     }
     if (c === ' ' || c === '\t') { flushWord(); i++; continue; }
     cur += c; inWord = true; i++;
   }
   flushSeg();
-  // an open quote behind a text without an end line is a letter of that text (an apostrophe), so from there each line is read alone
-  if (open && unclosed) return [...segs.slice(0, open.segs), ...loneLines(cmd.slice(open.at)).flatMap(line => splitSegments(line, true))];
-  return segs;
+  return open === -1 ? segs : [...segs, ...loneLines(cmd.slice(open)).flatMap(line => splitSegments(line, true))];
 }
