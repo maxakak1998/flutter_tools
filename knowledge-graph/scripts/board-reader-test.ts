@@ -89,8 +89,8 @@ class World {
     });
     return id;
   }
-  step(p: string, bead: string, t: string, o: { closed?: boolean; dropped?: boolean; summary?: string; updated?: string } = {}): void {
-    const ref = `${bead}/pk-${bead}/${t}`;
+  step(p: string, bead: string, t: string, o: { closed?: boolean; dropped?: boolean; summary?: string; updated?: string; packet?: string } = {}): void {
+    const ref = `${bead}/${o.packet ?? `pk-${bead}`}/${t}`;
     const id = randomUUID();
     this.put(p, 'chunks', id, {
       sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.closed ? 'closed' : 'open', issue_priority: 'p2', blocked_by: [],
@@ -611,7 +611,12 @@ async function main(): Promise<void> {
     w.bead(p, 'far'); steps('far', 2, [2]);
     w.bead(p, 'back'); steps('back', 2, [1]); w.packet(p, 'pk-back', { bead: 'back', ticks: T(2) });
     w.bead(p, 'drop'); w.step(p, 'drop', 'T-1', { dropped: true }); w.step(p, 'drop', 'T-2', { closed: true, dropped: true }); w.step(p, 'drop', 'T-3', { closed: true }); w.packet(p, 'pk-drop', { bead: 'drop', ticks: T(1) });
-    w.bead(p, 'two'); steps('two', 2); w.packet(p, 'pk-two-old', { bead: 'two', updated_at: ago(5 * DAY), ticks: T(2) }); w.packet(p, 'pk-two', { bead: 'two', updated_at: ago(HOUR), ticks: T(1) });
+    // two packets with steps of their own and one task id in both: `<bead>-a` ticks it, `<bead>-b` does not, `gone` is not here
+    for (const [ref, shown] of [['mine', 'a'], ['other', 'b']]) {
+      w.bead(p, ref);
+      for (const [k, t, closed] of [['a', 'T-1', false], ['b', 'T-1', false], ['b', 'T-2', true], ['gone', 'T-1', false]] as const) w.step(p, ref, t, { closed, packet: `${ref}-${k}` });
+      for (const k of ['a', 'b']) w.packet(p, `${ref}-${k}`, { bead: ref, updated_at: ago(k === shown ? HOUR : 5 * DAY), ...(k === 'a' ? { ticks: T(1) } : {}) });
+    }
     w.bead(p, 'open'); steps('open', 2); w.packet(p, 'pk-open', { bead: 'open', ticks: T(1), url: 'https://example.com/pr/1', ready_at: ago(HOUR) });
     const seen = (d: BoardData, ref: string): unknown => { const b = bead(d, ref); return [b.stage, b.k, b.n, b.steps.map(x => x.closed)]; };
     let d = await read(w);
@@ -620,7 +625,12 @@ async function main(): Promise<void> {
     eq(seen(d, 'far'), ['building', 1, 2, [false, true]], 'R-2: no packet on this machine: the closed step bead decides');
     eq(seen(d, 'back'), ['building', 2, 2, [true, true]], 'R-2: before the tick is taken back both steps are closed');
     eq(seen(d, 'drop'), ['building', 1, 1, [true]], 'E-1: a dropped step, ticked or closed, is in neither the list nor the count');
-    eq(seen(d, 'two'), ['building', 1, 2, [true, false]], 'E-2: the packet the card shows decides for the list and the count');
+    for (const [ref, shown] of [['mine', 'the ticked packet'], ['other', 'the other packet']]) {
+      const b = bead(d, ref);
+      eq([b.packet?.id, b.k, b.n, Object.fromEntries(b.steps.map(x => [x.ref, x.closed]))],
+        [`${ref}-${ref === 'mine' ? 'a' : 'b'}`, 2, 4, { [`${ref}/${ref}-a/T-1`]: true, [`${ref}/${ref}-b/T-1`]: false, [`${ref}/${ref}-b/T-2`]: true, [`${ref}/${ref}-gone/T-1`]: false }],
+        `E-2: the card shows ${shown}: each step is judged by the tick of its own packet, a packet not here by its step bead`);
+    }
     eq(seen(d, 'open'), ['change_open', null, null, [true, false]], 'E-3: a card with no count lists a ticked step as closed');
     w.packet(p, 'pk-back', { bead: 'back', ticks: {} });
     d = await read(w);
