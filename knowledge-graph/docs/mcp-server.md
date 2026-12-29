@@ -138,7 +138,7 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
 5. Create HTTP server on `127.0.0.1` (port 0 = OS auto-assign, or set `daemon.port_range_start` in `.knowledge-graph/config.json`)
    Endpoints: POST /rpc (tool dispatch), POST /rpc/connect, POST /rpc/disconnect, POST /rpc/shutdown, GET /health (returns { status ('ok' | 'shutting_down'), project_id, clients, sessions[], uptime_ms, rpc_queue_depth, rpc_locked, startup_import ('pending' | 'running' | 'done') }), all other routes → dashboard
    All HTTP routes apply localhost-only origin checks (`127.0.0.1`, `localhost`, `::1`). POST routes use the shared request body reader in `src/http-utils.ts` with a 1 MB limit.
-6. Write daemon.port and daemon.pid files (listen callback)
+6. Write daemon.pid, then daemon.port (listen callback): every program that waits for a start waits for the address file, so the number file is there when it reads it
 7. Startup sync delta import (only if sync/ has changes newer than manifest.last_import_at that are not this daemon's own exports — see the self-write ledger in `src/sync/self-writes.ts`) — runs AFTER listen, inside the RPC mutex. Before 2026-10-27 it ran before listen and took 48-127s on ~3000 sync files, so clients hit the 15s spawn timeout. RPCs arriving meanwhile queue FIFO behind it (KuzuDB cannot overlap queries on one connection, so letting them run concurrently would race the import); /health answers immediately and reports `startup_import`.
 8. Start idle timer (auto-shutdown after configurable timeout, default 300s) and the session reaper (every 60s, `KG_SESSION_REAP_MS`)
 ```

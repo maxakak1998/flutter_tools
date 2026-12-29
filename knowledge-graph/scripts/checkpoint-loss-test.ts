@@ -1484,7 +1484,7 @@ function holdRepair(db: string, ms: number): { held: () => boolean; pid: () => n
   return { held: () => pid > 0, pid: () => pid, off: () => { clearInterval(watch); clearTimeout(go); if (pid) try { process.kill(pid, 'SIGCONT'); } catch { /* gone */ } } };
 }
 
-/** E-27: kg list during a repair held for 7 s; and with a daemon that does not answer and no mark. */
+/** E-27: kg list during a repair held for 12 s; and with a daemon that does not answer and no mark. */
 async function partK(): Promise<void> {
   if (!existsSync(DIST_CLI)) { assert(false, 'E-27: dist/ is built (npm run build)'); return; }
   kgEnv();
@@ -1517,12 +1517,19 @@ async function partK(): Promise<void> {
   const server = createServer((req, res) => { if (req.url === '/health') res.end(JSON.stringify({ status: 'ok', project_id: 'k-hung' })); });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   writeFileSync(join(hung.proj, '.knowledge-graph', 'daemon.port'), String((server.address() as { port: number }).port));
-  const r = await kg(hung.proj, ['list']).done;
+  // R-6 (knowle-jnl3vog): kg issue show and kg query have a limit of their own, 10 s
+  const limits = async (mark: string): Promise<void> => {
+    const [shown, found] = await Promise.all([kg(hung.proj, ['issue', 'show', 'k-e27bead']).done, kg(hung.proj, ['query', 'summary c7']).done]);
+    for (const [what, x] of [['kg issue show', shown], ['kg query', found]] as const) {
+      assert(x.code === 1 && x.out.includes('timeout') && x.ms >= 9_900 && x.ms < 17_000, `R-6: ${what} on a daemon that does not answer, ${mark}: ends with a timeout after its 10 s`, `code ${x.code}, ${x.ms} ms, ${x.out.slice(-300)}`);
+    }
+  };
+  const [r] = await Promise.all([kg(hung.proj, ['list']).done, limits('no repair mark')]);
   assert(r.code === 1 && /Failed to connect to daemon: .*timeout/i.test(r.out) && r.ms >= 4900 && r.ms < 12_000, 'E-27: a daemon that does not answer and no repair mark: kg list ends after its 5 s with the error of today', `code ${r.code}, ${r.ms} ms, ${r.out.slice(-200)}`);
   // E-31: a mark of a dead process does not stop the count
   mkdirSync(dirname(hung.db), { recursive: true });
   writeFileSync(`${hung.db}.repair`, `999999\nMon Jan  1 00:00:00 2001\n`);
-  const dead = await kg(hung.proj, ['list']).done;
+  const [dead] = await Promise.all([kg(hung.proj, ['list']).done, limits('the mark of a dead process')]);
   assert(dead.code === 1 && /Failed to connect to daemon: .*timeout/i.test(dead.out) && dead.ms < 20_000, 'E-31: with the mark of a dead process and a daemon that hangs, kg list ends after its 5 s', `code ${dead.code}, ${dead.ms} ms, ${dead.out.slice(-200)}`);
   server.closeAllConnections();
   server.close();

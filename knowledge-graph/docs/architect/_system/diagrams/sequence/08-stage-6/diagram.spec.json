@@ -59,7 +59,7 @@
      "to": "M09",
      "label": "local verdict",
      "message": "async",
-     "trigger": "an agent or a person runs kg pr validate"
+     "trigger": "an agent or a person runs kg pr validate, or kg pr gate starts it for a finished packet that requires it; a first run lists the effects of the contract, then the check answers each one"
     },
     {
      "n": 54,

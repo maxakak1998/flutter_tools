@@ -11,6 +11,8 @@
  *   R-11  the compaction mark: no daemon starts under a live mark (CLI, MCP client, the daemon itself), a dead mark is
  *         cleaned, a Claude Code server part stays up and answers after the mark goes
  *   E-8 no database file, E-9 a second compaction, E-10 leftovers of an interrupted run, E-13 SurrealDB
+ *   small-faults (knowle-jnl3vog): R-7 a database whose old vector index finds nothing; R-2 (c)(d) the number of a live process
+ *         and no address file
  * Run: npx tsx scripts/compact-test.ts
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
@@ -22,6 +24,7 @@ import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { startFakeOllama } from './fake-ollama.js';
 import { endInput } from './fixtures/child-input.js';
 import { createStorage } from '../src/storage/interface.js';
+import { KuzuStorage } from '../src/storage/kuzu.js';
 import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 
 let passed = 0;
@@ -250,7 +253,81 @@ async function e8e10e13(): Promise<void> {
   assert(r13.code === 1 && r13.out.includes('kg compact supports the kuzu backend only') && !existsSync(join(sur.kgDir, 'compact.lock')), 'E-13: SurrealDB: the kuzu-only line, exit 1, no mark', `${r13.code}\n${r13.out}`);
 }
 
+/** A fixed pseudo-random vector for each seed. */
+function vec(seed: number): number[] {
+  let x = seed * 7919 + 1;
+  return Array.from({ length: EMBEDDING_DIMENSIONS }, () => { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648 - 0.5; });
+}
+
+async function r7(): Promise<void> {
+  console.error('\n📋 R-7: a database whose old vector index finds nothing');
+  const { proj, db } = mkProject('r7dead');
+  const open = async (): Promise<any> => { const s = new KuzuStorage(db); await s.initialize(); return s; };
+  const ask = async (s: any, emb: number[]): Promise<unknown[]> => s.queryParams("CALL QUERY_VECTOR_INDEX('Chunk', 'chunk_embedding_idx', $emb, 50) RETURN node.id AS id", { emb });
+  const notes = async (s: any): Promise<string> => JSON.stringify((await s.query('MATCH (c:Chunk) RETURN c.id AS id, c.content AS content, c.embedding AS e')).sort((a: any, b: any) => a.id.localeCompare(b.id)));
+  const found = async (s: any, id: string, emb: number[]): Promise<boolean> => {
+    const hits = await s.vectorSearch(emb, 50);
+    return hits.length === 3 && hits[0].chunk.id === id;
+  };
+  const vectors = new Map<string, number[]>();
+  let st = await open();
+  let before = '';
+  let dead = false;
+  try {
+    await st.query("CALL CREATE_VECTOR_INDEX('Chunk', 'chunk_embedding_idx', 'embedding', metric := 'cosine')");
+    for (let i = 0; i < 3; i++) {
+      vectors.set(`n${i}`, vec(i));
+      await st.createChunk({ id: `n${i}`, sync_id: `sn${i}`, content: `note ${i}`, summary: `note ${i}`, embedding: vec(i), source: '', category: 'fact', domain: 'compact', importance: 'medium', layer: 'core-knowledge', keywords: ['compact'], entities: [], tags: [], version: 1, confidence: 0.5, validation_count: 0, refutation_count: 0, last_validated_at: '', lifecycle: 'active', access_count: 0 });
+    }
+    for (let u = 0; u < 300 && !dead; u++) {
+      const id = `n${u % 3}`;
+      vectors.set(id, vec(1000 + u));
+      await st.updateChunk(id, { embedding: vec(1000 + u) });
+      dead = (await ask(st, vec(1000 + u))).length === 0;
+    }
+    before = await notes(st);
+  } finally { await st.close(); }
+  assert(dead, 'R-7: the made database holds a vector index for which QUERY_VECTOR_INDEX returns no row');
+  const r = await cli(proj, ['compact']);
+  assert(r.code === 0 && r.out.includes('every row count equal'), 'R-7: kg compact exits 0 with every row count equal', `${r.code}\n${r.out}`);
+  st = await open();
+  try {
+    assert(await notes(st) === before, 'R-7: the ids, texts and vectors of the notes are the same before and after');
+    const lost: string[] = [];
+    for (const [id, emb] of vectors) if (!(await found(st, id, emb))) lost.push(id);
+    assert(lost.length === 0, 'R-7: vectorSearch returns each note, the asked one first', lost.join(' '));
+    await st.updateChunk('n1', { embedding: vec(5000) });
+    assert(await found(st, 'n1', vec(5000)), 'R-7: after one more replaced vector it finds that note first');
+  } finally { await st.close(); }
+}
+
+/** R-2 (c)(d): the number of a live process in daemon.pid and no daemon.port. */
+async function numberWithoutAddress(): Promise<void> {
+  console.error('\n📋 R-2: kg compact with a process number and no address file');
+  const make = async (name: string) => {
+    const p = mkProject(name);
+    await plainDatabase(p.db);
+    const sleeper = spawn('sleep', ['300'], { stdio: 'ignore' });
+    writeFileSync(join(p.kgDir, 'daemon.pid'), String(sleeper.pid));
+    return { ...p, sleeper, before: `${statSync(p.db).mtimeMs}:${size(p.db)}` };
+  };
+  const stays = await make('r2c');
+  const ends = await make('r2d');
+  const watcher = setInterval(() => { if (existsSync(join(ends.kgDir, 'compact.lock'))) ends.sleeper.kill('SIGKILL'); }, 5);
+  try {
+    const [c, d] = await Promise.all([cli(stays.proj, ['compact']), cli(ends.proj, ['compact'])]);
+    assert(c.code === 1 && c.out.includes('not compacted: the daemon did not stop') && `${statSync(stays.db).mtimeMs}:${size(stays.db)}` === stays.before, 'R-2 (c): a process that outlives the wait: not compacted, exit 1, the database file as it was', `${c.code}\n${c.out}`);
+    assert(d.code === 0 && d.out.includes('every row count equal'), 'R-2 (d): a process that ends while the command waits: compacted, exit 0', `${d.code}\n${d.out}`);
+  } finally {
+    clearInterval(watcher);
+    stays.sleeper.kill('SIGKILL');
+    ends.sleeper.kill('SIGKILL');
+  }
+}
+
 try {
+  await r7();
+  await numberWithoutAddress();
   await r8();
   await r9();
   await r10();

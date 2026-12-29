@@ -34,6 +34,7 @@ Does not:
 - `src/tools/promote.ts`
 - `src/tools/delete.ts`
 - `src/tools/link.ts`
+- `src/tools/guards.ts`
 - `src/tools/briefing.ts`
 - `src/tools/export.ts`
 - `src/tools/ingest.ts`

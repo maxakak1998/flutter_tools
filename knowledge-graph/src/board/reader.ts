@@ -488,9 +488,12 @@ function runTimes(pkt: Pkt): (number | null)[] {
 const packetMarkers = (s: ProjectState, pkt: Pkt): (number | null)[] => s.markers.filter(m => m.ref.startsWith(`${pkt.bead_ref}/${pkt.id}/`)).map(m => m.ms);
 
 interface Start { kind: 'started' | 'started_saved'; ms: number }
-/** The first sign of work on record: a tick or run file, else a finished step bead (`live`: not dropped), else a step marker. */
-function firstStart(s: ProjectState, pkt: Pkt | null, live: Item[]): Start | null {
-  const done = pkt ? earliest([...pkt.ticks.values(), ...runTimes(pkt)]) : null;
+/**
+ * The first sign of work on record: a tick or run file of the shown packet or a tick of a `live` step in another one, else a
+ * finished step bead (`live`: not dropped), else a step marker. `ticked` holds the ticks of every packet, by step ref.
+ */
+function firstStart(s: ProjectState, pkt: Pkt | null, live: Item[], ticked: Map<string, number | null>): Start | null {
+  const done = earliest([...(pkt ? [...pkt.ticks.values(), ...runTimes(pkt)] : []), ...live.map(x => ticked.get(x.ref) ?? null)]);
   if (done !== null) return { kind: 'started', ms: done };
   const saved = earliest(live.filter(x => x.status === 'closed').map(x => timeMs(x.updated_at)));
   if (saved !== null) return { kind: 'started_saved', ms: saved };
@@ -584,7 +587,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
   const mine: BoardBead[] = [];
   const starts = new Map<string, Start>(); // every bead's, whatever its stage: a parent needs its parts'
   // by step ref: a tick belongs to the packet that made it, and task ids repeat in other packets
-  const ticked = new Set(s.allPackets.flatMap(k => [...k.ticks.keys()].map(t => `${k.bead_ref}/${k.id}/${t}`)));
+  const ticked = new Map<string, number | null>(s.allPackets.flatMap(k => [...k.ticks].map(([t, ms]) => [`${k.bead_ref}/${k.id}/${t}`, ms] as const)));
   // a tick made while no daemon of the project runs leaves the step bead open
   const isDone = (x: Item): boolean => x.status === 'closed' || ticked.has(x.ref);
   const refs = new Set<string>([...s.beads.keys(), ...s.packets.keys()]);
@@ -608,7 +611,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     else if (building) stage = 'building';
     else if (pkt || allSteps.length > 0) stage = 'planned';
     else stage = 'open';
-    const start = firstStart(s, pkt, live);
+    const start = firstStart(s, pkt, live, ticked);
     if (start) starts.set(ref, start);
     const moved = stage === 'closed' ? closedMove(item!)
       : stage === 'merged' ? git.mergedAt.get(ref) ?? UNKNOWN_MOVE

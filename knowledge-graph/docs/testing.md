@@ -64,7 +64,7 @@ npx tsx scripts/sync-defer-test.ts
 npx tsx scripts/team-sync-visible-test.ts
 # Daemon end to end: forced export failure -> hook + kg sync status, shutdown record, re-queue at next start. Temp daemon + fake Ollama; run `npm run build` first.
 npx tsx scripts/sync-visible-daemon-test.ts
-# knowle-9599g1l: `daemon.port` and `daemon.pid` appear whole: a preload (scripts/fixtures/slow-write.cjs) holds the daemon's plain writes empty for 400 ms (temp daemon + fake Ollama; run `npm run build` first).
+# knowle-9599g1l: `daemon.port` and `daemon.pid` appear whole: a preload (scripts/fixtures/slow-write.cjs) holds the daemon's plain writes empty for 400 ms and pauses after each removal; a start writes the number file first, a stop removes the address file first; and `kg stop`, `status`, `query` and `prime` with a process number and no address file (temp daemon + fake Ollama; run `npm run build` first).
 npx tsx scripts/daemon-port-file-test.ts
 # TR6 P1: no idle shutdown during the startup import (temp daemon, import stretched by KG_TEST_STARTUP_IMPORT_DELAY_MS; run `npm run build` first).
 npx tsx scripts/sync-idle-daemon-test.ts
@@ -176,7 +176,7 @@ npx tsx scripts/pr-merged-change-test.ts
 npx tsx scripts/all-items-read-test.ts
 npx tsx scripts/list-limit-scan-test.ts
 
-# kg board (Epic knowle-79m9b55; board-family Epic knowle-vib4568): reader (parents, last_work/active over every packet of a bead), git step (the remote-tracking merged rule; at most 3 git calls for 12 open changes with none merged and one more per target with a merged bead, 1 for no open change), server and command (code_changed; needs npm run build), the saved port in `board.json` (fresh HOME per case), page logic in vm (project row, family marks, panel close rules, the two-line panel entries, the parts line, the stopped line and the token per board run through mount())
+# kg board (Epic knowle-79m9b55; board-family Epic knowle-vib4568): reader (parents, last_work/active over every packet of a bead, the start time of a Building card read from the ticks of every packet), git step (the remote-tracking merged rule; at most 3 git calls for 12 open changes with none merged and one more per target with a merged bead, 1 for no open change), server and command (code_changed; needs npm run build), the saved port in `board.json` (fresh HOME per case), page logic in vm (project row, family marks, panel close rules, the two-line panel entries, the parts line, the stopped line and the token per board run through mount())
 npx tsx scripts/board-reader-test.ts
 npx tsx scripts/board-git-test.ts
 npx tsx scripts/board-days-test.ts       # when each card moved into its column (reader, merge times from real git, parents, close record) and the page's day groups, time line and Done window; fixed times and zones
@@ -295,7 +295,7 @@ npx tsx scripts/bead-files-test.ts
 # and F7 registry.json under concurrent writers (needs `npm run build`).
 npx tsx scripts/worktree-kg-test.ts
 
-# Cross-project gate (Epic knowle-8zu3a0g): a command into another KG project's folder is judged by that project (scratch projects from makeGoodPacketCopy, real git, no daemon; sockets-free, run with TMPDIR=/tmp)
+# Cross-project gate (Epic knowle-8zu3a0g): a command into another KG project's folder is judged by that project; a command that opens, marks ready or merges a change and names the repository of the session's own project is judged by that own project, except from a second copy of the repository that uses the change flow itself, and a second kg project inside the same repository does not judge a command that is run from the first project's folder (run from its own folder it does) (scratch projects from makeGoodPacketCopy, real git, no daemon; sockets-free, run with TMPDIR=/tmp)
 TMPDIR=/tmp npx tsx scripts/pr-hook-cross-project-test.ts
 
 # Handover flow (Epic knowle-85ve9zk): pr-handover-cycle-test = the mark-draft hook command, the unbroken && chain, the S3 draft route and the deadlock run end to end (temp git repos, no daemon); the proof-command refusal of the KG's own validate/gate is in pr-lint-proof-test, the water-filled change text in pr-export-test.
@@ -348,10 +348,10 @@ npx tsx scripts/release-test.ts
 npx tsx scripts/serve-noproject-test.ts
 # Stale client notice: stale-client-test (A the notice state, B a real kg serve relay on a temp daemon, D the server part run directly, E the build checks ignore KG_INSTALL_SOURCE_FILE, B and D run from a temp copy of dist/ with its own record; needs `npm run build`).
 npx tsx scripts/stale-client-test.ts
-# Dogfood 10 items 53, 54, 56: install-doctor-test (A setup --overwrite, B kg projects check, C the doctor Database line; temp HOME, no daemon) and compact-test (kg compact on real kuzu with temp daemons; run `npm run build` first).
+# Dogfood 10 items 53, 54, 56: install-doctor-test (A setup --overwrite, B kg projects check, C the doctor Database line; temp HOME, no daemon) and compact-test (kg compact on real kuzu with temp daemons, also a database whose old vector index finds nothing and a process number without an address file; run `npm run build` first).
 npx tsx scripts/install-doctor-test.ts
 npx tsx scripts/compact-test.ts
-# A failed save loses no text (bead knowle-t4zyibo): checkpoint-loss-test (A the texts and the repair, B engine settings and close, C waiting statements, D differing or failing rebuild, E killed at each step, F kg compact and reset-db, G the shared file, H the open that fails, I docs, J one process at a time, K a command during a repair, L a command that starts the daemon, M prime and the hooks during a repair, N links, the bead and the commit check during one; real kuzu, pool 64 MB; `npm run build` first, 3 to 6 min; parts as arguments).
+# A failed save loses no text (bead knowle-t4zyibo): checkpoint-loss-test (A the texts and the repair, B engine settings and close, C waiting statements, D differing or failing rebuild, E killed at each step, F kg compact and reset-db, G the shared file, H the open that fails, I docs, J one process at a time, K a command during a repair and the 10 s limit of `kg issue show` and `kg query`, L a command that starts the daemon, M prime and the hooks during a repair, N links, the bead and the commit check during one; real kuzu, pool 64 MB; `npm run build` first, 3 to 6 min; parts as arguments).
 npx tsx scripts/checkpoint-loss-test.ts
 # Relay: mcp-relay-test (fake server part, restart rule, replay, list_changed, exits; needs `npm run build`); mcp-relay-docs-test (docs name the relay).
 npx tsx scripts/mcp-relay-test.ts
