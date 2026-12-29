@@ -1,0 +1,17 @@
+id: D010
+title: "The early read is advice and no part of the gate"
+status: DECIDED
+date: "2026-12-30"
+decided_by: "packet early-read, bead knowle-lr1hpdx (KG decision 5b9afeb8)"
+global_ref: null
+context: "The full code check starts only after the proofs are recorded and the test server ran, so each fault it finds costs a whole round; in a trial the same question without proofs named the faults in minutes."
+options:
+  - {id: A, summary: "An option of kg change validate (--early) with a result file of its own that no gate rule reads", pros: ["same runner rules and sealed copy as the full check", "the stored verdict is never touched"], cons: ["the writer has to start it", "one more AI run per use"]}
+  - {id: B, summary: "Start it at the tick of the last code task", pros: ["no one has to remember it"], cons: ["a tick does not show that the code is finished", "a run is paid without being asked for"]}
+  - {id: C, summary: "kg starts it by itself", pros: ["no command to know"], cons: ["kg cannot know when the code is finished"]}
+  - {id: D, summary: "A required step before the full check", pros: ["always run"], cons: ["a one-line change waits for it", "it would become a second gate"]}
+chosen: A
+consequences: ["kg change validate --early writes only EARLY_READ.md in the packet folder", "the gate, lint, export and full check read that file nowhere; kg change status reads its first line", "the kg-work skill names the step between the code and the proofs"]
+evidence: ["scripts/early-read-test.ts"]
+supersedes: null
+superseded_by: null

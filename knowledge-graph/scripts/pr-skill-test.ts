@@ -102,6 +102,7 @@ async function partB(): Promise<void> {
     ['reviewed the Epic and the output contract with you in chat', 'no code before the person reviews (no approval command, decision 07a5a90c)'],
     ['kg change tick T-x', 'the tick of block 7'],
     ['kg change evidence run --row', 'the proof of block 6'],
+    ['`kg change validate --early` in the background', 'block 6: the early read, once the last task is committed and before its proofs'],
     ['it prints `ticked T-x`', 'block 7: a tick, no commit line (knowle-xnzgw4r)'],
     ['Work-in-progress commits inside a task are fine', 'owner ruling f647c429'],
     ['--short', 'the hotfix example uses the short set'],

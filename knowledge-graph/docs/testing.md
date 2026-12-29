@@ -393,6 +393,9 @@ npx tsx scripts/checker-accuracy-test.ts
 npx tsx scripts/checker-replay-test.ts
 # The effect list of the code check (Epic knowle-8jfznq8): the run that lists the effects, the table that answers them, broken rows, the history line, the printed lines, rule T2 and the docs (fake runner, no model):
 npx tsx scripts/effect-list-test.ts
+# The early read (Epic knowle-lr1hpdx): part A the question, the answers, the findings, the lines and the file; part B the stored files and gate, refusals, changes during the run, the status line (fake runner, no model):
+npx tsx scripts/early-read-test.ts A
+npx tsx scripts/early-read-test.ts B
 # Replay of past checker cases (by hand only; each run is a paid model run). When: the instructions, the material or the model of a checker changes, for that checker's cases, before and after.
 #   npx tsx scripts/checker-replay.ts [--checker code|epic|output] [--case NAME] [--runs N] [--start-paid-runs]
 # Without `--start-paid-runs` it lists the cases and the number of runs and starts none; with it and the variable CI set it exits 2 and starts none. Three runs per case unless `--runs` says another number. At most six runs are open at a time, no run repeated for its answer.

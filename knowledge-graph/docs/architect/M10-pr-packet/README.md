@@ -41,6 +41,7 @@ Does not:
 - `src/pr/commands/**`
 - `src/pr/diff-hash.ts`
 - `src/pr/effects.ts`
+- `src/pr/early-read.ts`
 - `src/pr/config.ts`
 - `src/pr/settings.ts`
 - `src/pr/known-settings.ts`
@@ -129,6 +130,7 @@ Does not:
 | [D007](decisions/D007-the-hand-over-reaches-ci-in-the-change-s-own-commit.yaml) | The hand-over reaches CI in the change's own commit | SUPERSEDED |  |
 | [D008](decisions/D008-packets-stay-on-the-developer-s-machine.yaml) | Packets stay on the developer's machine | DECIDED |  |
 | [D009](decisions/D009-packet-json-is-changed-only-through-update-packet.yaml) | packet.json is changed only through updatePacket, and a verdict carries the fingerprint of the text at the start | DECIDED |  |
+| [D010](decisions/D010-the-early-read-is-advice-and-no-part-of-the-gate.yaml) | The early read is advice and no part of the gate | DECIDED |  |
 
 ## Diagrams
 
