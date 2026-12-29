@@ -89,8 +89,8 @@ async function failASave(s: any, want: Map<string, string>, max = 3000): Promise
     const t = text(0, w);
     await s.updateChunk('c0', { content: t });
     want.set('c0', t);
-    // a save starts every 100 changes; the old code runs it beside the next statement, so give it time and read once
-    if (w % 100 === 0) { await sleep(150); await s.getChunk('c1'); if (logged(FAILED, from)) return true; }
+    await idle(s);   // a save, and the repair after a failed one, ends before the next change
+    if (logged(FAILED, from)) return true;
   }
   return false;
 }
@@ -103,6 +103,20 @@ const setting = async (conn: any, name: string): Promise<string> => {
 };
 const settingsOff = async (conn: any): Promise<string> => `${await setting(conn, 'force_checkpoint_on_close')}/${await setting(conn, 'auto_checkpoint')}`;
 const run = async (conn: any, q: string): Promise<void> => { const r = await conn.query(q); for (const x of Array.isArray(r) ? r : [r]) x.close(); };
+
+/** A database grown until a save fails, its file and log as they are then; the rebuild is refused so the file stays grown. */
+async function grownDatabase(): Promise<{ db: string; want: Map<string, string>; failed: boolean }> {
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const s = new Store(dbIn('grown'), { deps: { step: (n: string) => { if (n === 'exported') throw new Error('keep the grown file'); } } });
+  await s.initialize();
+  const want = new Map<string, string>();
+  await seed(s, want);
+  const failed = await failASave(s, want);
+  const db = copyDb(s.dbPath);
+  s.writesSinceCheckpoint = -1e9;
+  await s.close();
+  return { db, want, failed };
+}
 
 // ------------------------------------------------------------------ A
 async function partA(): Promise<void> {
@@ -227,6 +241,7 @@ async function partB(): Promise<void> {
   await k.initialize();
   k.writesSinceCheckpoint = 99;
   await changes(k, texts, 1, 1);
+  await k.getChunk('c1');   // waits for the save and the repair: the connection is read directly below
   const after = await settingsOff(k.conn);
   assert(rebuilt === 'False/False', 'R-2: both settings are off in a database the rebuild opens', rebuilt);
   assert(logged(REBUILT, from) && after === 'False/False', 'R-2: both settings are off in the database opened after a failed save', after);
@@ -345,22 +360,19 @@ async function e13(): Promise<void> {
   process.env.KG_SESSIONS_DIR = join(root, 'sessions');
   delete process.env.CLAUDE_PROJECT_DIR;
   mkdirSync(process.env.HOME, { recursive: true });
-  // the database, before the daemon opens it: 200 long notes
-  delete process.env.KG_KUZU_BUFFER_MB;
-  const s = new Store(join(kgDir, 'data', 'knowledge'));
-  await s.initialize();
-  await seed(s, new Map());
-  await s.close();
-  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  // the database, before the daemon opens it: one on which the daemon's first save fails
+  const grown = await grownDatabase();
+  mkdirSync(join(kgDir, 'data'), { recursive: true });
+  copyDb(grown.db, join(kgDir, 'data', 'knowledge'));
   const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
   const d = await startTempDaemon(proj, {}, { client: true });
   const logFile = join(kgDir, 'logs', 'daemon.log');
   const daemonLog = (): string => (existsSync(logFile) ? readFileSync(logFile, 'utf-8') : '');
   try {
     const ref = ((await d.rpc('issue_create', { title: 'E13 bead', description: 'start' })) as any).issue_ref as string;
-    // each rewrite of a bead stores its note again, so the file grows until a save fails
+    // kg saves after 100 changes, and each rewrite of a bead is several of them
     let v = 0;
-    while (v < 600 && !daemonLog().includes('checkpoint failed')) { v++; await d.rpc('issue_update', { issue_ref: ref, description: text(0, v) }); }
+    while (v < 200 && !daemonLog().includes('checkpoint failed')) { v++; await d.rpc('issue_update', { issue_ref: ref, description: text(0, v) }); }
     const abort = new AbortController();
     const broken = fetch(`${d.url}/rpc`, { method: 'POST', signal: abort.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'issue_update', params: { client_session_id: d.sessionId, session_id: d.sessionId, issue_ref: ref, description: 'the change of the caller that left' } }) }).then(() => 'answered', () => 'broken');
     const others = Array.from({ length: 5 }, () => d.rpc('issue_show', { issue_ref: ref }).then((r: any) => String(r.issue.description), (e: unknown) => `error ${msg(e)}`));
@@ -530,18 +542,10 @@ async function partF(): Promise<void> {
   delete process.env.CLAUDE_PROJECT_DIR;
   mkdirSync(process.env.HOME, { recursive: true });
   // a database on which a save fails: grown, with changes that only the log holds
-  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
-  const src = dbIn('f-src');
-  const s = new Store(src, { deps: { step: (n: string) => { if (n === 'exported') throw new Error('keep the grown file'); } } });
-  await s.initialize();
-  const want = new Map<string, string>();
-  await seed(s, want);
-  assert(await failASave(s, want), 'R-7: the database of this part is one on which a save fails');
+  const { db: src, want, failed: fails } = await grownDatabase();
+  assert(fails, 'R-7: the database of this part is one on which a save fails');
   const { proj, db } = project('f');
-  await idle(s);
   copyDb(src, db);
-  s.writesSinceCheckpoint = -1e9;
-  await s.close();
   const bytes = readFileSync(db);
   const r = await cli(proj, ['compact']);
   assert(r.code === 0 && /MB -> .* MB, backup knowledge\.before-compact \(\d+ tables, every row count equal\)/.test(r.out), 'R-7: kg compact cleans it with the pool of the store, with today\'s output', `${r.code} ${r.out}`);
