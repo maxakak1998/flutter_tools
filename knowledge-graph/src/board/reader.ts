@@ -598,7 +598,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const live = allSteps.filter(x => !x.tags.includes('pr-step-dropped'));
     const kDone = live.filter(isDone).length;
     const signals = pkt ? packetSignals(s, pkt) : [];
-    const building = signals.length > 0 || live.some(x => x.status === 'closed');
+    const building = signals.length > 0 || live.some(isDone);
     const repo = pkt ? otherRepo(pkt.change_url, git.remote) : null;
     const merged = !!pkt && !!pkt.change_url && !repo && git.merged.has(ref);
     let stage: Stage;
