@@ -25,14 +25,14 @@ const CHARS = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012345678
 const lines = (names: string[]): string => names.flatMap(n => [`/tmp/kg-x-${n}/work`, `/tmp/kg-x-${n}`]).join('\n');
 /** Folder names that hold no code: one character six times. */
 const WITHOUT_CODE = lines(CHARS.map(c => c.repeat(6)));
-/** Each code first, in the middle and last: one with one digit between each character a name can hold, one with two between one of each kind. */
+/** Each code at each place: one with one digit between each character a name can hold, one with two between one of each kind. */
 const CODES = [...CHARS.slice(26, 52)].flatMap(letter => Array.from({ length: 110 }, (_, i) => [letter, i < 10 ? `${i}` : `${i - 10}`.padStart(2, '0')]));
 /** One text for each code: in a single long one a pattern such as `^[^"]*"` reads to the end from each line. */
 const withCode = (cut: boolean): string[] => CODES.map(([letter, digits]) => lines((digits.length === 1 ? CHARS : ['z', 'Q', '5'])
-  .flatMap(c => [0, 2, 5 - digits.length].flatMap(at => {
+  .flatMap(c => Array.from({ length: 6 - digits.length }, (_, at) => {
     const [first, last] = [c.repeat(at) + letter, digits + c.repeat(5 - digits.length - at)];
     return cut ? [first, last] : [first + last];
-  }))));
+  }).flat())));
 const WITH_CODE = withCode(false);
 /** The same names cut in two between the letter and the digit, each part a folder name of its own: what is found here is no code. */
 const CUT_CODE = withCode(true);
