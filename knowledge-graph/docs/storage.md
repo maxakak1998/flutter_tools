@@ -165,7 +165,21 @@ KuzuDB does not allow `SET` on vector-indexed columns. When a chunk's embedding 
 3. `CREATE` a new node with merged data
 4. Restore all saved relationships via `restoreChunkRelations()`
 
-All relationships (both auto-created and manual) are preserved across this cycle. The `evolve` handler then runs `relinkChunk()` to refresh auto-created links with the new embedding.
+All relationships (both auto-created and manual) are preserved across this cycle. The `evolve` handler then runs `relinkChunk()` to refresh auto-created links with the new embedding. No save starts between these statements.
+
+---
+
+## Saves, the repair and the swap mark
+
+Writes go into the log `<db>.wal`; a save (`CHECKPOINT`) moves them into the database file. In KuzuDB 0.11.3 a `CHECKPOINT` that throws (buffer pool full) leaves the open `Database` object with an emptied column, and the next save, or the one the engine makes in `close()`, writes that column to the file. So:
+
+- **Only kg saves.** `openDatabase` (`storage/compact.ts`) is the one way the store and the rebuild open a database; before any other statement it sets `force_checkpoint_on_close=false` and `auto_checkpoint=false`. The store saves every 100 changes and in `close()`.
+- **A save runs alone.** New statements wait, running ones end first. When they have not ended after 10 s the save is left out. The count of changes starts from zero when a save begins.
+- **After a failed save** the store closes the database (nothing more is asked of that object), rebuilds the file and opens it again; the waiting statements then go on. When the rebuild refuses, the old file and its log are opened again. When that open throws, each waiting statement gets the reason and the next statement tries again.
+- **The rebuild** (also `kg compact`) makes no save on the old file: it reads the file with its log, exports, imports into `<db>.compact-new` with one thread (each import thread holds buffers of its own), and compares every table: row count and the content of all rows and columns.
+- **The swap.** New file closed, without a log and flushed; backup links `<db>.before-compact` and `<db>.before-compact.wal`; the mark `<db>.swap`, flushed; then `finishSwap`: old log and `<db>.shadow` removed, the new file renamed onto `<db>`, the mark removed, the folder flushed after each. Before the mark the old file with its log counts and a failed attempt is removed; from the mark on the new file counts. Each open runs `finishSwap` first, and opens nothing when it cannot finish.
+
+Daemon log lines: `KuzuStorage: checkpoint failed: <reason>`, `KuzuStorage: database rebuilt after a failed checkpoint: <a> MB -> <b> MB`, `KuzuStorage: database not rebuilt: <reason>`.
 
 ---
 
