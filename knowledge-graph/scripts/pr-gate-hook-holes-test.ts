@@ -352,6 +352,9 @@ const MAY = [
 /** R-1: each of the three commands behind a `<<<` with each join. */
 const JOINED: string[] = JOINS.flatMap(j => ['git push', 'git commit -m a', 'gh pr merge 1'].map(c => `cat <<< x ${j} ${c}`));
 
+/** E-17: the text of an earlier command still waits when a later bracket cannot be closed. */
+const WAITING = 'git push <<A; echo "$(cat <<$\'E\\tF\'\nx\nE\tF\n)"';
+
 /** E-12, E-14, E-17, and a rest inside a `bash -c` line: each is refused. */
 const REFUSED: [string, string][] = [
   ['E-12', 'cat <<A\ngit push\nA\necho $[1<<2]\ngit push'],
@@ -360,6 +363,9 @@ const REFUSED: [string, string][] = [
   ['R-8', 'echo `cat <<X\ngit push`'],
   ['E-17', 'echo "$(cat <<$\'E\\tF\'\n:)\nE\tF\ngit push\n)"'], ['E-17', 'git commit -m "$(cat <<$\'E\\tF\'\ntext\nE\tF\n)"'], ['E-17', 'echo $(git push) $(cat <<X'],
   ['E-17', 'echo $[1<<$(git push)]'], ['E-17', 'echo $[1<<`git push`]'],
+  ['E-17', 'echo "$(echo $(cat <<E\nx\nE\n) # it\'s\ngit push)"'],
+  ['E-17', 'out="$(git commit -m "$(cat <<\'EOF\'\nmsg\nEOF\n)" # don\'t sign\ngit push)"'],
+  ['E-17', WAITING], ['E-17', 'echo "$(echo \'a << b\' # it\'s\ngit push)"'], ['E-17', 'echo $(cat <<< x; git push'],
   ['E-17', "bash -c 'cat <<X\ngit push'"], ['E-17', 'echo $(echo $[1<<2]\ngit push\n)'],
 ];
 
@@ -411,6 +417,8 @@ function partG(): void {
   for (const line of ['git status; git log --oneline', 'echo hi', 'gh pr view 3']) is('E-16', BEHIND + line, []);
   is('E-17', 'echo "$[1<<$(git push)]"', ['push']);
   is('E-17', 'cat <<A', []);
+  is('E-17', 'echo "$(echo $(cat <<E\nx\nE\n) # it\'s\nls)"', []);
+  is('E-17', 'echo "$(echo \'a << b\' # it\'s\nls)"', []);
   is('R-8', 'echo $(cat <<X\nhello', []);
   is('R-8', 'git push; echo $(cat <<X\nhello', ['push']);
   is('R-8', 'echo `cat <<X\nhello`', []);
@@ -467,7 +475,7 @@ async function partGHook(): Promise<void> {
     const run = (command: string, cwd = g.root) => hookDecision({ command, cwd, sessionId: '' }, deps);
     const line = 'cat <<X\ngit push';
     const activity = (): string => { try { return readFileSync(join(g.kgDir, 'activity.log'), 'utf-8'); } catch { return ''; } };
-    for (const c of [line, `KG_PR_GATE_SKIP="x" ${line}`, `KG_PR_GATE_SKIP="x" git push; ${line}`]) {
+    for (const c of [line, `KG_PR_GATE_SKIP="x" ${line}`, `KG_PR_GATE_SKIP="x" git push; ${line}`, `KG_PR_GATE_SKIP="x" ${WAITING}`]) {
       const before = activity();
       const r = await run(c);
       check(r.code === 2 && JSON.stringify(r.lines) === JSON.stringify([NO_END_LINE]), `E-18: ${JSON.stringify(c)} exits 2 with the one line`, `${r.code} ${r.lines.join(' | ')}`);
