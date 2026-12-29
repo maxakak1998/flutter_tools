@@ -21,7 +21,7 @@ Detail for editing the daemon, its manager, the MCP client proxy and the respons
 - Serves JSON-RPC over HTTP on `127.0.0.1` (auto-assigned port)
 - Applies localhost-only browser origin checks (`127.0.0.1`, `localhost`, `::1`) across daemon and dashboard HTTP routes
 - Enforces a shared 1 MB POST body limit via `src/http-utils.ts`
-- Writes port to `.knowledge-graph/daemon.port`, PID to `daemon.pid`
+- Writes the PID to `daemon.pid`, then the port to `.knowledge-graph/daemon.port`: programs wait for the address file, so the number is there when they read it (a stop removes the address first)
 - **Shutdown drains**: `/health` reports `status: 'shutting_down'`, new/queued RPCs are refused with "Daemon is shutting down" (client revives + retries), and storage closes only after the in-flight RPC finishes (≤10s). The auto-exporter is flushed and destroyed AFTER that drain (`drainAndFlush`), never before: a handler finishing later would queue its export into a destroyed exporter and the next import would delete the chunk; `ensureDaemon()` never adopts a shutting-down daemon — it waits for the pid to exit, then spawns
 - **Chunk-id prefixes**: every RPC param that holds a chunk id (`tools/chunk-id.ts` `CHUNK_ID_PARAMS`) accepts a unique prefix of ≥8 hex chars, resolved to the full id before the handler runs; an ambiguous prefix is a `validation` error listing the candidates
 - Hosts dashboard on same HTTP server (delegates non-RPC routes)
