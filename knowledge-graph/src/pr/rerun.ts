@@ -3,7 +3,7 @@
  * out-of-date recorded test command once, and list what only a person can redo (a manual check, an attached file).
  * A red-first run (a failing run a problem line of the task file names, kept on purpose) is left alone.
  */
-import { captureRun, ciCommandTemplate, loadLedger, latestProofs, proofState, ciResultReason, splitCommand, syncEvidence, fileLabel, unfitFolder, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
+import { captureRun, ciCommandTemplate, ciAskTemplate, loadLedger, latestProofs, proofState, ciResultReason, splitCommand, syncEvidence, fileLabel, unfitFolder, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
 import { packetDiffHash, proofHead, isDirty } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { Opened } from './packet-store.js';
@@ -47,7 +47,11 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
     }
     for (const p of proofs) {
       const template = p.kind === 'run' ? ciCommandTemplate(p.command) : null;
-      if (template && !redFirst(p) && (outOfDate(p) || ciFailed(p))) { ciLines.add(ciLine(ev.id, template)); continue; }
+      if (template && !redFirst(p) && (outOfDate(p) || ciFailed(p))) {
+        // an answer with no result: the recorded command would get none again, and the new proof does not replace this one
+        ciLines.add(p.ci_conclusion === null && ciResultReason(p) ? `${ciLine(ev.id, ciAskTemplate(p.command) as string)}, then kg change evidence retire ${p.id} --reason TEXT` : ciLine(ev.id, template));
+        continue;
+      }
       if (!outOfDate(p) || redFirst(p)) continue;
       if (p.kind === 'run') {
         const key = p.command ?? '';

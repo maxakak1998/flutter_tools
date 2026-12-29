@@ -117,39 +117,84 @@ export function splitCommand(s: string): string[] {
   return words;
 }
 
-/** The run number when the recorded command's words are `gh run view <digits> ...` (the program word is `gh` or ends in `/gh`), else null. */
-export function ciRunNumber(command: string | undefined): string | null {
+/** The options of `gh run view` that take a value (`gh run view --help`): as the next word, behind `=`, or for a short one in the same word. */
+const GH_VALUE_OPTIONS = new Set(['-R', '--repo', '-a', '--attempt', '-j', '--job', '-q', '--jq', '--json', '-t', '--template']);
+
+/** A CI proof command: its words, where the program and the run number stand (`at` -1: no number) and its repository option. */
+interface CiCommand { words: string[]; gh: number; at: number; number: string | null; repo: string[] }
+
+/**
+ * The one rule for what a CI proof is: behind `env` and its assignments, the program is `gh` (or a path ending in `/gh`), and
+ * without the options the words are `run`, `view` and at most the run number. Null for any other command.
+ */
+function ciCommand(command: string | undefined): CiCommand | null {
   if (!command) return null;
-  let w: string[];
-  try { w = splitCommand(command); } catch { return null; }
-  return /(^|\/)gh$/.test(w[0] ?? '') && w[1] === 'run' && w[2] === 'view' && /^\d+$/.test(w[3] ?? '') ? w[3] : null;
+  let words: string[];
+  try { words = splitCommand(command); } catch { return null; }
+  let gh = 0;
+  if (/(^|\/)env$/.test(words[0] ?? '')) { gh = 1; while (/^[A-Za-z_]\w*=/.test(words[gh] ?? '')) gh++; }
+  if (!/(^|\/)gh$/.test(words[gh] ?? '')) return null;
+  const left: number[] = [];
+  const repo: string[] = [];
+  for (let i = gh + 1; i < words.length; i++) {
+    const w = words[i];
+    if (!w.startsWith('-')) { left.push(i); continue; }
+    const value = GH_VALUE_OPTIONS.has(w) ? words[++i] : undefined;
+    if (w.startsWith('-R') || w === '--repo' || w.startsWith('--repo=')) repo.push(w, ...(value === undefined ? [] : [value]));
+  }
+  const [run, view, number] = left.map(i => words[i]);
+  if (run !== 'run' || view !== 'view' || left.length > 3 || (number !== undefined && !/^\d+$/.test(number))) return null;
+  return { words, gh, at: left[2] ?? -1, number: number ?? null, repo };
+}
+
+/** The run number of a CI proof command; null when it names none or the command is no CI proof. */
+export function ciRunNumber(command: string | undefined): string | null {
+  return ciCommand(command)?.number ?? null;
+}
+
+/** A CI answer as text: without colour codes and byte order marks. */
+const plainAnswer = (text: string): string => text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\ufeff/g, '');
+
+/** Where the bracket that opens at `from` closes (the index after it); 0 when it does not close as JSON would. */
+function jsonEnd(text: string, from: number): number {
+  const open: string[] = [];
+  let quoted = false;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '\\') i++;
+      else if (c === '"') quoted = false;
+      else if (c === '\n') return 0;
+    } else if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') open.push(c === '{' ? '}' : ']');
+    else if (c === '}' || c === ']') {
+      if (open.pop() !== c) return 0;
+      if (open.length === 0) return i + 1;
+    }
+  }
+  return 0;
+}
+
+/** Each JSON object or list that stands in the text; what is inside one is not looked at by itself. */
+function jsonValues(text: string): unknown[] {
+  const values: unknown[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '{' && text[i] !== '[') continue;
+    const end = jsonEnd(text, i);
+    if (!end) continue;
+    try { values.push(JSON.parse(text.slice(i, end))); i = end - 1; } catch { /* no JSON here: look from the next bracket */ }
+  }
+  return values;
 }
 
 /**
  * The result a saved GitHub answer gives for its CI run: `success` only when every answer in the text says so, else the first
  * other one (`''`: not finished; `null`: an answer that names none); `undefined` when the text holds no answer. An answer is a
- * JSON object with an own field `headSha` or `conclusion`: the whole text, else each line starting with `{`, alone or up to
- * the next line starting with `}`.
+ * JSON object with an own field `headSha` or `conclusion`, wherever it stands in the text.
  */
 export function ciConclusion(text: string): string | null | undefined {
-  const parse = (s: string): { value: unknown } | undefined => { try { return { value: JSON.parse(s) }; } catch { return undefined; } };
-  const whole = parse(text);
-  const values: unknown[] = [];
-  if (whole) values.push(whole.value);
-  else {
-    const lines = text.split('\n');
-    lines.forEach((line, i) => {
-      if (!line.startsWith('{')) return;
-      let found = parse(line);
-      if (!found) {
-        const end = lines.findIndex((l, j) => j > i && l.startsWith('}'));
-        if (end > 0) found = parse(lines.slice(i, end + 1).join('\n'));
-      }
-      if (found) values.push(found.value);
-    });
-  }
   const results: (string | null)[] = [];
-  for (const v of values) {
+  for (const v of jsonValues(plainAnswer(text))) {
     if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
     if (!Object.prototype.hasOwnProperty.call(v, 'headSha') && !Object.prototype.hasOwnProperty.call(v, 'conclusion')) continue;
     const c = (v as { conclusion?: unknown }).conclusion;
@@ -169,10 +214,14 @@ export function ciResultReason(p: RunRecord): string | null {
 
 /** The command of a CI proof with its run number written `<run id>` (the key the newest proof of the same options replaces older ones by, and the text rerun prints); null for any other command. */
 export function ciCommandTemplate(command: string | undefined): string | null {
-  const n = ciRunNumber(command);
-  if (!n || !command) return null;
-  const w = splitCommand(command);
-  return w.map((x, i) => (i === 3 ? '<run id>' : quoteArg(x))).join(' ');
+  const c = ciCommand(command);
+  return c ? c.words.map((x, i) => (i === c.at ? '<run id>' : quoteArg(x))).join(' ') : null;
+}
+
+/** The command that asks for the result, for a proof whose answer named none: its `env` words, program path and repository kept. */
+export function ciAskTemplate(command: string | undefined): string | null {
+  const c = ciCommand(command);
+  return c ? [...c.words.slice(0, c.gh + 1).map(quoteArg), 'run view <run id> --exit-status --json headSha,conclusion', ...c.repo.map(quoteArg)].join(' ') : null;
 }
 
 /** `evidence run|manual|attach --row`: null when every id is an evidence row of the packet, else one line naming the first fault. */
@@ -280,8 +329,8 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
     tail = [...named, ...last].join('\n');
   }
   const command = o.argv.map(quoteArg).join(' ');
-  const isCi = !!ciRunNumber(command);
-  const ciSha = isCi ? /"headSha"\s*:\s*"([0-9a-f]{40})"/.exec(output.toString('utf-8'))?.[1] : undefined;
+  const isCi = !!ciCommand(command);
+  const ciSha = isCi ? /"headSha"\s*:\s*"([0-9a-f]{40})"/.exec(plainAnswer(output.toString('utf-8')))?.[1] : undefined;
   // a CI proof of a merged change is about the merged commits, whatever this folder holds
   const headSha = ciSha && d.merged ? proofHead(o.root, o.packet, d, ciSha) : d.range.head;
   const record = saveRecord(o.packetDir, {
