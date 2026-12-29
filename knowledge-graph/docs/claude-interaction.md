@@ -403,7 +403,7 @@ How the daemon is started, discovered, and managed.
  │  3. Initialize KuzuDB (run schema migrations)                      │
  │  4. Start shared HTTP server for RPC + dashboard on 127.0.0.1      │
  │  5. Apply localhost-only origin checks and 1 MB POST body limit    │
- │  6. Write daemon.pid, then daemon.port (who finds the address     │
+ │  6. Write daemon.pid, then daemon.port (who finds the address      │
  │     finds the number too)                                          │
  │  7. Start idle timer (300s default)                                │
  │  8. Ready: accept /rpc POST requests + dashboard traffic           │

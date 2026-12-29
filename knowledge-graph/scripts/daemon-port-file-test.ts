@@ -6,7 +6,7 @@
  * The daemon runs with scripts/fixtures/slow-write.cjs (a write creates the file empty and waits 400 ms), so a plain
  * write is seen every time. Needs `npm run build`: a temp daemon from dist/, the fake Ollama, temp HOME and KG_SESSIONS_DIR.
  */
-import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, realpathSync, renameSync } from 'fs';
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, realpathSync, renameSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import dc from 'diagnostics_channel';
@@ -180,11 +180,30 @@ async function numberWithoutAddress(root: string): Promise<void> {
     assert(b.out.includes('running (no port file)'), 'R-2 (b): kg status prints running (no port file)', b.out.slice(-300));
     assert(e.daemon > 0 && e.code === 0 && e.out.includes('the answer of the stand-in'), 'R-2 (e): kg query prints the answer of the process whose address file appears while it waits', `daemon ${e.daemon}, code ${e.code}, ${e.out.slice(-300)}`);
     assert(f.daemon > 0 && f.code === 1 && f.out.includes('Daemon startup timed out after 15s'), 'R-2 (f): kg query with no address file ends with Daemon startup timed out after 15s', `daemon ${f.daemon}, code ${f.code}, ${f.out.slice(-300)}`);
-    assert(g.code === 0 && !g.out.includes('Knowledge:'), 'R-2 (g): kg prime exits 0 without the line that begins with Knowledge:', `code ${g.code}, ${g.out.slice(-300)}`);
+    assert(g.code === 0 && g.out.includes('Session: port-file-test-hook') && !g.out.includes('Knowledge:'), 'R-2 (g): kg prime exits 0 and prints its other lines, without the line that begins with Knowledge:', `code ${g.code}, ${g.out.slice(-300)}`);
   } finally {
     server.closeAllConnections();
     server.close();
     for (const s of [stopA, status, answered, silent, prime]) s.sleeper.kill('SIGKILL');
+  }
+}
+
+/** R-2 (h): the number is that of a real daemon that holds the database, and its address file is gone. */
+async function heldDatabase(): Promise<void> {
+  const s = scratch('held');
+  const pidFile = join(s.kgDir, 'daemon.pid');
+  const list = await kg(s.proj, ['list']).done; // starts a real daemon
+  const daemon = Number(read(pidFile));
+  try {
+    unlinkSync(join(s.kgDir, 'daemon.port'));
+    const q = await kg(s.proj, ['query', 'anything']).done;
+    let alive = false;
+    try { alive = process.kill(daemon, 0); } catch { /* gone */ }
+    assert(daemon > 0 && q.code === 1 && q.out.includes('the daemon exited (code 1) before it was ready') && alive && read(pidFile) === String(daemon),
+      'R-2 (h): with a real daemon holding the database and no address file, kg query ends with the daemon exited (code 1), and that daemon goes on with its number in daemon.pid',
+      `daemon ${daemon}, alive ${alive}, pid file ${read(pidFile)}, list ${list.code}, code ${q.code}, ${q.out.slice(-300)}`);
+  } finally {
+    if (daemon > 0) try { process.kill(daemon, 'SIGKILL'); } catch { /* gone */ }
   }
 }
 
@@ -242,6 +261,7 @@ async function main(): Promise<void> {
     mkdirSync(process.env.TMPDIR, { recursive: true });
     mkdirSync(join(root, 'home', '.knowledge-graph'), { recursive: true });
     await numberWithoutAddress(root);
+    await heldDatabase();
   } finally {
     for (const s of starts) await stop(s);
     await fake.close();
