@@ -323,6 +323,8 @@ const MORE_LINES: [string, string, string[]][] = [
   ['E-13', "grep 'x$' f; git push", ['push']],
   ['E-13', 'echo "cost $"; git push', ['push']],
   ['E-14', 'git push; cat <<E\nhello', ['push']],
+  ['E-2', "x=$(cat <<''\n)\ngit push", ['push']],
+  ['E-2', 'echo "$(cat <<\'\'\n)"\ngit push', ['push']],
 ];
 
 /** E-15, and `<<-` and two texts inside `$(...)`. No table rows: the bash 3.2 of macOS ends a `$(...)` at a `)` inside a text. */
@@ -491,9 +493,30 @@ async function partGHook(): Promise<void> {
   }
 }
 
+/** E-16 through the script `setup-hooks.sh` writes: each refused line reaches kg. `kg` on PATH runs this source. */
+function partGScript(): void {
+  console.error('\n📋 Part G: the refusal through the installed script');
+  const fx = makePrProject({ prefix: 'kg-here-hook-' });
+  try {
+    const set = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: fx.root, encoding: 'utf-8' });
+    if (set.status !== 0) throw new Error(`setup-hooks.sh failed: ${(set.stderr || set.stdout).slice(-400)}`);
+    const bin = join(fx.home, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeExe(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" --import "${join(ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')}" "${join(ROOT, 'src', 'cli.ts')}" "$@"\n`);
+    for (const rest of MAY) {
+      const input = JSON.stringify({ session_id: 'H1', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: fx.root, tool_input: { command: BEHIND + rest } });
+      const r = spawnSync('bash', [join(fx.root, '.claude', 'hooks', 'kg-pr-gate.sh')], { cwd: fx.root, input, encoding: 'utf-8', env: { ...process.env, HOME: fx.home, PATH: `${bin}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: fx.root } });
+      check(r.status === 2 && r.stderr.split('\n').includes(NO_END_LINE), `E-16: the installed script refuses ${JSON.stringify(rest)}`, `${r.status} ${r.stderr.slice(0, 200)}`);
+    }
+  } finally {
+    fx.cleanup();
+  }
+}
+
 partA();
 try { partG(); } catch (e) { check(false, 'R-1: part G ran', (e as Error).stack ?? String(e)); }
 try { await partGHook(); } catch (e) { check(false, 'R-8: the hook part ran', (e as Error).stack ?? String(e)); }
+try { partGScript(); } catch (e) { check(false, 'R-8: the script part ran', (e as Error).stack ?? String(e)); }
 try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
 try { await partC(); } catch (e) { check(false, 'R-4: part C ran', (e as Error).stack ?? String(e)); }
 try { await partD(); } catch (e) { check(false, 'R-6: part D ran', (e as Error).stack ?? String(e)); }
