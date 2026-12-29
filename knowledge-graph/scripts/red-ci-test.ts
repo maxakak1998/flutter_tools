@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 import { makeGoodPacketCopy, makePrProject, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { writeExe } from './fixtures/exe.js';
-import { ciCommandTemplate, ciRunNumber, loadLedger, proofState, recordId, splitCommand, type RunRecord } from '../src/pr/evidence.js';
+import { ciAskTemplate, ciCommandTemplate, ciRunNumber, loadLedger, proofState, recordId, splitCommand, type RunRecord } from '../src/pr/evidence.js';
 import { checkCoverage } from '../src/pr/coverage.js';
 
 let passed = 0;
@@ -193,6 +193,7 @@ console.error('\n== E-13, E-14, E-16: the form of the command and of the answer 
   // `evidence run` refuses a machine path, so the form with a path of gh is checked on the command reader itself
   const path = '/opt/bin/gh -R o/r run view --exit-status 123';
   assert(ciRunNumber(path) === '123' && ciCommandTemplate(path) === '/opt/bin/gh -R o/r run view --exit-status <run id>', 'E-13: a path of gh, options in front and behind: the number is found and replaced where it stands', `${ciRunNumber(path)} ${ciCommandTemplate(path)}`);
+  assert(ciAskTemplate(path) === '/opt/bin/gh run view <run id> --exit-status --json headSha,conclusion -R o/r', 'R-4: the command that asks for the result keeps the path of gh', String(ciAskTemplate(path)));
 }
 {
   const g = await ciPacket('kg-red-ci-forms-');
@@ -252,6 +253,27 @@ console.error('\n== E-15: the line of rerun, word for word ==');
       record(g, one('success', h), said);
       retire(g, m[2]);
       assert(rowPasses(g), `E-15: ${name}: proven after the green answer and that one retire`, show(g));
+    }
+  } finally { g.cleanup(); }
+}
+
+console.error('\n== R-4: a proof that gh itself ended with another exit code ==');
+{
+  const g = await ciPacket('kg-red-ci-exit-');
+  try {
+    const h = head(g);
+    const asked = 'gh run view <run id> --exit-status --json headSha,conclusion';
+    for (const [name, answer, command, retired] of [
+      ['a red run without --json', 'X main kg-ci - 123', cmd(123, ''), true],
+      ['a red run with --json', one('failure', h), cmd(123), false],
+    ] as [string, string, string[], boolean][]) {
+      retireCi(g);
+      g.env.GH_EXIT = '1';
+      const x = record(g, answer, command);
+      delete g.env.GH_EXIT;
+      const rr = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
+      const want = `then kg change evidence run --row EV-2 -- ${asked}${retired ? `, then kg change evidence retire ${x.rec.id} --reason TEXT` : ''}\n`;
+      assert(rr.status === 0 && `${rr.out}\n`.includes(want), `R-4: ${name}, exit 1: rerun names the CI run that is still needed`, `${rr.status} ${text(rr)}`);
     }
   } finally { g.cleanup(); }
 }
