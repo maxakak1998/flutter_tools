@@ -337,6 +337,62 @@ async function partD(): Promise<void> {
     c = await run(['pr', 'tick', 'T-4.1'], sid);
     assert(c.status === 0 && !(c.stderr ?? '').includes('warning:') && ticksOf(g)['T-4.1']?.steps_open !== true, 'E-4: a tick with a daemon records no open step and prints no warning', (c.stdout ?? '') + (c.stderr ?? ''));
   } finally { await d.stop(); g.cleanup(); }
+  await emptiedBox();
+}
+
+/** A box emptied in the task file takes its tick back at the next step sync, with or without a daemon (Epic knowle-jypwxik, R-4). */
+async function emptiedBox(): Promise<void> {
+  const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
+  const { readBoard } = await import('../src/board/reader.js');
+  const g = await makeGoodPacketCopy();
+  let d = await startTempDaemon(g.root);
+  let running = true;
+  try {
+    await syncSteps(await opened(g, d.sessionId), d.sessionId); // seven closed steps
+    const closedInSync = (tid: string) => readdirSync(join(g.kgDir, 'sync', 'chunks')).some(f => { try { const j = JSON.parse(readFileSync(join(g.kgDir, 'sync', 'chunks', f), 'utf-8')); return j.issue_ref === `${g.beadRef}/${g.id}/${tid}` && j.issue_status === 'closed'; } catch { return false; } });
+    const wait = async (done: () => boolean) => { const end = Date.now() + 10_000; while (!done() && Date.now() < end) await new Promise(res => setTimeout(res, 250)); }; // the exporter writes after its debounce
+    await wait(() => closedInSync('T-4.1') && closedInSync('T-3.2'));
+    await d.stop(); running = false;
+    writeFileSync(join(g.home, '.knowledge-graph', 'registry.json'), JSON.stringify({ version: 1, projects: { [g.root]: { name: 'steps', path: g.root, id: 'steps' } } }));
+    const board = async (tid: string) => {
+      const b = (await readBoard({ home: g.home })).beads.find(x => x.ref === g.beadRef)!;
+      return { closed: b.steps.find(x => x.ref.endsWith(`/${tid}`))?.closed, listed: b.steps.filter(x => x.closed).length, k: b.k };
+    };
+    const tick = { at: new Date().toISOString(), diff_hash: 'x', served: {} };
+    const write = (ticks: Record<string, unknown>) => { const f = join(g.dir, 'packet.json'); writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf-8')), ticks })); };
+    const empty = (tid: string) => writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace(`- [x] [${tid}]`, `- [ ] [${tid}]`));
+    const sync = () => runCli(['pr', 'todo', 'sync'], g.root, { ...g.env, CLAUDE_CODE_SESSION_ID: d.sessionId });
+    write({ 'T-3.2': tick, 'T-4.1': tick, 'T-9.9': tick });
+    const good = readFileSync(todo(g), 'utf-8');
+    empty('T-4.1');
+    writeFileSync(todo(g), `${readFileSync(todo(g), 'utf-8').trimEnd()}\n- [ ] a task line without an id\n`);
+    await sync();
+    assert(Object.keys(ticksOf(g)).sort().join() === 'T-3.2,T-4.1,T-9.9', 'E-4: a line the linter rejects: no entry is removed', JSON.stringify(ticksOf(g)));
+    writeFileSync(todo(g), good);
+    empty('T-4.1');
+    const c = await sync();
+    assert(c.status === 2 && c.stderr.includes('not synced') && !ticksOf(g)['T-4.1'], 'E-4: no daemon: the entry of the emptied box is removed and the command ends as before', `${c.status} ${c.stderr} ${JSON.stringify(ticksOf(g))}`);
+    assert(JSON.stringify([ticksOf(g)['T-3.2'], ticksOf(g)['T-9.9']]) === JSON.stringify([tick, tick]), 'E-5: the other entries, also one of a task the file no longer holds, are as before', JSON.stringify(ticksOf(g)));
+    let b = await board('T-4.1');
+    assert(b.closed === true, 'E-4: no daemon: the closed step bead is still shown as done', JSON.stringify(b));
+    d = await startTempDaemon(g.root); running = true;
+    await sync();
+    await wait(() => !closedInSync('T-4.1'));
+    b = await board('T-4.1');
+    assert(b.closed === false && b.listed === 6 && b.k === 6, 'E-6: a second sync with a daemon reopens the step: not in the list as done, not in the count', JSON.stringify(b));
+    write({ 'T-3.2': tick, 'T-9.9': tick });
+    empty('T-3.2');
+    await sync();
+    await wait(() => !closedInSync('T-3.2'));
+    b = await board('T-3.2');
+    assert(Object.keys(ticksOf(g)).join() === 'T-9.9' && b.closed === false && b.listed === 5 && b.k === 5, 'R-4: with a daemon the emptied box removes the entry and the step leaves the list and the count', `${JSON.stringify(ticksOf(g))} ${JSON.stringify(b)}`);
+    // a sync that opened the packet before another process ticked the task: that fresh entry is not its to remove
+    const stale = await opened(g, d.sessionId); // the box of T-3.2 is empty here
+    writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [ ] [T-3.2]', '- [x] [T-3.2]'));
+    write({ 'T-3.2': tick, 'T-9.9': tick });
+    await syncSteps(stale, d.sessionId);
+    assert(Object.keys(ticksOf(g)).sort().join() === 'T-3.2,T-9.9', 'R-4: a tick made after the sync opened the packet stays', JSON.stringify(ticksOf(g)));
+  } finally { if (running) await d.stop(); g.cleanup(); }
 }
 
 /** Part K (Epic knowle-z2lrhvq, R-8): dropping a packet or the steps of an Epic needs the person's drop consent; every case runs `kg change abandon`. */
