@@ -7,7 +7,7 @@ import { getSetting } from './settings.js';
 import { packetDiffHash } from './diff-hash.js';
 import { readBead } from './bead.js';
 import { packetHash } from './gate.js';
-import { writePacket, type Opened } from './packet-store.js';
+import { updatePacket, type Opened } from './packet-store.js';
 import { latestAfter } from './person-prompt.js';
 import { replyAnswer } from '../approvals/words.js';
 
@@ -33,7 +33,6 @@ export async function recordReview(o: Opened, rootSession: string, sessionId: st
   if (ph !== p.handed_over.packet_hash || dh !== p.handed_over.diff_hash) {
     throw new ReviewRefusal(`the packet or the diff changed since the hand-over | fix: kg change export again, show the person the new message, then kg change review --person`);
   }
-  p.review = { words: rec.words, at: rec.at, sha256: rec.sha256, packet_hash: ph, diff_hash: dh };
-  writePacket(o.dir, p);
+  updatePacket(o.dir, d => { d.review = { words: rec.words, at: rec.at, sha256: rec.sha256, packet_hash: ph, diff_hash: dh }; });
   return { words: rec.words, at: rec.at };
 }

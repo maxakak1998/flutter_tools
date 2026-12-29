@@ -3,8 +3,9 @@
  * file per mode file (the bead's excepted). Lookup by id or by branch; creation; and
  * openPacket, which every packet-reading command uses (C4 adds the parsed model, C5 K2).
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { basename, join } from 'path';
+import { takeLock } from '../activity-log.js';
 import { git, diffHash, headBranch, sha256Hex } from './diff-hash.js';
 import { applyEpicGoal, hasSessionGoal } from './epic-goal.js';
 import { renderSkeleton, epicText } from './render.js';
@@ -73,6 +74,39 @@ export function writePacket(dir: string, p: PacketJson): void {
   const tmp = join(dir, `${PACKET_FILE}.${process.pid}.tmp`);
   writeFileSync(tmp, `${JSON.stringify(p, null, 2)}\n`);
   renameSync(tmp, join(dir, PACKET_FILE)); // atomic: a reader never sees half a file
+}
+
+export const PACKET_LOCK = '.packet.lock';
+const LOCK_WAIT_MS = 10_000;
+
+/** Run `fn` while this process holds the packet's lock. `fn` never takes it again. */
+export function withPacketLock<T>(dir: string, fn: () => T): T {
+  const lock = join(dir, PACKET_LOCK);
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    accessSync(dir, constants.W_OK); // a missing or read-only folder is an error at once, not a wait
+    if (takeLock(lock)) break;
+    if (Date.now() > deadline) {
+      let pid = 'unknown';
+      try { pid = readFileSync(lock, 'utf-8').trim(); } catch { /* released just now */ }
+      throw new Error(`packet ${basename(dir)} is locked by another kg command (process ${pid}) | fix: run the command again; if no kg command runs, delete ${lock}`);
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  }
+  try { return fn(); } finally { rmSync(lock, { force: true }); }
+}
+
+/**
+ * The one way to change an existing packet.json: under the lock, `change` gets the packet as it is on disk now and sets
+ * only its own fields; `false` writes nothing. Do slow work (git, the daemon, a model, a command) before, not inside.
+ */
+export function updatePacket(dir: string, change: (p: PacketJson) => boolean | void): PacketJson {
+  return withPacketLock(dir, () => {
+    const p = readPacket(dir);
+    p.mode = 'full'; // as every opened packet has it
+    if (change(p) !== false) writePacket(dir, p);
+    return p;
+  });
 }
 
 export interface PacketEntry { id: string; dir: string; packet: PacketJson | null; error: string | null }
@@ -228,15 +262,16 @@ export interface RebindInput {
 export function rebindPacket(i: RebindInput): { packet: PacketJson; matched: boolean } {
   const claim = listPackets(i.kgDir).find(e => e.packet?.branch === i.branch && e.id !== i.packet.id);
   if (claim) throw new PacketLookupError(`branch ${i.branch} already has packet ${claim.id}`, 'ambiguous');
-  const p = i.packet;
-  const target = i.target ?? p.target;
+  const target = i.target ?? i.packet.target;
   const hash = diffHash(i.root, i.remote, target, { head: i.branch }).hash; // plain-diff-hash: a new packet has no hand-over
-  const matched = p.origin_diff_hashes.includes(hash);
-  p.rebinds.push({ at: new Date().toISOString(), from: p.branch, to: i.branch, target, diff_hash: hash, matched });
-  p.branch = i.branch;
-  p.target = target;
-  writePacket(i.dir, p);
-  return { packet: p, matched };
+  let matched = false;
+  const packet = updatePacket(i.dir, p => {
+    matched = p.origin_diff_hashes.includes(hash);
+    p.rebinds.push({ at: new Date().toISOString(), from: p.branch, to: i.branch, target, diff_hash: hash, matched });
+    p.branch = i.branch;
+    p.target = target;
+  });
+  return { packet, matched };
 }
 
 export interface RefreshInput {
@@ -265,9 +300,8 @@ export function refreshBead(i: RefreshInput): RefreshResult {
   const p = i.packet;
   const ref = p.bead.ref;
   const now = epicCriterionHashes(i.set, i.bead);
-  if (p.bead.version > i.bead.version) {
-    return { exit: 1, lines: [`packet ${p.id} is at v${p.bead.version} but bead ${ref} reads v${i.bead.version} | fix: run where the background program holds the bead, or kg sync import`], info: [] };
-  }
+  const older = (onDisk: number): RefreshResult => ({ exit: 1, lines: [`packet ${p.id} is at v${onDisk} but bead ${ref} reads v${i.bead.version} | fix: run where the background program holds the bead, or kg sync import`], info: [] });
+  if (p.bead.version > i.bead.version) return older(p.bead.version);
   if (now.duplicates.length) {
     return { exit: 1, lines: [`bead ${ref} has the criterion id ${now.duplicates.join(', ')} twice | fix: give each criterion of the Epic its own id, then refresh`], info: [] };
   }
@@ -298,10 +332,18 @@ export function refreshBead(i: RefreshInput): RefreshResult {
     if (rest.length) lines.push(`not cited: ${rest.join(', ')}`);
   }
   const info: string[] = [];
+  // the version on disk decides: another command may have moved the packet on since `i.packet` was read
+  let newer = 0;
   if (!unchanged || !old) {
-    p.bead = { ref, version: i.bead.version, content_sha256: i.bead.contentSha256, items: now.items };
-    writePacket(i.dir, p);
+    updatePacket(i.dir, d => {
+      if (d.bead.version > i.bead.version) { newer = d.bead.version; return false; }
+      d.bead = { ref, version: i.bead.version, content_sha256: i.bead.contentSha256, items: now.items };
+    });
+  } else {
+    const onDisk = readPacket(i.dir).bead.version;
+    if (onDisk > i.bead.version) newer = onDisk;
   }
+  if (newer) return older(newer);
   if (!unchanged || !hasSessionGoal(i.kgDir, i.sessionId)) {
     for (const l of applyEpicGoal({ kgDir: i.kgDir, sessionId: i.sessionId, bead: i.bead, set: i.set, scope: p.scope, packet: p.id })) (l.startsWith('info:') ? info : lines).push(l);
   }

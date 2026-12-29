@@ -9,7 +9,7 @@ import { join, relative, resolve, isAbsolute, dirname } from 'path';
 import { artifactsDir, readArtifactList } from '../artifacts.js';
 import { diffHash, packetDiffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { formatViolation, runLint, fullTemplateCheck, checkStructure, projectRefPrefix, idKindsOf, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
-import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, readPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
+import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, updatePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
 import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
@@ -523,18 +523,22 @@ function applyEdits(list: RecordEdit[], sessionId: string | undefined): string[]
   const out: string[] = [];
   for (const e of [...list].sort((x, y) => x.at - y.at)) {
     try {
-      const packet = readPacket(e.dir);
       if (e.kind === 'withdraw') {
-        if (!packet.handed_over?.ready?.at) continue;
-        packet.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' };
-        packet.handed_over.draft = true;
-        writePacket(e.dir, packet);
+        let withdrawn = false;
+        updatePacket(e.dir, packet => {
+          if (!packet.handed_over?.ready?.at) return false;
+          packet.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' };
+          packet.handed_over.draft = true;
+          withdrawn = true;
+        });
+        if (!withdrawn) continue;
         appendActivity(join(e.kgDir, 'activity.log'), { ts: new Date().toISOString(), session: sessionId || 'unknown', event: 'pr_ready_withdrawn', packet: e.id, command: e.command });
         out.push(`kg-pr-gate: ${e.id} is back to draft: its ready hand-over is withdrawn`);
       } else {
-        packet.handed_over.ready = { at: new Date().toISOString(), diff_hash: e.diffHash, packet_hash: e.packetHash };
-        packet.handed_over.draft = false;
-        writePacket(e.dir, packet);
+        updatePacket(e.dir, packet => {
+          packet.handed_over.ready = { at: new Date().toISOString(), diff_hash: e.diffHash, packet_hash: e.packetHash };
+          packet.handed_over.draft = false;
+        });
         out.push(`kg-pr-gate: ${e.id} is marked ready: its ready record is written for diff ${short(e.diffHash)}`);
       }
     } catch { /* unreadable packet: the next ready export corrects it */ }
@@ -632,8 +636,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         try {
           let hash = '';
           if (h.head) { try { hash = diffHash(root, remote, h.packet.target, { head: h.head }).hash; } catch { /* recorded without a hash */ } } // plain-diff-hash: a gate-skip record: recorded, never judged
-          h.packet.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash });
-          writePacket(h.dir, h.packet);
+          h.packet = updatePacket(h.dir, p => { p.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash }); });
           // a skipped mark-ready is still the real mark-ready: the ready record follows it, so S3 guards the pushes after it
           if (hash && (act.kind === 'ready' || (act.kind === 'open' && !act.draft))) edits.push({ kind: 'ready', at: act.index, kgDir: project.kgDir, dir: h.dir, id: h.packet.id, diffHash: hash, packetHash: h.packet.handed_over?.packet_hash ?? '' });
         } catch { /* an unwritable packet: the activity line still records it */ }

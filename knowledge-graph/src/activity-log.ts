@@ -45,7 +45,7 @@ function lockState(lock: string): 'free' | 'live' | 'dead' {
  * Takes the rotation lock, removing one left by a dead owner. Removal happens under
  * `<lock>.break`: two removers would else delete each other's new lock.
  */
-function takeLock(lock: string): boolean {
+export function takeLock(lock: string): boolean {
   if (linkLock(lock)) return true;
   if (lockState(lock) === 'live') return false;
   const guard = `${lock}.break`;

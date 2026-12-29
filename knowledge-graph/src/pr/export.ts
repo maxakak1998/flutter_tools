@@ -11,7 +11,7 @@ import { actorBase, cliSessionId, resolveRoot } from '../session-store.js';
 import { syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
 import { getSetting } from './settings.js';
-import { ensureAccountFile, openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
+import { ensureAccountFile, openPacket, OpenError, updatePacket, type Opened, type PacketJson } from './packet-store.js';
 import { changeCommits } from './diff-hash.js';
 import { packetHash, runGate } from './gate.js';
 import { reviewLine } from './status.js';
@@ -115,7 +115,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
     answers = parsed.urls;
   }
   // 7.8 step 1: record the address first (E6 then accepts only it)
-  if (eo.url && eo.url !== o.packet.change.url) { o.packet.change = { url: eo.url, opened_at: at }; writePacket(o.dir, o.packet); }
+  if (eo.url && eo.url !== o.packet.change.url) { const url = eo.url; o.packet = updatePacket(o.dir, p => { p.change = { url, opened_at: at }; }); }
   // a packet made before the account file existed gets it now (the gate below then reports it as unfilled)
   if (ensureAccountFile(o)) info.push(`info: ${o.set.set.account}.md did not exist and was written from the template`);
   // step 2: the computed parts of the evidence file
@@ -127,8 +127,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
       const m = matchAnswers(answers, linkedFiles(bodyFiles(o, loadLedger(o.dir).records)), at);
       info.push(...m.info);
       const names = new Set(m.records.map(r => r.file_name));
-      o.packet.uploads = [...(o.packet.uploads ?? []).filter(u => !names.has(u.file_name)), ...m.records];
-      writePacket(o.dir, o.packet);
+      o.packet = updatePacket(o.dir, p => { p.uploads = [...(p.uploads ?? []).filter(u => !names.has(u.file_name)), ...m.records]; });
     } else info.push('info: uploads: the remote is not a known GitLab host; the answers are not read');
   }
   // step 3: the gate; a violation stops a ready export
@@ -139,8 +138,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   const ph = packetHash(o, bead?.contentSha256 ?? null);
   const dh = gate.diff?.hash ?? '';
   // step 6: record the hashes; no export touches handed_over.ready (S3 compares against it): the gate hook writes it when it lets a mark-ready through
-  o.packet.handed_over = { head: gate.diff ? changeCommits(gate.diff).head : '', at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready: o.packet.handed_over.ready };
-  writePacket(o.dir, o.packet);
+  o.packet = updatePacket(o.dir, p => { p.handed_over = { head: gate.diff ? changeCommits(gate.diff).head : '', at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready: p.handed_over.ready }; });
   const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} recorded for ${o.packet.id}`];
   const rl = reviewLine(o.packet);
   if (rl) lines.push(rl);

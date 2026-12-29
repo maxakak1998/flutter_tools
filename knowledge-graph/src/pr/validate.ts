@@ -12,7 +12,8 @@ import { basename, dirname, join } from 'path';
 import { changedPaths, changeToCheck, git, NothingToCheckError, proofHead, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
 import { impactFacts, verdictAnswerLine } from './module-impact.js';
 import { fullTemplateCheck, runLint } from './lint.js';
-import { openPacket, OpenError, writePacket, type Opened } from './packet-store.js';
+import { openPacket, OpenError, updatePacket, type Opened } from './packet-store.js';
+import { readBead } from './bead.js';
 import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
 import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
@@ -281,6 +282,19 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   let o: Opened;
   try { o = await openPacket({ root: v.root, packetId: v.packetId, sessionId: v.sessionId, userFile: v.userFile, env: v.env, parse: true, check: fullTemplateCheck }); }
   catch (e) { if (e instanceof OpenError) return { exitCode: e.exitCode, lines: e.lines, info: e.notes }; throw e; }
+  // the fingerprint of the text this check judges, taken before anything slow: the verdict carries this one
+  const beadAtStart = o.model?.bead ?? null;
+  const startHash = packetHash(o, beadAtStart?.contentSha256 ?? null);
+  /** After a question is built: the line that stops the check because the text is no longer the one above, else null. */
+  const textChanged = async (): Promise<string | null> => {
+    let sha: string | null = null;
+    if (beadAtStart) {
+      const now = (await readBead(o.project, o.packet.bead.ref, v.sessionId)).bead;
+      if (!now) return `validate: bead ${o.packet.bead.ref} could not be read again, so kg cannot tell whether the text of packet ${o.packet.id} changed; nothing was saved | fix: kg change validate`;
+      sha = now.contentSha256;
+    }
+    return packetHash(o, sha) === startHash ? null : `validate: the text of packet ${o.packet.id} changed since this command read it; nothing was saved | fix: kg change validate`;
+  };
   const info = [...o.notes];
   const name = o.set.set.step_prompts.validate;
   const out = name ? o.set.roles[name]?.output : undefined;
@@ -348,6 +362,8 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     try {
       if (table) {
         prompt = firstQuestion(o);
+        const stop = await textChanged();
+        if (stop) return { exitCode: 2, lines: [stop], info };
         const empty = mkdtempSync(join(tmpdir(), 'kg-effects-')); // no file of the change is in reach of the first run
         const began = Date.now();
         try {
@@ -364,6 +380,8 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
         // the question is built after the copy, from what the copy step found, so every path it names exists and matches its record
         try { prompt = question(copy.dir, effects.length ? [EFFECTS_HEADER, ...effects.map(e => `${e.number} ${e.requirement}: ${e.text}`)] : undefined); }
         catch (e) { return couldNotCopy(e); }
+        const stop = await textChanged();
+        if (stop) return { exitCode: 2, lines: [stop], info };
         checked = await ask({
           question: prompt, again: 'Answer again, in the required format only.', prefix: '', timeoutMs, start: start(copy.dir),
           read: answer => {
@@ -390,27 +408,28 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     if (ac.signal.aborted) return { exitCode: 130, lines: ['interrupted'], info };
     const status = parsed ? tighten(parsed, out) : 'error';
     const finishedAt = (v.now?.() ?? new Date()).toISOString();
-    const beadSha = o.model?.bead?.contentSha256 ?? null;
     const vName = o.set.set.validation_file;
     const vPath = join(o.dir, `${vName}.md`);
     const text = parsed ? `${parsed.text.trimEnd()}\n` : '';
     const verdict = {
       schema: 'kg-pr-verdict/1', status, model_status: parsed?.model_status ?? '', mode: o.packet.mode,
-      diff_hash: diff.hash, packet_hash: packetHash(o, beadSha), producer: 'runner', runner: run.resolved.name,
+      diff_hash: diff.hash, packet_hash: startHash, producer: 'runner', runner: run.resolved.name,
       launcher: run.resolved.launcher_program, model: run.resolved.model, overrides: settings.overrides,
       kg_version: getRuntimeVersion(), prompt_sha256: sha256Hex(prompt), started_at: startedAt, finished_at: finishedAt,
       requirements: (parsed?.requirements ?? []).map(r => ({ id: r.id, result: r.result, reason: r.reason })),
       issues: parsed?.issues ?? [], missing_evidence: parsed?.missing_evidence ?? [], error,
     };
-    // a stale text never sits beside a new verdict (index deviation 12)
-    if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
-    // every verdict is kept: one line per finished check, with the full answer; repeatNotice counts its fails, and no command reads it as a verdict (knowle-nj1tn3i, knowle-28ctmpl)
-    appendFileSync(join(o.dir, 'verdicts.jsonl'), `${JSON.stringify({ ...verdict, answer, effects, kg_commit: reviewBuildCommit(defaultOwnPackageDir()) })}\n`);
-    writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
-    if (parsed) {
-      o.packet.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
-      writePacket(o.dir, o.packet);
-    }
+    const line = `${JSON.stringify({ ...verdict, answer, effects, kg_commit: reviewBuildCommit(defaultOwnPackageDir()) })}\n`;
+    // one lock for the text, the verdict and the stamp: two checks that end together cannot mix them
+    updatePacket(o.dir, p => {
+      // a stale text never sits beside a new verdict (index deviation 12)
+      if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
+      // every verdict is kept: one line per finished check, with the full answer; repeatNotice counts its fails, and no command reads it as a verdict (knowle-nj1tn3i, knowle-28ctmpl)
+      appendFileSync(join(o.dir, 'verdicts.jsonl'), line);
+      writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
+      if (!parsed) return false;
+      p.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
+    });
     const head = `validation ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened, 7.7)` : ''}: runner ${run.resolved.name} via ${run.resolved.launcher_program}, model ${run.resolved.model}, ${Math.round(run.durationMs / 1000)} s`;
     const again = repeatNotice(o);
     const lines = [head, ...(listed?.value ? [`effect list: ${effects.length} effects in ${listSeconds} s`] : []), parsed ? `wrote ${vPath} and verdict.json` : `no ${vName}.md: ${error?.code} (${error?.message}); verdict.json records it`,
