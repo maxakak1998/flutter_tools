@@ -563,6 +563,22 @@ async function otherRepositories(): Promise<void> {
       assert(named.code === 0 && !c.armed(), `E-33: ${short(lead)}, by this change's address: free`, show(named));
     }
 
+    console.error('\n📋 E-34: a `..` behind a link means one folder to the shell and another to git');
+    {
+      mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+      const into = join(other, 'into-here');
+      symlinkSync(join(c.g.root, 'sub'), into);
+      for (const lead of [`cd ${into}/.. && `, `cd ${into}; cd ..; `]) {
+        const r = await c.at(`${lead}${gh} && ${c.push}`);
+        assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-34: ${short(lead)}: the push is judged and the record stays`, show(r));
+        const x = await skipped(`export ${skip}; ${lead}gh pr ready 1`);
+        assert(x.bypass === 0 && !x.ready, `E-34: ${short(lead)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+      }
+      const plain = await c.at(`cd ${c.g.root}/sub/.. && ${gh} && ${c.push}`);
+      assert(plain.code === 0 && !c.armed(), 'E-34: `..` without a link: free', show(plain));
+      unlinkSync(into);
+    }
+
     console.error('\n📋 E-32: what kg cannot tell lets no command pass that is judged (R-15)');
     {
       const aside = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-32-'))); trash(aside);

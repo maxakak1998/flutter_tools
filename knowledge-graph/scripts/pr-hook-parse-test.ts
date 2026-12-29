@@ -8,7 +8,7 @@
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
-import { resolveFolder } from '../src/pr/gate-target.js';
+import { resolveFolder, sameFolder } from '../src/pr/gate-target.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync, symlinkSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
@@ -78,7 +78,7 @@ function partD(): void {
   ];
   const here = ROOT.replace(/\/$/, '');
   /** Can the hook tell the folder of the push: the flag of its line, and each folder moved through is there. */
-  const told = (c: string): boolean => { const a = acts(c).find(x => x.kind === 'push'); return !!a && a.told.folder && a.moves.every(d => existsSync(d.startsWith('/') ? d : `${here}/${d}`)); };
+  const told = (c: string): boolean => { const a = acts(c).find(x => x.kind === 'push'); return !!a && a.told.folder && a.moves.every(d => sameFolder(here, d)); };
   for (const [c, want] of known) check(dirOf(c) === want, `R-7: ${c}: folder ${want ?? 'of the hook'}`, String(dirOf(c)));
   for (const c of ['pushd && git push', 'pushd +1 && git push', 'pushd -n wt && git push', 'popd && git push', 'pushd wt && popd +0 && git push', 'popd; cd sub && git push', '(popd) || pushd && git push']) {
     check(!acts(c).find(a => a.kind === 'push')!.told.folder, `R-14: ${c}: a folder kg cannot tell`, show(c));
@@ -162,6 +162,8 @@ function partG(): void {
   writeExe(join(bin, 'gh'), `#!/bin/sh\nprintf '%s|%s|%s\\n' "$(pwd -P)" "$GH_REPO" "$*" > "${log}"\n`);
   symlinkSync(other, join(base, 'linkother'));
   symlinkSync(here, join(base, 'linkhere'));
+  mkdirSync(join(here, 'sub'));
+  symlinkSync(join(here, 'sub'), join(other, 'into'));
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
   delete env.GH_REPO;
   const mine = 'acme/app', theirs = 'acme/other';
@@ -170,7 +172,8 @@ function partG(): void {
     `env cd ${other} && `, `cd ${other}; env cd ${here} && `, `cd ${other}; nohup cd ${here}; `, `cd ${other}; command cd ${here} && `,
     `cd ${join(base, 'linkother')} && `, `cd ${join(base, 'linkhere')} && `, `(cd ${other}; true); `, `cd ${other}; (cd ${here}; true); `, `case x in x) (true);; esac; `,
     `for i in 1; do while false; do true; done; cd ${other}; done; `,
-    `time ( cd ${other} ); `, `cd ${other}; time ( cd ${here} ); `, `cd ${other}; sudo -n cd ${here}; `, `cd ${other}; { cd ${here}; }; `, `cd ${other}; if false; then cd ${here}; fi; `];
+    `time ( cd ${other} ); `, `cd ${other}; time ( cd ${here} ); `, `cd ${other}; sudo -n cd ${here}; `, `cd ${other}; { cd ${here}; }; `, `cd ${other}; if false; then cd ${here}; fi; `,
+    `cd ${other}/into/.. && `, `cd ${other}/into; cd ..; `, `cd ${here}/sub/.. && `];
   const repos: Array<[string, string]> = [['', ''], ['', ` -R ${theirs}`], ['', ` -R ${mine} -R ${theirs}`], ['', ` -R ${theirs} -R ${mine}`], [`GH_REPO=${theirs} `, ''],
     [`export GH_REPO=${theirs} && `, ''], [`GH_REPO=${theirs}; export GH_REPO; `, ''], [`export GH_REPO=${mine}; GH_REPO=${theirs}; `, ''], [`declare -x GH_REPO=${theirs}; `, ''],
     [`export GH_REPO=${mine} && unset GH_REPO && `, ''], [`env GH_REPO=${theirs} `, ''],
@@ -193,7 +196,7 @@ function partG(): void {
         const written = action?.dir ? resolve(here, action.dir) : here;
         const at = existsSync(written) ? realpathSync(written) : written;
         // the question of the hook (R-7): a repository the command names, else GH_REPO, else the folder; what cannot be told is another one
-        const inPlace = !!action && action.told.folder && action.moves.every(d => existsSync(d.startsWith('/') ? d : `${here}/${d}`)) && at === here;
+        const inPlace = !!action && action.told.folder && action.moves.every(d => sameFolder(here, d)) && at === here;
         const says = !!action && (action.named ? action.named === mine : action.told.repo && (action.repo ? action.repo === mine : inPlace));
         lines++;
         if (says && truth) agreed++;

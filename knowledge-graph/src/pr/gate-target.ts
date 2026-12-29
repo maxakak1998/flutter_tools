@@ -9,7 +9,7 @@
  */
 import { mkdtempSync, realpathSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, resolve } from 'path';
+import { isAbsolute, join, resolve } from 'path';
 import { git } from './diff-hash.js';
 import { currentBranch, listPackets, type PacketEntry } from './packet-store.js';
 
@@ -19,6 +19,14 @@ export function gitPath(cwd: string, arg: string, timeoutMs?: number): string | 
   if (r.status !== 0 || !r.stdout.trim()) return null;
   // git answers a relative path from the real folder: a `cwd` reached over a link must not be the base
   try { return realpathSync(resolve(realpathSync(cwd), r.stdout.trim())); } catch { return null; }
+}
+
+/**
+ * A path written after `cd`, read as the shell reads it (`..` takes back the word before it, then links) and as git and the file
+ * system do (each link first): true when both are there and mean one folder (knowle-d1pphpc R-14).
+ */
+export function sameFolder(cwd: string, path: string): boolean {
+  try { return realpathSync(resolve(cwd, path)) === realpathSync.native(isAbsolute(path) ? path : `${cwd}/${path}`); } catch { return false; }
 }
 
 /** `owner/name` (or a GitLab group path) of a remote URL, a --repo value or a change address's repository part, lower-cased. */
