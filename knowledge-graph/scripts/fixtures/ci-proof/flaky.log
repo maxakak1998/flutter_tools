@@ -1,0 +1,9 @@
+# A made log of a green run with one flaky file: the lines are copied from `gh run view 52513412109 --log`. That run itself was red (LEFTOVER).
+suite	Run actions/checkout@v4	2026-12-29T11:44:15.2877236Z HEAD is now at 365fdf4 Merge 9a8401d157f4b67f1bc7bd0b105b5fef546a0086 into cea98e39eb40b862931877262954d6c726a671ff
+suite	Run the suite	2026-12-29T11:44:39.4637512Z SKIP scripts/regression-test.ts needs a real Ollama with bge-m3: it checks semantic dedup and similarity, which the fake embedder's near-orthogonal vectors cannot give
+suite	Run the suite	2026-12-29T11:44:52.8521127Z PASS scripts/actor-state-test.ts 13s 58/0
+suite	Run the suite	2026-12-29T11:49:58.9154728Z LEFTOVER scripts/checkpoint-loss-test.ts 1 folders, 0 processes: claude-kg-hooks-1001
+suite	Run the suite	2026-12-29T11:49:58.9755365Z FAIL scripts/checkpoint-loss-test.ts 174s -
+suite	Run the suite	2026-12-29T12:03:12.7541688Z PASS scripts/proof-truth-test.ts 41s 26/0
+suite	Run the suite	2026-12-29T12:10:07.6105292Z FLAKY scripts/checkpoint-loss-test.ts
+suite	Run the suite	2026-12-29T12:10:07.6107574Z WALL 1528s
