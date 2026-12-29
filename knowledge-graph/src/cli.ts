@@ -21,7 +21,7 @@ import { execSync, spawnSync } from 'child_process';
 import { discoverProject, worktreeFormatRefusal, worktreeWriteRefusal, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
 import { ensureDaemon } from './daemon-manager.js';
-import { CompactionRunningError, compactDatabase, compactMarkLine, databaseCheck, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
+import { CompactionRunningError, compactDatabase, compactMarkLine, databaseCheck, rebuildPaths, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireHooksInProject, forgetHookTargets, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
@@ -823,6 +823,13 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
   if (existsSync(walPath)) {
     rmSync(walPath, { recursive: true, force: true });
     console.log(`  Removed ${walPath}`);
+    removed = true;
+  }
+  // What a rebuild leaves beside the database: swap mark, new file, backup and its log
+  for (const p of rebuildPaths(dbPath)) {
+    if (!existsSync(p)) continue;
+    rmSync(p, { recursive: true, force: true });
+    console.log(`  Removed ${p}`);
     removed = true;
   }
   // The sync base map belongs to the database (team readiness, index decision 1)

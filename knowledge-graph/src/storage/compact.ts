@@ -3,17 +3,20 @@
  *
  * Why: kuzu refuses SET on the vector column, so updateChunk deletes and re-creates the row (`src/storage/kuzu.ts`
  * updateChunk, about 173 KB per rewrite) and the file never shrinks. On a copy, 1,187 MB rebuilt to 24.8 MB with every row.
- * The rebuild is EXPORT DATABASE, IMPORT DATABASE into a new file, then one atomic rename. It is slow (the import alone
- * took 53 s on that copy, the daemon's start wait is 15 s), so it runs in `kg compact`, its own process, under a mark
- * file that no daemon start honours while the rebuild runs.
+ * The rebuild is EXPORT DATABASE, IMPORT DATABASE into a new file, then a swap. It is slow (the import alone
+ * took 53 s on that copy, the daemon's start wait is 15 s), so a person runs it in `kg compact`, its own process, under a
+ * mark file that no daemon start honours while the rebuild runs. The store runs the same rebuild by itself after a failed
+ * save (`src/storage/kuzu.ts`).
  *
- * This module owns the mark (`compactMarkLine`, `writeCompactMark`), the rebuild (`compactDatabase`) and the two limits
- * the doctor's Database line uses.
+ * This module owns how kg opens a kuzu database (`openDatabase`), the mark of `kg compact` (`compactMarkLine`,
+ * `writeCompactMark`), the rebuild (`compactDatabase`), the swap and its mark (`finishSwap`) and the two limits the
+ * doctor's Database line uses.
  */
-import { existsSync, linkSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { closeSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
 import { dirname, join } from 'path';
-// kuzu is a native module: loaded only by compactDatabase, so the mark helpers cost nothing in the CLI and the hooks.
-import type { Connection, Database } from 'kuzu';
+// kuzu is a native module: loaded only by openDatabase, so the mark helpers cost nothing in the CLI and the hooks.
+import type { Connection, Database, QueryResult } from 'kuzu';
 
 /**
  * The doctor warns when the file is over BOTH limits. 100 MB: below it the file is cheap whatever its content. 250 KB a chunk:
@@ -23,7 +26,13 @@ import type { Connection, Database } from 'kuzu';
 export const COMPACT_WARN_MIN_BYTES = 100 * 1024 * 1024;
 export const COMPACT_WARN_BYTES_PER_CHUNK = 250 * 1024;
 
-const BUFFER_POOL_BYTES = 256 * 1024 * 1024;
+const DEFAULT_BUFFER_POOL_MB = 1024;
+
+/** Kuzu's default buffer pool is 80% of physical RAM, which a long-lived daemon will happily fill. */
+function bufferPoolBytes(): number {
+  const mb = parseInt(process.env.KG_KUZU_BUFFER_MB || '', 10);
+  return (Number.isFinite(mb) && mb > 0 ? mb : DEFAULT_BUFFER_POOL_MB) * 1024 * 1024;
+}
 
 /** Thrown by `ensureDaemon` (and the daemon's own start) while a `kg compact` rebuild holds the mark. */
 export class CompactionRunningError extends Error {
@@ -97,83 +106,204 @@ export async function countTableRows(conn: Connection): Promise<Record<string, n
 export interface CompactDeps {
   /** The row counter; a test replaces it to make the counts differ. */
   countRows?: (conn: Connection, which: 'old' | 'new') => Promise<Record<string, number>>;
+  /** Called after each step of the rebuild and of the swap; a test records them, or stops the work at one. */
+  step?: (name: string, conn?: Connection) => void | Promise<void>;
 }
 export type CompactResult =
   | { ok: true; oldBytes: number; newBytes: number; tables: number; backup: string }
   | { ok: false; reason: string };
 
-async function openWithVector(path: string): Promise<{ db: Database; conn: Connection }> {
-  const kuzu = await import('kuzu');
-  const db = new kuzu.Database(path, BUFFER_POOL_BYTES);
-  await db.init();
-  const conn = new kuzu.Connection(db);
-  await conn.init();
-  try { await run(conn, 'INSTALL vector'); } catch { /* already installed, or offline: LOAD decides */ }
-  await run(conn, 'LOAD EXTENSION vector');
-  return { db, conn };
-}
-const closeBoth = async (h: { db: Database; conn: Connection } | null): Promise<void> => {
+export interface KuzuHandle { db: Database; conn: Connection }
+
+export async function closeDatabase(h: KuzuHandle | null): Promise<void> {
   if (!h) return;
   try { await h.conn.close(); } catch { /* closing a failed connection */ }
   try { await h.db.close(); } catch { /* closing a failed database */ }
-};
+}
+
+/**
+ * The one way kg opens a kuzu database. Only kg's own `CHECKPOINT` statement saves: a failed one leaves the open
+ * `Database` with an emptied column (kuzu 0.11.3), so the engine must not save by itself, neither inside a commit nor
+ * in `close()`, or that column reaches the file.
+ */
+export async function openDatabase(path: string): Promise<KuzuHandle> {
+  const kuzu = await import('kuzu');
+  const db = new kuzu.Database(path, bufferPoolBytes());
+  await db.init();
+  const conn = new kuzu.Connection(db);
+  const h = { db, conn };
+  try {
+    await conn.init();
+    await run(conn, 'CALL force_checkpoint_on_close=false');
+    await run(conn, 'CALL auto_checkpoint=false');
+    try { await run(conn, 'INSTALL vector'); } catch { /* already installed, or offline: LOAD decides */ }
+    await run(conn, 'LOAD EXTENSION vector');
+  } catch (e) {
+    await closeDatabase(h);
+    throw e;
+  }
+  return h;
+}
+
+/** One hash per table over all its rows and columns, in an order that does not depend on the file. */
+async function tableContents(conn: Connection): Promise<Record<string, string>> {
+  const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
+  const contents: Record<string, string> = {};
+  for (const t of await rows(conn, 'CALL show_tables() RETURN *')) {
+    const name = String(t.name);
+    const queries = t.type === 'REL'
+      ? (await rows(conn, `CALL show_connection('${name}') RETURN *`)).map((c) =>
+        `MATCH (a:${c['source table name']})-[r:${name}]->(b:${c['destination table name']}) RETURN a.${c['source table primary key']}, b.${c['destination table primary key']}, r.*`)
+      : [`MATCH (n:${name}) RETURN n.*`];
+    const hashes: string[] = [];
+    for (const q of queries) {
+      const result = await conn.query(q) as QueryResult;
+      try {
+        while (result.hasNext()) hashes.push(sha(JSON.stringify(await result.getNext(), (_k, v) => (typeof v === 'bigint' ? String(v) : v))));
+      } finally { result.close(); }
+    }
+    contents[name] = sha(hashes.sort().join(''));
+  }
+  return contents;
+}
+
 const quote = (p: string): string => {
   if (p.includes("'")) throw new Error(`the path contains a quote: ${p}`);
   return `'${p}'`;
 };
 
-/** Deletes what an earlier run or this one leaves behind: the new file, its wal and the export folder. */
+/** Flushes a file, or the names in a folder, to the disk. */
+function flush(path: string): void {
+  const fd = openSync(path, 'r');
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+const newPath = (dbPath: string): string => `${dbPath}.compact-new`;
+const swapMarkPath = (dbPath: string): string => `${dbPath}.swap`;
+const backupPath = (dbPath: string): string => `${dbPath}.before-compact`;
+const attemptPaths = (dbPath: string): string[] => {
+  const next = newPath(dbPath);
+  return [next, `${next}.wal`, `${next}.shadow`, join(dirname(dbPath), 'compact-export')];
+};
+
+/** What `kg reset-db` removes beside the database and its log, so nothing of it comes back into the new one. */
+export const rebuildPaths = (dbPath: string): string[] =>
+  [swapMarkPath(dbPath), ...attemptPaths(dbPath), backupPath(dbPath), `${backupPath(dbPath)}.wal`, `${dbPath}.shadow`];
+
+/**
+ * Deletes what an earlier run or this one leaves behind: the new file, its wal and the export folder. Not while the swap
+ * mark is there: the new file is then the database.
+ */
 export function removeCompactLeftovers(dbPath: string): void {
-  const dataDir = dirname(dbPath);
-  for (const p of [`${dbPath}.compact-new`, `${dbPath}.compact-new.wal`, `${dbPath}.compact-new.shadow`, join(dataDir, 'compact-export')]) rmSync(p, { recursive: true, force: true });
+  if (existsSync(swapMarkPath(dbPath))) return;
+  for (const p of attemptPaths(dbPath)) rmSync(p, { recursive: true, force: true });
 }
 
 /**
- * Rebuilds `dbPath` into a new file and swaps it in. Nothing else may have the file open (the caller stopped the daemon).
- * The old file stays in place until every table's row count matches and no `.wal` is left beside either file; any other
- * outcome deletes the new file and the export folder and returns the reason. On success the old file is kept as
- * `<db>.before-compact` (a hard link: no copy of a large file) and one rename makes the new file the database.
+ * Finishes a swap that has its mark, with all its steps each time; without the mark it does nothing. Every open of the
+ * database calls it first. It throws when a step fails, and the mark stays, so nothing is opened on a half-done swap.
+ */
+export async function finishSwap(dbPath: string, step: CompactDeps['step'] = () => {}): Promise<void> {
+  const mark = swapMarkPath(dbPath);
+  if (!existsSync(mark)) return;
+  const dir = dirname(dbPath);
+  // the old log belongs to the old file: it must be gone, on the disk too, before the new file takes the name
+  rmSync(`${dbPath}.wal`, { force: true });
+  rmSync(`${dbPath}.shadow`, { force: true });
+  await step('removed-log');
+  flush(dir);
+  await step('flushed-removed-log');
+  if (existsSync(newPath(dbPath))) renameSync(newPath(dbPath), dbPath);
+  await step('renamed');
+  flush(dir);
+  await step('flushed-rename');
+  rmSync(mark);
+  try {
+    await step('removed-mark');
+    flush(dir);
+  } catch (e) {
+    writeFileSync(mark, ''); // a mark that may come back after a power cut would delete the log of a later open
+    throw e;
+  }
+  await step('flushed-removed-mark');
+  rmSync(join(dir, 'compact-export'), { recursive: true, force: true });
+}
+
+/**
+ * Rebuilds `dbPath` into a new file and swaps it in. Nothing else may have the file open (the caller stopped the daemon,
+ * or is the store itself with its connection closed). The old file is only read, with its log. The new file takes its place
+ * when every table has the same rows with the same content; any other outcome before the swap mark deletes the attempt
+ * and returns the reason. On success the old file and its log are kept as `<db>.before-compact` (hard links: no copy of a
+ * large file).
  */
 export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): Promise<CompactResult> {
   const count = deps.countRows ?? ((conn: Connection) => countTableRows(conn));
-  const exportDir = join(dirname(dbPath), 'compact-export');
-  const next = `${dbPath}.compact-new`;
-  const fail = (reason: string): CompactResult => { removeCompactLeftovers(dbPath); return { ok: false, reason: reason.startsWith('not compacted') ? reason : `not compacted: ${reason}` }; };
-  let handle: { db: Database; conn: Connection } | null = null;
+  const step = deps.step ?? (() => {});
+  const dir = dirname(dbPath);
+  const exportDir = join(dir, 'compact-export');
+  const next = newPath(dbPath);
+  const backup = backupPath(dbPath);
+  let linked = false;
+  const fail = (reason: string): CompactResult => {
+    if (!existsSync(swapMarkPath(dbPath))) {
+      removeCompactLeftovers(dbPath);
+      if (linked) for (const p of [backup, `${backup}.wal`]) rmSync(p, { force: true });
+    }
+    return { ok: false, reason: reason.startsWith('not compacted') ? reason : `not compacted: ${reason}` };
+  };
+  let handle: KuzuHandle | null = null;
   try {
+    await finishSwap(dbPath, step);
     removeCompactLeftovers(dbPath);
     const oldBytes = statSync(dbPath).size;
-    handle = await openWithVector(dbPath);
-    await run(handle.conn, 'CHECKPOINT');
+    handle = await openDatabase(dbPath);
     const before = await count(handle.conn, 'old');
+    const contents = await tableContents(handle.conn);
     await run(handle.conn, `EXPORT DATABASE ${quote(exportDir)}`);
-    await closeBoth(handle); handle = null;
-    if (existsSync(`${dbPath}.wal`)) return fail(`a .wal is left beside the old file after its close`);
+    await step('exported', handle.conn);
+    await closeDatabase(handle); handle = null;
 
-    handle = await openWithVector(next);
+    handle = await openDatabase(next);
+    // each thread of an import holds buffers of its own: with one for each CPU the pool is full whatever the data is
+    await run(handle.conn, 'CALL threads=1');
     await run(handle.conn, `IMPORT DATABASE ${quote(exportDir)}`);
+    await step('imported', handle.conn);
     const after = await count(handle.conn, 'new');
+    const newContents = await tableContents(handle.conn);
     await run(handle.conn, 'CHECKPOINT');
-    await closeBoth(handle); handle = null;
+    await closeDatabase(handle); handle = null;
     if (existsSync(`${next}.wal`)) return fail(`a .wal is left beside the new file after its close`);
 
     for (const table of Object.keys(before)) {
       if (!(table in after)) return fail(`${table} is missing in the new file`);
       if (before[table] !== after[table]) return fail(`${table} has ${before[table]} rows in the old file and ${after[table]} in the new file`);
+      if (contents[table] !== newContents[table]) return fail(`${table} holds other values in the new file than in the old file`);
     }
     const extra = Object.keys(after).filter((t) => !(t in before));
     if (extra.length > 0) return fail(`${extra[0]} exists only in the new file`);
 
-    const backup = `${dbPath}.before-compact`;
+    await step('closed-new');
+    flush(next);
+    await step('flushed-new');
     rmSync(backup, { force: true });
     rmSync(`${backup}.wal`, { force: true });
+    linked = true;
     linkSync(dbPath, backup);
-    renameSync(next, dbPath);
-    rmSync(exportDir, { recursive: true, force: true });
+    if (existsSync(`${dbPath}.wal`)) linkSync(`${dbPath}.wal`, `${backup}.wal`);
+    await step('linked-backup');
+    flush(dir);
+    await step('flushed-backup');
+    // from the mark on the new file counts
+    writeFileSync(swapMarkPath(dbPath), '');
+    await step('wrote-mark');
+    flush(swapMarkPath(dbPath));
+    flush(dir);
+    await step('flushed-mark');
+    await finishSwap(dbPath, step);
     return { ok: true, oldBytes, newBytes: statSync(dbPath).size, tables: Object.keys(after).length, backup };
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
   } finally {
-    await closeBoth(handle);
+    await closeDatabase(handle);
   }
 }

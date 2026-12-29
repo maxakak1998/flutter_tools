@@ -126,13 +126,14 @@ export async function exportEdge(
 // ============================================================
 
 /** What one chunk write did. */
-export type WriteOutcome = 'written' | 'unchanged' | 'refused_marker' | 'refused_format';
+export type WriteOutcome = 'written' | 'unchanged' | 'refused_marker' | 'refused_format' | 'refused_empty';
 
 /**
  * The one chunk-file writer (spec R4, R5, R9): used by the auto-exporter, exportAll, the import's merge
  * re-export and `kg sync resolve`.
  *  - guard returns a refusal (an older kg in a newer project) -> 'refused_format', nothing written;
  *  - the target exists and does not parse (git conflict markers) -> 'refused_marker', never written over;
+ *  - the chunk's text is empty and the target's is not -> 'refused_empty': no command of kg clears a text, so it is damage;
  *  - the target's canonical form equals what would be written, updated_at aside -> 'unchanged' (R5);
  *  - else 'written'.
  * With `base`, 'written' and 'unchanged' record the chunk as agreed with its file.
@@ -154,6 +155,10 @@ export async function exportChunkToFile(
       disk = JSON.parse(readFileSync(filePath, 'utf-8')) as RawSyncChunk;
     } catch {
       return 'refused_marker';
+    }
+    if (!next.content && disk.content) {
+      log(`exportChunkToFile: note ${chunk.id} has an empty text: chunks/${next.sync_id}.json keeps its text`);
+      return 'refused_empty';
     }
     if (sameFileIgnoringUpdatedAt(disk, next)) {
       opts.base?.setFrom(chunk);
