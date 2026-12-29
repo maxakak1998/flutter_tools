@@ -14,7 +14,7 @@ import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type Loa
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
 import { analyzeCommand, answerAddressRefusal, type CommitInfo, type HookAction } from './hook-commands.js';
-import { repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
+import { repoPath, resolveFolder, sameFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
@@ -528,8 +528,8 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
 
   const remoteUrl = git(root, ['remote', 'get-url', remote]).stdout.trim();
   const thisRepo = remoteUrl ? repoPath(remoteUrl) : ''; // '' = no pull-request remote: only the other-repository checks are skipped
-  /** Can kg tell the folder of this command (R-14): its line says so, and each folder it moved through is there as written. */
-  const folderTold = (x: HookAction): boolean => x.told.folder && x.moves.every(d => existsSync(isAbsolute(d) ? d : `${input.cwd}/${d}`));
+  /** Can kg tell the folder of this command (R-14): its line says so, and each folder it moved through is one folder to the shell and to git. */
+  const folderTold = (x: HookAction): boolean => x.told.folder && x.moves.every(d => sameFolder(input.cwd, d));
   /**
    * Is the change or branch a command names one of this repository (R-7, R-8)? An address or --repo says which repository; else
    * GH_REPO, else the folder. What kg cannot tell counts as another repository. Only this question asks what kg can tell (R-15).
