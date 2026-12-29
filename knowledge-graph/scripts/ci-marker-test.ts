@@ -193,12 +193,14 @@ async function partA(): Promise<void> {
   }
 
   console.error('\n== R-7: validate names the command rerun names ==');
-  for (const [name, json, command] of [
-    ['the plain command', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '42', '--exit-status', '--json', 'headSha,conclusion']],
-    ['an answer with no result', '{"headSha":"$GH_SHA"}', ['gh', 'run', 'view', '42', '--json', 'headSha']],
-    ['a command of an attempt', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '42', '--attempt', '1', '--exit-status', '--json', 'headSha,conclusion']],
-    ['a command of a job', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '--job', '7', '--exit-status', '--json', 'headSha,conclusion']],
-  ] as [string, string, string[]][]) {
+  const ASK = 'gh run view <run id> --exit-status --json headSha,conclusion';
+  for (const [name, json, command, named, older] of [
+    ['the plain command', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '42', '--json', 'headSha,conclusion'], 'gh run view <run id> --json headSha,conclusion'],
+    ['an answer with no result', '{"headSha":"$GH_SHA"}', ['gh', 'run', 'view', '42', '--json', 'headSha'], ASK],
+    ['a command of an attempt', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '42', '--attempt', '1', '--exit-status', '--json', 'headSha,conclusion'], ASK],
+    ['a command of a job', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '--job', '7', '--exit-status', '--json', 'headSha,conclusion'], ASK],
+    ['an older record, without ci_conclusion, of a job', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '--job', '7', '--json', 'headSha'], 'gh run view --job 7 --json headSha', true],
+  ] as [string, string, string[], string, boolean?][]) {
     const g = await packet();
     try {
       const bin = join(g.repo.tmp, 'ghbin');
@@ -206,11 +208,18 @@ async function partA(): Promise<void> {
       g.env.PATH = `${bin}:${process.env.PATH}`;
       g.env.GH_SHA = head(g);
       g.kg(['change', 'evidence', 'run', '--row', 'EV-2', '--packet', g.id, '--', ...command]);
+      if (older) {
+        // the record as the kg of before the field wrote it: without it, under its own id
+        const { id, ci_conclusion: _drop, ...rest } = newest(g) as RunRecord & { ci_conclusion?: string | null };
+        rmSync(join(g.dir, RUNS_DIR, `${id}.json`));
+        const old = { ...rest, id: recordId(rest) };
+        writeFileSync(join(g.dir, RUNS_DIR, `${old.id}.json`), `${JSON.stringify(old, null, 2)}\n`);
+      }
       newCommit(g);
-      const ask = 'kg change evidence run --row EV-2 -- gh run view <run id> --exit-status --json headSha,conclusion';
+      const ask = `kg change evidence run --row EV-2 -- ${named}`;
       const v = await validate(g);
       const r = rerun(g);
-      assert(v.exitCode === 2 && v.lines.some(x => x.includes(`${ask},`)) && text(r).includes(ask), `R-7: ${name}: validate and rerun name the command that asks for the result`, `${v.lines.join('; ')} | ${text(r)}`);
+      assert(v.exitCode === 2 && v.lines.some(x => x.includes(`${ask},`)) && text(r).includes(ask), `R-7: ${name}: validate and rerun name ${named}`, `${v.lines.join('; ')} | ${text(r)}`);
     } finally { g.cleanup(); }
   }
   {
