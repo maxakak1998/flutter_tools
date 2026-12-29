@@ -136,6 +136,7 @@ export async function closeDatabase(h: KuzuHandle | null): Promise<void> {
 export class RepairRunningError extends Error {}
 
 const repairMarkPath = (dbPath: string): string => `${dbPath}.repair`;
+const temporaryMarkPath = (dbPath: string): string => `${repairMarkPath(dbPath)}.new`;   // the mark while it is written
 /** The databases this process is repairing: their mark is its own and stays. */
 const repairing = new Set<string>();
 
@@ -173,7 +174,7 @@ export function checkRepairMark(dbPath: string): void {
  */
 export function writeRepairMark(dbPath: string): () => void {
   const path = repairMarkPath(dbPath);
-  const whole = `${path}.${process.pid}`;
+  const whole = temporaryMarkPath(dbPath);
   try {
     writeFileSync(whole, `${process.pid}\n${startTime(process.pid) ?? ''}\n`);
     renameSync(whole, path);
@@ -246,7 +247,7 @@ const swapMarkPath = (dbPath: string): string => `${dbPath}.swap`;
 const backupPath = (dbPath: string): string => `${dbPath}.before-compact`;
 const attemptPaths = (dbPath: string): string[] => {
   const next = newPath(dbPath);
-  return [next, `${next}.wal`, `${next}.shadow`, join(dirname(dbPath), 'compact-export')];
+  return [next, `${next}.wal`, `${next}.shadow`, join(dirname(dbPath), 'compact-export'), temporaryMarkPath(dbPath)];
 };
 
 /** What `kg reset-db` removes beside the database and its log, so nothing of it comes back into the new one. */
@@ -291,7 +292,8 @@ export async function finishSwap(dbPath: string, step: CompactDeps['step'] = () 
     throw e;
   }
   await step('flushed-removed-mark');
-  rmSync(join(dir, 'compact-export'), { recursive: true, force: true });
+  // the swap is done: an export folder that can not be removed now goes with the next rebuild
+  try { rmSync(join(dir, 'compact-export'), { recursive: true, force: true }); } catch { /* left behind */ }
 }
 
 /**

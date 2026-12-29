@@ -1501,6 +1501,7 @@ async function ended(pid: number): Promise<boolean> {
 
 /** Stops this project's daemon politely (no force: a registered session refuses). null = no daemon is left, else the line to print. */
 async function stopDaemonForCompact(project: ProjectInfo): Promise<string | null> {
+  const pid = readInt(project.daemonPidFile);   // read before the stop: the daemon removes the file before its end
   const port = readInt(project.daemonPortFile);
   if (port > 0) {
     const base = `http://127.0.0.1:${port}`;
@@ -1514,11 +1515,7 @@ async function stopDaemonForCompact(project: ProjectInfo): Promise<string | null
       if (!res?.ok) return 'not compacted: the daemon did not stop';
     }
   }
-  const deadline = Date.now() + COMPACT_STOP_WAIT_MS;
-  while (existsSync(project.daemonPidFile) && alive(readInt(project.daemonPidFile))) {
-    if (Date.now() > deadline) return 'not compacted: the daemon did not stop';
-    await new Promise((r) => setTimeout(r, 100));
-  }
+  if (pid > 0 && !(await ended(pid))) return 'not compacted: the daemon did not stop';
   return null;
 }
 

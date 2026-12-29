@@ -181,6 +181,8 @@ Writes go into the log `<db>.wal`; a save (`CHECKPOINT`) moves them into the dat
 
 **One process at a time.** The engine's lock on the file is free while the store has the database closed for a repair. So the store writes the repair mark `<db>.repair` (process number and that process's start time from `ps` in UTC and the C locale; written under another name and renamed) while it still has the file open, and removes it when the open after the repair has ended. `checkRepairMark` (`storage/compact.ts`) is asked before a database is opened, a swap finished or leftovers removed, and once more after an open: with another living process's mark it throws `the database is being repaired by another kg process (<number>); call again when it ends (mark: <path>)` and changes nothing. A mark of a dead process, of this process, or whose number now has another start time is removed; one that can not be read does not count; when the start time can not be asked, a living number counts. When the mark can not be written there is no rebuild: the old file and its log are opened again. `kg compact` and `kg reset-db` ask first. No `catch` of the store hides this line or the one of a failed open.
 
+**Log lines.** The lines for a failed save, a rebuild, a refused rebuild, an empty text that is not written and a daemon that cannot start are written at the level `error` (`logError`), so each value of `logging.level` keeps them in `daemon.log`, which the daemon opens before the database.
+
 Daemon log lines: `KuzuStorage: checkpoint failed: <reason>`, `KuzuStorage: database rebuilt after a failed checkpoint: <a> MB -> <b> MB`, `KuzuStorage: database not rebuilt: <reason>`.
 
 ---

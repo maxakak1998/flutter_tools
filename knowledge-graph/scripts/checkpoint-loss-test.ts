@@ -5,8 +5,8 @@
  *   A  the lost texts and the repair          R-1, R-4, E-1
  *   B  the engine settings and the close      R-2, E-2, E-11
  *   C  waiting statements                     R-3, R-11, E-3, E-4, E-5, E-12, E-13, E-15
- *   D  a differing or failing rebuild         R-5, E-6, E-21
- *   E  killed at each step                    R-6, E-7, E-22
+ *   D  a differing or failing rebuild         R-5, E-6, E-21, E-23
+ *   E  killed at each step                    R-6, E-7, E-22, E-24
  *   F  kg compact and kg reset-db             R-7, E-8, E-9, E-14
  *   G  the shared file                        R-8, E-10
  *   H  the open that fails                    R-9
@@ -539,6 +539,38 @@ async function partD(): Promise<void> {
   }
   await cleaningThrows();
   await failedAtStart();
+  await levelError();
+}
+
+/** E-23: with logging.level `error` the daemon's log file still holds each line about a save, a rebuild and an empty text. */
+async function levelError(): Promise<void> {
+  const { FileLogger, LogLevel } = await import('../src/logger.js');
+  const { setFileLogger } = await import('../src/types.js');
+  const { exportChunkToFile } = await import('../src/sync/export.js');
+  const dir = join(root, 'd-level');
+  const file = new FileLogger(dir, { minLevel: LogLevel.error });
+  file.init();
+  setFileLogger(file);
+  try {
+    let refuse = true;
+    const s = new Store(dbIn('d-level'), { deps: { step: (name: string) => { if (name === 'exported' && refuse) throw new Error('refused here'); } } });
+    await s.initialize();
+    const want = new Map<string, string>();
+    await seed(s, want);
+    await failASave(s, want);
+    await s.getChunk('c1');
+    refuse = false;
+    await changes(s, want, 101, 100);
+    await s.getChunk('c1');
+    await s.close();
+    const full = { ...note('n1', 'the text of the note', 1), created_at: 'a', updated_at: 'a' };
+    await exportChunkToFile(full, join(dir, 'sync'));
+    await exportChunkToFile({ ...full, content: '' }, join(dir, 'sync'));
+  } finally { setFileLogger(null); }
+  const written = existsSync(join(dir, 'daemon.log')) ? readFileSync(join(dir, 'daemon.log'), 'utf-8') : '';
+  for (const [what, line] of [['the failed save', FAILED], ['the refused rebuild', REFUSED], ['the rebuild', REBUILT], ['an empty text', 'has an empty text']]) {
+    assert(written.includes(line), `E-23: logging.level error: the line for ${what} is in the daemon's log file`, written.slice(-300));
+  }
 }
 
 /** E-21: the daemon's startup purge deletes more than 100 learnings, so its save fails before the daemon answers a call. */
@@ -675,6 +707,15 @@ async function partE(): Promise<void> {
   const done: string[] = [];
   const shown = await opened(late, (n) => { done.push(n); });
   assert(back && shown === tmpl.view && !existsSync(`${late}.swap`) && JSON.stringify(done) === JSON.stringify(ORDER.slice(6)), 'E-22: a throw right after the swap mark was removed puts the mark back, and the next open finishes the swap and shows every note', `${JSON.stringify(cut)} back ${back} ${done.join(' ')} ${shown === tmpl.view}`);
+
+  // E-24: the export folder can not be removed after the swap is finished
+  const stuck = copyDb(tmpl.db);
+  const exported = join(dirname(stuck), 'compact-export');
+  let mode = 0;
+  const kept = await mod.compactDatabase(stuck, { step: (n: string) => { if (n === 'flushed-removed-mark') { mode = statSync(exported).mode; chmodSync(exported, 0o500); } } });
+  const backups = existsSync(`${stuck}.before-compact`) && existsSync(`${stuck}.before-compact.wal`);
+  if (mode) chmodSync(exported, mode);
+  assert(!!mode && kept.ok && backups && (await opened(stuck)) === tmpl.view, 'E-24: an export folder that can not be removed after the swap: the rebuild counts as done and the backup with its log stays', `${JSON.stringify(kept)} backups ${backups}`);
 
   // E-7: the mark is there and the new file is not
   for (const withOldLog of [false, true]) {
@@ -841,10 +882,42 @@ async function partG(): Promise<void> {
   try { await exportAll(s, syncDir); } catch (e) { error = msg(e); }
   assert(!error && readFileSync(file, 'utf-8') === bytes, 'R-8: kg\'s full export takes the answer without an error and leaves the file', error);
   await s.close();
+  await importCallers();
   // E-10
   const empty = { ...note('n2', '', 2), created_at: 'a', updated_at: 'a' };
   assert((await exportChunkToFile(empty, syncDir)) === 'written', 'E-10: an empty text and no shared file is written as today');
   assert((await exportChunkToFile({ ...empty, summary: 'other' }, syncDir)) === 'written', 'E-10: an empty text over a shared file with an empty text is written as today');
+}
+
+/** R-8: the two callers of the import take the refusal of an empty text: the re-export of a merge, and `kg sync resolve`. */
+async function importCallers(): Promise<void> {
+  const { exportChunkToFile } = await import('../src/sync/export.js');
+  const { loadSyncBase } = await import('../src/sync/sync-base.js');
+  const { importAll, resolveConflict } = await import('../src/sync/import.js');
+  const syncDir = join(root, 'g-import');
+  const embedder = { embed: async () => vec(1) } as any;
+  const linker = { relinkChunk: async () => [] } as any;
+  const s = new Store(dbIn('g-import'));
+  await s.initialize();
+  await s.createChunk(note('n1', 'the text of the note', 1));
+  const base = await loadSyncBase(s);
+  await exportChunkToFile(await s.getChunk('n1'), syncDir, { base });
+  base.save();
+  const file = join(syncDir, 'chunks', 's-n1.json');
+  await s.updateChunk('n1', { content: '' });
+  let bytes = readFileSync(file, 'utf-8');
+  let from = logs.length;
+  let error = '';
+  let result: any;
+  try { result = await importAll(syncDir, s, embedder, linker, {} as any); } catch (e) { error = msg(e); }
+  assert(!error && result?.reexported_chunks === 0 && logged('has an empty text', from) && readFileSync(file, 'utf-8') === bytes, 'R-8: the re-export of an import takes the answer without an error and leaves the file', `${error} ${JSON.stringify(result)} ${logs.slice(from).join(' | ')}`);
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(bytes), content: 'another text', version: 2 }));
+  bytes = readFileSync(file, 'utf-8');
+  await importAll(syncDir, s, embedder, linker, {} as any);
+  from = logs.length;
+  try { await resolveConflict(syncDir, s, embedder, linker, 's-n1', 'keep-local'); } catch (e) { error = msg(e); }
+  assert(!error && logged('has an empty text', from) && readFileSync(file, 'utf-8') === bytes, 'R-8: kg sync resolve keep-local takes the answer without an error and leaves the file', `${error} ${logs.slice(from).join(' | ')}`);
+  await s.close();
 }
 
 // ------------------------------------------------------------------ H
@@ -1014,6 +1087,8 @@ async function partJ(): Promise<void> {
   delete process.env.KG_KUZU_BUFFER_MB;
 
   await resetBehindDaemon();
+  await compactWaits();
+  await temporaryMark();
   await e17(grown);
 }
 
@@ -1046,6 +1121,36 @@ async function resetBehindDaemon(): Promise<void> {
   const s = await child([CLI, 'reset-db'], {}, proj);
   assert(s.out.includes('not removed: the daemon did not stop') && s.code === 1 && snapshot(db) === kept, 'E-20: kg reset-db removes nothing and ends with code 1 when the daemon is still alive after 15 s', `code ${s.code} ${s.out.slice(-300)}`);
   stays.kill('SIGKILL');
+}
+
+/** R-12: kg compact waits for the daemon's process, not for its pid file. */
+async function compactWaits(): Promise<void> {
+  const { proj, db } = project('j-compact');
+  const one = new Store(db);
+  await one.initialize();
+  await seed(one, new Map(), 3, 20);
+  await one.close();
+  // a stand-in for a daemon that removed its pid file and goes on
+  const stays = spawn(process.execPath, ['-e', `const fs = require('fs'); setTimeout(() => fs.rmSync(process.argv[1], { force: true }), 3000); setInterval(() => {}, 1000); process.stdout.write('up')`, join(proj, '.knowledge-graph', 'daemon.pid')], { stdio: ['ignore', 'pipe', 'ignore'] });
+  await new Promise((r) => stays.stdout!.once('data', r));
+  writeFileSync(join(proj, '.knowledge-graph', 'daemon.pid'), String(stays.pid));
+  const kept = snapshot(db);
+  const r = await child([CLI, 'compact'], {}, proj);
+  assert(r.out.includes('not compacted: the daemon did not stop') && r.code !== 0 && snapshot(db) === kept, 'R-12: kg compact waits for the end of the daemon process, also when its pid file is gone', `code ${r.code} ${r.out.slice(-300)}`);
+  stays.kill('SIGKILL');
+}
+
+/** R-12: the temporary file of the repair mark, left by a killed process, goes with a rebuild and with kg reset-db. */
+async function temporaryMark(): Promise<void> {
+  const mod = await compactMod();
+  const db = dbIn('j-new');
+  const s = new Store(db);
+  await s.initialize();
+  await seed(s, new Map(), 3, 20);
+  await s.close();
+  writeFileSync(`${db}.repair.new`, '1\n');
+  const res = await mod.compactDatabase(db);
+  assert(res.ok && !existsSync(`${db}.repair.new`) && mod.rebuildPaths(db).includes(`${db}.repair.new`), 'R-12: a temporary repair mark left behind goes with the next rebuild, and kg reset-db removes it', JSON.stringify(res));
 }
 
 /** E-17: a shutdown during a repair of the real daemon, its files removed, a new command at once. */

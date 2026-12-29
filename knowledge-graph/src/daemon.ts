@@ -14,7 +14,7 @@ import { createCore, CoreComponents } from './core.js';
 import { parseRpcRequest, formatResult, formatError } from './rpc.js';
 import { startupAnswer, IMPORTING_ERROR_CODE, type ImportProgress } from './import-progress.js';
 import { KnowledgeConfig } from './config.js';
-import { log, setFileLogger, DAEMON_SHUTTING_DOWN_MESSAGE, type DomainStatsCache } from './types.js';
+import { log, logError, setFileLogger, DAEMON_SHUTTING_DOWN_MESSAGE, type DomainStatsCache } from './types.js';
 import { FileLogger, parseLogLevel } from './logger.js';
 import { randomUUID } from 'crypto';
 import { createCacheManager } from './cache.js';
@@ -24,7 +24,7 @@ import { handleStore } from './tools/store.js';
 import { guardRefusal } from './tools/guards.js';
 import { applyLocalhostCors, isHttpRequestError, readRequestBody } from './http-utils.js';
 import { AsyncMutex } from './async-mutex.js';
-import { RepairRunningError, compactMarkLine } from './storage/compact.js';
+import { compactMarkLine } from './storage/compact.js';
 
 import { handleLink } from './tools/link.js';
 import { handleList } from './tools/list.js';
@@ -111,7 +111,7 @@ async function daemonMain(): Promise<void> {
   // A `kg compact` rebuild holds the database file: start nothing that would open it (item 56).
   const compacting = compactMarkLine(kgDir);
   if (compacting) {
-    fileLogger.error('daemon', compacting);   // error: written whatever logging.level is
+    logError(compacting);
     process.exit(1);
   }
   // Project name = basename of the dir containing .knowledge-graph — used as the
@@ -127,9 +127,7 @@ async function daemonMain(): Promise<void> {
   try {
     core = await createCore(config, process.env.KG_CONFIG_PATH);
   } catch (e) {
-    log('Daemon: failed to initialize core:', e);
-    // the line of a repair mark is for the person who started the daemon: written whatever logging.level is
-    if (e instanceof RepairRunningError) fileLogger.error('daemon', e.message);
+    logError('Daemon: failed to initialize core:', e);
     process.exit(1);
   }
 

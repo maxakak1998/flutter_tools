@@ -1,7 +1,7 @@
 import { join } from 'path';
 import { mkdirSync, unlinkSync, existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { IStorage, ALL_ITEMS } from '../storage/interface.js';
-import { StoredChunk, GraphEdge, log } from '../types.js';
+import { StoredChunk, GraphEdge, log, logError } from '../types.js';
 import { recordSelfWrites, chunkRelPath } from './self-writes.js';
 import { writeFileWhole } from './write-file.js';
 import {
@@ -157,7 +157,7 @@ export async function exportChunkToFile(
       return 'refused_marker';
     }
     if (!next.content && disk.content) {
-      log(`exportChunkToFile: note ${chunk.id} has an empty text: chunks/${next.sync_id}.json keeps its text`);
+      logError(`exportChunkToFile: note ${chunk.id} has an empty text: chunks/${next.sync_id}.json keeps its text`);
       return 'refused_empty';
     }
     if (sameFileIgnoringUpdatedAt(disk, next)) {

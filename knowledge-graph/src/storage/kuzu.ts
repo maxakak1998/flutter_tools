@@ -2,7 +2,7 @@ import type { Connection, PreparedStatement, QueryResult } from 'kuzu';
 import { AsyncLocalStorage } from 'async_hooks';
 import { mkdirSync } from 'fs';
 import { dirname } from 'path';
-import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log } from '../types.js';
+import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log, logError } from '../types.js';
 import { IStorage } from './interface.js';
 import { CompactDeps, KuzuHandle, RepairRunningError, closeDatabase, compactDatabase, finishSwap, openDatabase, writeRepairMark } from './compact.js';
 
@@ -187,7 +187,7 @@ export class KuzuStorage implements IStorage {
     try {
       closeResults(await this.conn.query('CHECKPOINT'));
     } catch (e: unknown) {
-      log('KuzuStorage: checkpoint failed:', e instanceof Error ? e.message : String(e));
+      logError('KuzuStorage: checkpoint failed:', e instanceof Error ? e.message : String(e));
       await this.repair();
     }
   }
@@ -198,7 +198,7 @@ export class KuzuStorage implements IStorage {
    */
   private async repair(): Promise<void> {
     const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-    const notRebuilt = (why: string): void => log(`KuzuStorage: database not rebuilt: ${why.replace(/^not compacted: /, '')}`);
+    const notRebuilt = (why: string): void => logError(`KuzuStorage: database not rebuilt: ${why.replace(/^not compacted: /, '')}`);
     // written while this process still holds the file's lock; without it no rebuild, another process could open the file
     let release = (): void => {};
     let marked = true;
@@ -210,7 +210,7 @@ export class KuzuStorage implements IStorage {
         // also a rebuild whose own clean-up throws is followed by the open
         const res = await compactDatabase(this.dbPath, this.opts.deps).catch((e: unknown) => ({ ok: false as const, reason: reason(e) }));
         const mb = (n: number): string => (n / 1048576).toFixed(1);
-        if (res.ok) log(`KuzuStorage: database rebuilt after a failed checkpoint: ${mb(res.oldBytes)} MB -> ${mb(res.newBytes)} MB`);
+        if (res.ok) logError(`KuzuStorage: database rebuilt after a failed checkpoint: ${mb(res.oldBytes)} MB -> ${mb(res.newBytes)} MB`);
         else notRebuilt(res.reason);
       }
       await this.reopen();
@@ -273,7 +273,7 @@ export class KuzuStorage implements IStorage {
   private saveWhenDue(): void {
     if (this.writesSinceCheckpoint < CHECKPOINT_EVERY_WRITES || this.gate || this.closing) return;
     // a failed open is reported to the statements that wait; the call that set the save off has its answer already
-    this.alone(() => this.save()).catch((e: unknown) => log('KuzuStorage:', e instanceof Error ? e.message : String(e)));
+    this.alone(() => this.save()).catch((e: unknown) => logError('KuzuStorage:', e instanceof Error ? e.message : String(e)));
   }
 
   /** Prepare once per distinct cypher string; LRU-bounded so interpolated queries cannot grow it forever. */
@@ -1165,7 +1165,7 @@ export class KuzuStorage implements IStorage {
     if (idle && this.conn) {
       // the engine saves nothing in close(); a save that fails here leaves the file and its log for the next open
       try { closeResults(await this.conn.query('CHECKPOINT')); }
-      catch (e: unknown) { log('KuzuStorage: checkpoint failed:', e instanceof Error ? e.message : String(e)); }
+      catch (e: unknown) { logError('KuzuStorage: checkpoint failed:', e instanceof Error ? e.message : String(e)); }
     }
     this.broken = false;
     await this.closeHandle();
