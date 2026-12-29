@@ -115,7 +115,8 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info: lint.info, opened: o, diff };
 }
 
-export interface HookInput { command: string; cwd: string; sessionId?: string }
+/** `sessionDir`: the folder the agent's session was started in (CLAUDE_PROJECT_DIR), when the harness says one. */
+export interface HookInput { command: string; cwd: string; sessionId?: string; sessionDir?: string }
 export interface HookResult { code: 0 | 2; lines: string[] }
 type Outcome = { kind: 'open'; line: string } | { kind: 'block'; lines: string[]; branch?: string };
 
@@ -401,6 +402,8 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
  * cannot judge, pass the rest. Silent where the flow is not adopted (spec 4.2).
  * Epic knowle-8zu3a0g: an action whose target folder lies in ANOTHER git repository that is a KG project B is judged by
  * B's own rules (`judgeProject` with B), under one head line naming B; every other action is judged by this project.
+ * Epic knowle-y7px3gs: "this project" is the session's. A line that names its repository from a `cwd` in no KG project or in
+ * another one is judged as that line with `cd <cwd> &&` in front, run from the session's project folder.
  */
 /** What `hookDecision` takes besides the input. `handoff: false`, `ownPackageDir` and `handoffTimeoutMs` are parameters, never environment: nothing a command can set picks the judge. */
 export interface HookDeps { userFile?: string; env?: NodeJS.ProcessEnv; handoff?: boolean; ownPackageDir?: string; handoffTimeoutMs?: number }
@@ -408,18 +411,51 @@ export interface HookDeps { userFile?: string; env?: NodeJS.ProcessEnv; handoff?
 type Judged = HookResult & { branches?: string[] };
 
 export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promise<HookResult> {
+  return decide(input, deps, repoReader(deps));
+}
+
+/** A word the shell reads as `text`, whatever it holds. */
+const shellWord = (text: string): string => `'${text.replace(/'/g, "'\\''")}'`;
+
+/** Does a change command name the repository of `mine`? Not when `other`, the KG project of the folder it runs in, is a second clone of it (the change flow set up, its own remote naming it): that one has its own packets and judges. */
+function namesRepoOf(x: HookAction, mine: ProjectInfo, other: ProjectInfo | null, repoOf: RepoReader): boolean {
+  const named = x.kind === 'commit' || x.kind === 'push' ? null : namedRepo(x);
+  if (!named || named !== repoOf(mine).repo) return false;
+  if (!other) return true;
+  const theirs = repoOf(other);
+  return !(theirs.adopted && theirs.repo === named);
+}
+
+/**
+ * Is `cwd` in no KG project or in another than the session's, while the line names the session project's repository? The
+ * first question costs no git process; a second clone is not asked about here: the longer line's own routing finds it.
+ */
+function namedFromOutside(session: ProjectInfo, cwd: string, actions: HookAction[], repoOf: RepoReader): boolean {
+  if (discoverProject(cwd, true)?.kgDir === session.kgDir) return false;
+  const changes = actions.filter(x => x.kind !== 'commit' && x.kind !== 'push' && namedRepo(x));
+  return changes.length > 0 && changes.some(x => namedRepo(x) === repoOf(session).repo);
+}
+
+async function decide(input: HookInput, deps: HookDeps, repoOf: RepoReader): Promise<HookResult> {
   const refusal = answerAddressRefusal(input.command); // board-approvals-ui BR-13: before any project lookup, in every folder
   if (refusal) return { code: 2, lines: [refusal] };
   const a = analyzeCommand(input.command);
   if (a.actions.length === 0) return { code: 0, lines: [] };
+  const session = input.sessionDir ? discoverProject(input.sessionDir, true) : null;
+  if (session && namedFromOutside(session, input.cwd, a.actions, repoOf)) {
+    // one rule set: the longer line from the session's folder, so routing, head lines and the newer build's answer are that line's
+    return decide({ ...input, sessionDir: undefined, cwd: session.workDir, command: `cd ${shellWord(input.cwd)} && ${input.command}` }, deps, repoOf);
+  }
   const project = discoverProject(input.cwd);
   if (!project) return { code: 0, lines: [] };
   const mine: HookAction[] = [];
   const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
+  // only the session's project (the cwd's without a session folder) takes a command back by its name; from another kg project the folder decides
+  const byName = !session || session.kgDir === project.kgDir;
   for (const read of a.actions) {
     const act = asJudged(input.cwd, read);
     const other = act.dir ? otherProjectOf(project, input.cwd, act.dir) : null;
-    if (!other) { mine.push(act); continue; }
+    if (!other || (byName && namesRepoOf(act, project, other, repoOf))) { mine.push(act); continue; }
     const group = others.get(other.workDir) ?? { project: other, actions: [] };
     group.actions.push(act);
     others.set(other.workDir, group);
@@ -427,10 +463,10 @@ export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promi
   const judged: Array<{ result: Judged; head: string | null }> = [];
   const edits: RecordEdit[] = [];
   if (mine.length) {
-    const result = await judgeProject(project, mine, a.skipReason, input, deps, edits);
+    const result = await judgeProject(project, mine, a.skipReason, input, deps, edits, repoOf);
     judged.push({ result: { ...result, lines: [...new Set(result.lines)] }, head: null }); // several commands of one line can draw the same line: said once
   }
-  for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, edits), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
+  for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, edits, repoOf), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
   const blocked = judged.some(j => j.result.code === 2);
   const lines = judged.filter(j => !blocked || j.result.code === 2).flatMap(j => (j.result.lines.length ? [...(j.head ? [j.head] : []), ...j.result.lines] : []));
   if (!blocked) lines.push(...applyEdits(edits, input.sessionId));
@@ -507,8 +543,30 @@ function otherProjectOf(project: ProjectInfo, cwd: string, dir: string): Project
   return f.kind === 'other-repo' ? discoverProject(f.dir, true) : null;
 }
 
+/** The repository a command names: by the address of a change, else by --repo / -R, else by a GH_REPO kg can tell (R-14); null when it names none. */
+const namedRepo = (x: HookAction): string | null => (x.changeRef && parseChangeRef(x.changeRef)?.repo) || (x.named && repoPath(x.named)) || (x.told.repo && x.repo ? repoPath(x.repo) : null);
+
+/** `repo`: `owner/name` of a project's own pull-request remote, '' = it has none or its settings cannot be read. `adopted`: its settings hold the change-flow section. */
+type RepoReader = (project: ProjectInfo, remote?: string) => { repo: string; adopted: boolean };
+/** Reads each project once per decision. */
+function repoReader(deps: HookDeps): RepoReader {
+  const known = new Map<string, ReturnType<RepoReader>>();
+  return (project, remote) => {
+    let read = known.get(project.workDir);
+    if (read) return read;
+    read = { repo: '', adopted: false };
+    try {
+      const settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env });
+      const url = git(project.workDir, ['remote', 'get-url', remote ?? String(getSetting(settings, 'pr.remote'))]).stdout.trim();
+      read = { repo: url ? repoPath(url) : '', adopted: settings.adopted };
+    } catch (e) { if (!(e instanceof SettingsError)) throw e; }
+    known.set(project.workDir, read);
+    return read;
+  };
+}
+
 /** The judgement of `actions` (the ones on one project's repository) by that project's own rules; every project, this one or another, goes through here. */
-async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[]): Promise<Judged> {
+async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[], repoOf: RepoReader): Promise<Judged> {
   const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }); }
@@ -525,20 +583,19 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
   // every action is judged for the folder it acts on (gate-target.ts), never for the folder the hook runs in
   const folders = new Map<HookAction, FolderTarget>();
   const folderOf = (x: HookAction): FolderTarget => { let f = folders.get(x); if (!f) { f = resolveFolder(root, input.cwd, x.dir); folders.set(x, f); } return f; };
-  const branchOf = (x: HookAction): string | null => { const f = folderOf(x); return f.kind === 'ok' ? f.branch : null; };
+  /** The branch a command that names none means: the one checked out in the folder it runs in, whatever repository that is (gh and glab take it); null = none there. */
+  const branchOf = (x: HookAction): string | null => { const f = folderOf(x); return f.kind === 'ok' ? f.branch : f.kind === 'other-repo' ? currentBranch(f.dir) : null; };
 
-  const remoteUrl = git(root, ['remote', 'get-url', remote]).stdout.trim();
-  const thisRepo = remoteUrl ? repoPath(remoteUrl) : ''; // '' = no pull-request remote: only the other-repository checks are skipped
+  const thisRepo = repoOf(project, remote).repo; // '' = no pull-request remote: only the other-repository checks are skipped
   /**
    * Is the change or branch a command names one of this repository (R-7, R-8)? An address or --repo says which repository; else
    * GH_REPO, else the folder. What kg cannot tell counts as another repository. Only this question asks what kg can tell (R-15).
    */
   const onThisRepo = (x: HookAction): boolean => {
-    const named = (x.changeRef && parseChangeRef(x.changeRef)?.repo) || (x.named && repoPath(x.named));
     if (thisRepo) {
+      const named = namedRepo(x);
       if (named) return named === thisRepo;
       if (!x.told.repo) return false;
-      if (x.repo) return repoPath(x.repo) === thisRepo;
     }
     return folderTold(input.cwd, x) && folderOf(x).kind === 'ok';
   };
@@ -611,11 +668,14 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       if (m.kind !== 'none') continue;
     }
     const folder = folderOf(act);
-    if (folder.kind === 'other-repo') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: ${folder.dir} is a different repository` }); continue; }
-    if (folder.kind === 'unknown') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}` }); continue; }
-    if (act.repo && thisRepo && repoPath(act.repo) !== thisRepo) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.repo} is not this repository's ${remote}` }); continue; }
+    const elsewhere = folder.kind === 'other-repo' ? `${act.tool} runs outside this repository: ${folder.dir} is a different repository`
+      : folder.kind === 'unknown' ? `${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}`
+      : act.repo && thisRepo && repoPath(act.repo) !== thisRepo ? `${act.repo} is not this repository's ${remote}` : null;
+    // opening, marking ready and merging act on the repository they name, from any folder; a commit and a push act on their folder
+    const byName = act.kind !== 'commit' && act.kind !== 'push' && onThisRepo(act);
+    if (elsewhere && !byName) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${elsewhere}` }); continue; }
 
-    if (act.kind === 'commit') { // before the missing block: KG-data-only commits pass there too (M4)
+    if (act.kind === 'commit' && folder.kind === 'ok') { // before the missing block: KG-data-only commits pass there too (M4)
       if (required) outcomes.push(...await commitCheck({ project, root, folder, settings, act, input, deps, missing }));
       continue;
     }
@@ -631,7 +691,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: [FLOW_MISSING_LINE] });
       continue;
     }
-    if (act.kind === 'push') {
+    if (act.kind === 'push' && folder.kind === 'ok') {
       if (act.unjudged) { outcomes.push({ kind: 'open', line: `kg-pr-gate: ${act.unjudged}` }); continue; }
       for (const t of targetsOf(act, folder.branch)) {
         let found;
@@ -665,8 +725,8 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       branch = (found.entry.packet as PacketJson).branch;
       packetDir = found.entry.dir;
     } else {
-      const named = act.branch ?? folder.branch;
-      if (!named) { outcomes.push({ kind: 'open', line: `${NOT_GATED}HEAD is detached and the command names no change` }); continue; }
+      const named = act.branch ?? branchOf(act);
+      if (!named) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${elsewhere ?? 'HEAD is detached and the command names no change'}` }); continue; }
       branch = named;
     }
     let packetOfBranch: PacketJson | null = null;
@@ -687,7 +747,8 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg change templates check` }); continue; }
     const lines = g.exitCode === 0 ? [] : [...g.lines];
     // S2: the change must show the content the evidence describes
-    const pushedEarlier = act.pushes || actions.some(x => x.index < act.index && x.pushes && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
+    const pushesHere = (x: HookAction): boolean => x.pushes && folderOf(x).kind === 'ok'; // a push from another repository's folder sends other commits
+    const pushedEarlier = pushesHere(act) || actions.some(x => x.index < act.index && pushesHere(x) && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
     if (!pushedEarlier) {
       const pushed = git(root, ['rev-parse', '--verify', '-q', `${branch}@{push}`]);
       if (pushed.status !== 0) lines.push(`S2 branch ${branch}: never pushed | fix: push first (git push -u ${remote} ${branch}), then run the command again`);

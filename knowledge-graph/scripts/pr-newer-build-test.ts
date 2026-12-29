@@ -286,6 +286,23 @@ async function partA(): Promise<void> {
     } finally { if (before === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = before; s.g.cleanup(); }
   }
 
+  // knowle-y7px3gs R-13: the hook's cwd is elsewhere and the line names this repository: the newer build gets the longer line
+  {
+    const s = await scenario('ready');
+    try {
+      const away = join(s.g.repo.tmp, 'no-repo');
+      mkdirSync(away);
+      const command = 'gh pr ready https://github.com/acme/app/pull/1';
+      const head = writeCandidate(s.g.root, { mark: s.mark });
+      const own = writeOwn(s.g.repo.tmp, { remote: s.installed });
+      const r = await hookDecision({ command, cwd: away, sessionId: '', sessionDir: s.g.root }, depsOf(s, { ownPackageDir: own }));
+      const m = marked(s) ? JSON.parse(readFileSync(s.mark, 'utf-8')) : null;
+      assert(r.code === 0 && r.lines.includes(handOffLine(head, s.installed, 'P1, E6')), 'R-13: the newer build in the folder of the branch lifts the block of a command run elsewhere', `${r.code} ${r.lines.join(' | ')}`);
+      const stdin = m ? JSON.parse(m.stdin) : {};
+      assert(stdin.cwd === s.g.root && stdin.tool_input?.command === `cd '${away}' && ${command}` && m.cwd === s.g.root, "R-13: it is asked about the line with `cd <cwd> &&` in front, from the session's folder", m?.stdin);
+    } finally { s.g.cleanup(); }
+  }
+
   // E-9: not the kg package, no cli, two folders
   for (const [name, cand] of [['a package.json of another package', { pkgName: 'some-app' }], ['no dist/cli.js', { noCli: true }]] as [string, Omit<CandidateOptions, 'mark'>][]) {
     const s = await scenario('create');

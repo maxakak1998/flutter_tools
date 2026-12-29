@@ -47,7 +47,7 @@ export const commands: Record<string, Handler> = {
         for await (const c of process.stdin) raw += c;
         const j = JSON.parse(raw || '{}') as { tool_name?: string; cwd?: string; session_id?: string; tool_input?: { command?: string } };
         if (j.tool_name && j.tool_name !== 'Bash') return EXIT.OK;
-        const r = await hookDecision({ command: String(j.tool_input?.command ?? ''), cwd: j.cwd || hookStartDir(), sessionId: j.session_id ?? '' }, { handoff: !flags['no-handoff'] });
+        const r = await hookDecision({ command: String(j.tool_input?.command ?? ''), cwd: j.cwd || hookStartDir(), sessionId: j.session_id ?? '', sessionDir: process.env.CLAUDE_PROJECT_DIR }, { handoff: !flags['no-handoff'] });
         if (r.code === 2) err('kg-pr-gate: blocked');
         for (const l of r.lines) err(l);
         return r.code;

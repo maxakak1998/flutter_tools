@@ -9,7 +9,7 @@ import { createHash } from 'crypto';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
-import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll, makeRepo } from './fixtures/pr-git.js';
 import { hookDecision } from '../src/pr/gate.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
@@ -689,11 +689,376 @@ async function otherRepositories(): Promise<void> {
   {
     const d = await change('kg-md2-');
     const b = await project('kg-md3-', 'fix/b', 'b.dart');
-    for (const named of ['1', ADDRESS]) {
-      const r = await d.at(`cd ${b.root} && gh pr ready --undo ${named} && ${d.push}`);
-      assert(r.code === 2 && d.armed(), `R-9: ${named} from the folder of another kg project: this project frees no push and withdraws nothing`, show(r));
+    let r = await d.at(`cd ${b.root} && gh pr ready --undo 1 && ${d.push}`);
+    assert(r.code === 2 && d.armed(), 'R-9: 1 from the folder of another kg project: this project frees no push and withdraws nothing', show(r));
+    r = await d.at(`cd ${b.root} && gh pr ready --undo ${ADDRESS} && ${d.push}`);
+    assert(r.code === 0 && !d.armed(), "AG R-9, R-12: this project's address from there: the push is free and the record is withdrawn", show(r));
+  }
+}
+
+/**
+ * [knowle-y7px3gs] Opening, marking ready and merging are judged by the repository the command names, from any folder.
+ * Change 1 is recorded by the fixture's packet, change 99 by none: it is refused at the lookup, before the whole gate runs.
+ */
+/** [knowle-y7px3gs] R-13, R-4: the hook's own folder is another repository, a folder without git or another KG project; its own fixtures. */
+async function sessionElsewhere(): Promise<void> {
+  const U = (n: number): string => `https://github.com/acme/app/pull/${n}`;
+  const quote = (dir: string): string => `'${dir.replace(/'/g, "'\\''")}'`;
+  const g = await makeGoodPacketCopy({ prefix: 'kg-se1-' });
+  cleanups.push(() => g.cleanup());
+  const p = readPacket(g.dir);
+  p.change.url = U(1);
+  writePacket(g.dir, p);
+  await g.resync();
+  gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
+  gitc(g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  gitc(g.root, 'config', 'remote.origin.pushurl', g.repo.origin);
+  const run = decideFor(g);
+  const userFile = join(g.home, '.knowledge-graph', 'knowledge.json');
+  /** The decision of a session started in this project's folder, the hook's cwd somewhere else. */
+  const session = (command: string, cwd: string) => hookDecision({ command, cwd, sessionId: '', sessionDir: g.root }, { userFile, env: {} });
+  const repo = (prefix: string): string => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix))); trash(dir);
+    spawnSync('git', ['init', '-q', '-b', g.branch, dir]);
+    writeFileSync(join(dir, 'x'), 'x');
+    commitAll(dir, 'x');
+    return dir;
+  };
+  const other = repo("kg-se-o'q-");
+  const nogit = realpathSync(mkdtempSync(join(tmpdir(), 'kg-se-nogit-'))); trash(nogit);
+  const b = await project('kg-se2-', 'fix/b', 'b.dart');
+  gitc(b.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/b.git');
+  const places: Array<[string, string]> = [[other, 'another repository'], [nogit, 'a folder without git'], [b.root, 'another kg project']];
+  const ready = () => readPacket(g.dir).handed_over.ready;
+
+  console.error("\n📋 R-13, E-8: the hook's cwd is elsewhere and the line has no cd");
+  for (const [dir, label] of places) {
+    for (const command of [`gh pr merge ${U(99)}`, 'gh pr merge 99 -R acme/app', `gh pr ready ${U(99)}`, `cd ${g.root} && gh pr merge ${U(99)}`, `gh pr merge ${U(99)} ; gh pr merge 99`]) {
+      const want = await run(`cd ${quote(dir)} && ${command}`);
+      const got = await session(command, dir);
+      assert(want.code === 2 && same(got, want), `AG R-13, E-8: ${command.replace(g.root, '<here>')} from ${label}`, `${show(got)} != ${show(want)}`);
+    }
+    const q = readPacket(g.dir); q.handed_over.ready = { at: new Date().toISOString(), diff_hash: 'old', packet_hash: '' }; writePacket(g.dir, q);
+    const r = await session(`gh pr ready ${U(1)} --undo`, dir);
+    assert(r.code === 0 && !ready().at, `AG R-13, E-8: a mark-draft by address from ${label} withdraws the ready record`, show(r));
+  }
+  console.error('\n📋 R-13: what stays with the project of cwd');
+  for (const command of ['gh pr merge 99', `gh pr merge https://github.com/acme/b/pull/99`, 'git commit -m x']) {
+    const want = await run(command, b.root);
+    const got = await session(command, b.root);
+    assert(same(got, want), `AG R-13: ${command} in another kg project with a session elsewhere: that project judges`, `${show(got)} != ${show(want)}`);
+  }
+  assert((await run(`gh pr merge ${U(99)}`, other)).code === 0, 'AG R-13: without a session folder the project of cwd judges, as before');
+  const clone = await makeGoodPacketCopy({ prefix: 'kg-se3-' });
+  cleanups.push(() => clone.cleanup());
+  gitc(clone.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  {
+    // E-13: the line judged is the longer one, so a clone's answer carries its head line, and a folder of the line kg cannot tell is not the clone
+    const want = await run(`cd ${quote(clone.root)} && gh pr merge ${U(1)}`);
+    const got = await session(`gh pr merge ${U(1)}`, clone.root);
+    assert(want.lines[0] === HEAD(clone.root) && same(got, want), "AG E-13: the cwd is a second clone: the clone answers, with its head line", `${show(got)} != ${show(want)}`);
+    // change 7 is complete in the clone and unknown here, so the two projects answer differently
+    const cp = readPacket(clone.dir); cp.change.url = U(7); writePacket(clone.dir, cp);
+    await clone.resync();
+    gitc(clone.root, 'remote', 'set-url', 'origin', clone.repo.origin);
+    gitc(clone.root, 'push', '-q', '-u', 'origin', clone.branch);
+    gitc(clone.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    const passes = await run(`cd ${quote(clone.root)} && gh pr merge ${U(7)}`);
+    assert(passes.code === 0, 'AG E-13: change 7 passes in the clone', show(passes));
+    const untold = `cd $DIR/.. && gh pr merge ${U(7)}`;
+    const here = await run(`cd ${quote(clone.root)} && ${untold}`);
+    const r = await session(untold, clone.root);
+    assert(here.code === 2 && same(r, here), 'AG E-13: cd $DIR/.. from a second clone is judged by this project', `${show(r)} != ${show(here)}`);
+  }
+
+  console.error('\n📋 E-15: a cd from another kg project B into a third kg project C');
+  {
+    const c = await project('kg-se5-', 'fix/c', 'c.dart');
+    gitc(c.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/c.git');
+    for (const [name, label] of [['b', 'the repository of B'], ['c', 'the repository of C'], ['third', 'a third repository']] as const) {
+      const r = await session(`cd ${c.root} && gh pr merge 9 -R acme/${name}`, b.root);
+      assert(r.lines[0] === HEAD(c.root), `AG E-15: -R ${label}: C judges`, show(r));
+    }
+    const r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0].startsWith('change #99: '), "AG E-15: without a session folder a cd into B with this repository's address is judged by this project", show(r));
+  }
+
+  console.error('\n📋 E-14: GH_REPO reaches an inner shell and a command substitution');
+  for (const command of ['GH_REPO=acme/app bash -c "gh pr merge 99"', 'export GH_REPO=acme/app; X=$(gh pr merge 99)']) {
+    const want = await run(command);
+    const got = await session(command, other);
+    assert(want.code === 2 && same(got, want), `AG R-1, R-13, E-14: ${command} from another repository`, `${show(got)} != ${show(want)}`);
+  }
+
+  console.error('\n📋 E-11: cd into a second clone from a folder that holds no kg project');
+  {
+    const gone = realpathSync(mkdtempSync(join(tmpdir(), 'kg-se-gone-'))); rmSync(gone, { recursive: true, force: true });
+    gitc(clone.root, 'checkout', '-q', clone.branch);
+    for (const [dir, label] of [[other, 'another repository'], [nogit, 'a folder without git'], [gone, 'a deleted folder']] as const) {
+      for (const command of [`gh pr merge ${U(1)}`, `gh pr ready ${U(1)}`, 'gh pr create -R acme/app --head no/packet --fill']) {
+        const line = `cd ${quote(clone.root)} && ${command}`;
+        const want = await run(`cd ${quote(dir)} && ${line}`);
+        const got = await session(line, dir);
+        assert(want.code === 2 && want.lines[0] === HEAD(clone.root) && same(got, want), `AG R-13, E-11: ${command} in the clone from ${label}`, `${show(got)} != ${show(want)}`);
+      }
+      const skips = readPacket(clone.dir).gate_bypass.length;
+      const r = await session(`cd ${quote(clone.root)} && KG_PR_GATE_SKIP="why" glab mr merge -R acme/app`, dir);
+      assert(r.code === 0 && readPacket(clone.dir).gate_bypass.length === skips + 1, `AG E-11: a skip from ${label} is recorded in the clone`, show(r));
     }
   }
+
+  console.error('\n📋 E-12: the project lies in a sub-folder of its repository');
+  {
+    const mono = makeRepo('kg-se4-'); cleanups.push(() => mono.cleanup());
+    const proj = join(mono.root, 'proj');
+    mkdirSync(join(proj, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'sub', project_name: 'sub' }));
+    writeFileSync(join(proj, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: {} }));
+    writeFileSync(join(proj, '.knowledge-graph', 'installed.json'), KG_WORK);
+    commitAll(mono.root, 'kg project in proj');
+    gitc(mono.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    const wt = join(mono.tmp, 'wt');
+    gitc(mono.root, 'worktree', 'add', '-q', '-b', 'fix/w', wt, 'main');
+    const at = (command: string, cwd: string, sessionDir?: string) => hookDecision({ command, cwd, sessionId: '', sessionDir }, { userFile: join(mono.tmp, 'none.json'), env: {} });
+    const here = await at(`gh pr merge ${U(99)}`, proj);
+    for (const [dir, label] of [[mono.root, 'the top of the repository'], [wt, 'the top of a worktree']] as const) {
+      const r = await at(`gh pr merge ${U(99)}`, dir, proj);
+      assert(here.code === 2 && same(r, here), `AG R-13, E-12: a merge from ${label} is refused as in the project folder`, `${show(r)} != ${show(here)}`);
+    }
+  }
+  const wt = join(g.home, 'se-wt'); trash(wt);
+  gitc(g.root, 'worktree', 'add', '-q', '--detach', wt, 'main');
+  assert(same(await session(`gh pr merge ${U(99)}`, wt), await run(`gh pr merge ${U(99)}`, wt)), 'AG R-13: a worktree of this repository is judged as before');
+
+  console.error('\n📋 R-13: the hook command itself hands over the session folder');
+  {
+    const r = spawnSync(TSX, [CLI, 'change', 'gate', '--hook'], { cwd: other, env: { ...g.env, CLAUDE_PROJECT_DIR: g.root }, input: JSON.stringify({ tool_name: 'Bash', cwd: other, tool_input: { command: `gh pr merge ${U(99)}` } }), encoding: 'utf-8' });
+    assert(r.status === 2 && r.stderr.includes('change #99: '), 'AG R-13: change gate --hook refuses the merge from another repository', `${r.status} ${r.stderr}`);
+  }
+
+  console.error("\n📋 E-9: -R alone, the packet's branch checked out in another kg project and in another repository");
+  gitc(b.root, 'checkout', '-q', '-f', g.branch);
+  for (const [dir, label] of [[b.root, 'another kg project'], [other, 'another repository']] as const) {
+    for (const command of ['glab mr merge -R acme/app', 'glab mr update --ready -R acme/app', 'glab mr create -R acme/app --title x --fill']) {
+      const want = await run(command);
+      const got = await run(`cd ${quote(dir)} && ${command}`);
+      assert(same(got, want), `AG R-4, E-9: ${command} from ${label}: the answer of this project's folder`, `${show(got)} != ${show(want)}`);
+    }
+    const q = readPacket(g.dir); q.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' }; writePacket(g.dir, q);
+    const skips = q.gate_bypass.length;
+    let r = await run(`cd ${quote(dir)} && KG_PR_GATE_SKIP="why" glab mr update --ready -R acme/app`);
+    assert(r.code === 0 && readPacket(g.dir).gate_bypass.length === skips + 1 && !!ready().at, `AG R-4, E-9: a skipped mark-ready from ${label}: the skip and the ready record are written here`, show(r));
+    const x = readPacket(g.dir); x.handed_over.ready = { at: new Date().toISOString(), diff_hash: 'old', packet_hash: '' }; writePacket(g.dir, x);
+    const push = `cd ${g.root} && git push origin ${g.branch}`;
+    assert((await run(push)).code === 2, 'AG E-9: the push alone is refused by S3');
+    r = await run(`cd ${quote(dir)} && glab mr update --draft -R acme/app && ${push}`);
+    assert(r.code === 0 && !ready().at, `AG R-4, E-9: a mark-draft with -R from ${label} withdraws the record and frees the push`, show(r));
+  }
+
+  console.error('\n📋 E-10: a mark-draft that names a change no packet recorded');
+  for (const [dir, label] of [[b.root, 'another kg project'], [other, 'another repository']] as const) {
+    const r = await run(`cd ${quote(dir)} && gh pr ready ${U(99)} --undo`);
+    assert(r.code === 0 && r.lines.length === 0, `AG E-10: from ${label}: no line, as in this project's folder`, show(r));
+  }
+}
+
+async function namedFromElsewhere(): Promise<void> {
+  const U = (n: number, repo = 'app'): string => `https://github.com/acme/${repo}/pull/${n}`;
+  const g = await makeGoodPacketCopy({ prefix: 'kg-nm1-' });
+  cleanups.push(() => g.cleanup());
+  const p = readPacket(g.dir);
+  p.change.url = U(1);
+  writePacket(g.dir, p);
+  await g.resync();
+  gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
+  gitc(g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  gitc(g.root, 'config', 'remote.origin.pushurl', g.repo.origin);
+  const run = decideFor(g);
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'kg-nm-other-'))); trash(other);
+  spawnSync('git', ['init', '-q', '-b', g.branch, other]);
+  writeFileSync(join(other, 'x'), 'x');
+  commitAll(other, 'x');
+  const nogit = realpathSync(mkdtempSync(join(tmpdir(), 'kg-nm-nogit-'))); trash(nogit);
+  const away: Array<[string, string]> = [[other, 'another repository'], [nogit, 'a folder without git'], ['$DIR', 'a folder kg cannot tell']];
+  const note = (r: { code: number; lines: string[] }, text: string): boolean => r.code === 0 && r.lines.length === 1 && r.lines[0].startsWith('kg-pr-gate: not gated: ') && r.lines[0].includes(text);
+  const ready = () => readPacket(g.dir).handed_over.ready;
+
+  console.error('\n📋 R-1: a command that names this repository gets the answer of the project folder');
+  for (const command of [`gh pr merge ${U(99)}`, `gh pr ready ${U(99)}`, 'gh pr merge 99 -R acme/app', 'GH_REPO=acme/app gh pr ready 99', 'glab mr merge 99 -R acme/app', 'glab mr update 99 --ready -R acme/app', 'gh pr merge no/packet -R acme/app', 'gh pr create -R acme/app --head no/packet --fill', 'glab mr create -R acme/app -s no/packet --title x']) {
+    const here = await run(command);
+    assert(here.code === 2, `AG R-1: ${command}: refused in the project folder`, show(here));
+    for (const [dir, label] of away) {
+      const r = await run(`cd ${dir} && ${command}`);
+      assert(same(r, here), `AG R-1: ${command}: the same from ${label}`, show(r));
+    }
+  }
+
+  console.error('\n📋 R-2: complete work passes, and a mark-ready writes the ready record');
+  let r = await run(`cd ${other} && gh pr ready ${U(1)}`);
+  assert(r.code === 0 && !!ready().at && r.lines.some(l => l.includes('is marked ready')), 'AG R-2: a mark-ready by address from another repository passes and writes the ready record', show(r));
+  r = await run(`cd ${other} && glab mr merge -R acme/app`);
+  assert(r.code === 0 && r.lines.length === 0, 'AG R-2, R-4: a merge with -R and no number is judged for the branch checked out there and passes', show(r));
+
+  const unready = (): void => { const x = readPacket(g.dir); x.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' }; writePacket(g.dir, x); };
+  unready();
+  await run(`gh pr ready ${U(1)}`);
+  const want = ready().diff_hash;
+  assert(!!want, 'AG R-2: the project folder writes a ready record with a hash', JSON.stringify(ready()));
+  for (const [dir, label] of away) {
+    unready();
+    r = await run(`cd ${dir} && gh pr ready ${U(1)}`);
+    assert(r.code === 0 && !!ready().at && ready().diff_hash === want, `AG R-2: complete work passes from ${label}, the ready record holds the hash of the branch`, `${show(r)} ${JSON.stringify(ready())} want ${want}`);
+  }
+
+  console.error('\n📋 R-3: the address counts before -R');
+  r = await run(`gh pr merge ${U(99)} -R acme/other`);
+  assert(r.code === 2, "AG R-3: this project's address with -R of another repository is judged", show(r));
+  for (const at of ['', `cd ${other} && `]) {
+    r = await run(`${at}gh pr merge ${U(99, 'other')} -R acme/app`);
+    assert(r.code === 0 && r.lines.length === 1 && r.lines[0].includes('not gated'), `AG R-3: another repository's address with -R of this one passes with a note (${at ? 'elsewhere' : 'here'})`, show(r));
+  }
+
+  console.error('\n📋 R-4: -R with neither a change nor a branch');
+  gitc(other, 'checkout', '-q', '-b', 'no/packet');
+  r = await run(`cd ${other} && glab mr merge -R acme/app`);
+  assert(r.code === 2 && r.lines.join().includes('no/packet'), 'AG R-4: the branch checked out in that folder is judged', show(r));
+  for (const [dir, label] of away.slice(1)) {
+    r = await run(`cd ${dir} && glab mr merge -R acme/app`);
+    assert(note(r, 'git cannot read a repository at'), `AG R-4: ${label} has no branch: today's note`, show(r));
+  }
+  gitc(other, 'checkout', '-q', '--detach');
+  r = await run(`cd ${other} && glab mr merge -R acme/app`);
+  assert(note(r, 'is a different repository'), "AG R-4, E-2: another repository with no branch checked out: today's note", show(r));
+
+  const loose = join(g.home, 'wt-loose'); trash(loose);
+  gitc(g.root, 'worktree', 'add', '-q', '--detach', loose, 'main');
+  r = await run(`cd ${loose} && glab mr merge -R acme/app`);
+  assert(note(r, 'HEAD is detached and the command names no change'), "AG E-5: a worktree of this repository with no branch checked out: today's line", show(r));
+
+  console.error('\n📋 R-5: what is about another repository keeps its note');
+  for (const command of ['gh pr merge 99', `gh pr merge ${g.branch}`, 'gh pr merge 99 -R acme/other', `gh pr merge ${U(99, 'other')}`, 'gh pr create --fill', 'git commit -am x', `git push origin ${g.branch}`, `git push https://github.com/acme/app.git ${g.branch}`]) {
+    r = await run(`cd ${other} && ${command}`);
+    assert(note(r, 'runs outside this repository'), `AG R-5, E-1: ${command} in another repository`, show(r));
+  }
+  r = await run(`cd ${other} && gh pr create -R acme/app --head no/packet --fill --draft`);
+  assert(r.code === 0 && r.lines.length === 0, 'AG E-3: a draft of this repository opened from there passes, as in the project folder', show(r));
+  r = await run(`cd ${other} && gh pr merge 99 ; gh pr merge ${U(99)}`);
+  assert(r.code === 2 && r.lines.length === 1 && r.lines[0].startsWith('change #99: '), 'AG E-4: of two merges on one line the one about this repository is refused', show(r));
+  for (const [dir, label] of away.slice(1)) for (const command of ['gh pr merge 99', `gh pr merge ${U(99, 'other')}`, 'gh pr merge 99 -R acme/other', 'git commit -am x', `git push origin ${g.branch}`]) {
+    r = await run(`cd ${dir} && ${command}`);
+    assert(note(r, 'runs outside this repository'), `AG R-5: ${command} from ${label}`, show(r));
+  }
+  assert(note(await run('gh pr merge 99 -R acme/other'), "acme/other is not this repository's origin"), 'AG R-5: -R of another repository in the project folder');
+
+  console.error("\n📋 R-9: this project's change, named in the folder of another kg project B");
+  const b = await project('kg-nm2-', 'fix/b', 'b.dart');
+  gitc(b.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/b.git');
+  const judgedByB = (x: { code: number; lines: string[] }): boolean => x.lines[0] === HEAD(b.root);
+  for (const command of [`gh pr merge ${U(99)}`, 'gh pr ready 99 -R acme/app', 'GH_REPO=acme/app gh pr merge 99', 'gh pr merge no/packet -R acme/app', 'gh pr create -R acme/app --head no/packet --fill']) {
+    const here = await run(command);
+    r = await run(`cd ${b.root} && ${command}`);
+    assert(here.code === 2 && same(r, here), `AG R-9: ${command}: the answer of this project, with no head line`, show(r));
+  }
+  r = await run(`cd ${b.root} && glab mr merge -R acme/app`);
+  assert(r.code === 2 && r.lines.join().includes('fix/b') && !judgedByB(r), 'AG R-4, R-9: -R alone: this project judges the branch checked out there', show(r));
+  const before = snapshot(b.kgDir);
+  const q = readPacket(g.dir); q.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' }; writePacket(g.dir, q);
+  r = await run(`cd ${b.root} && gh pr ready ${U(1)}`);
+  assert(r.code === 0 && !!ready().at && snapshot(b.kgDir) === before, 'AG R-2, R-9: complete work passes from there, the ready record is written here and nothing in B', show(r));
+  const skips = readPacket(g.dir).gate_bypass.length;
+  r = await run(`cd ${b.root} && KG_PR_GATE_SKIP="why" gh pr merge ${U(1)}`);
+  assert(r.code === 0 && readPacket(g.dir).gate_bypass.length === skips + 1 && snapshot(b.kgDir) === before, 'AG R-9: a skip is recorded here and not in B', show(r));
+
+  console.error('\n📋 R-10: what B still judges');
+  for (const command of ['gh pr merge 99', `gh pr merge ${U(99, 'b')}`, 'gh pr merge 99 -R acme/b', `gh pr merge ${U(99, 'third')}`, 'git commit -m x']) {
+    r = await run(`cd ${b.root} && ${command}`);
+    assert(judgedByB(r) && r.code === (command.includes('third') ? 0 : 2), `AG R-10: ${command}: B judges`, show(r));
+  }
+  r = await run(`cd ${b.root} && gh pr merge 99 ; gh pr merge ${U(99)}`);
+  assert(r.code === 2 && r.lines.length === 3 && r.lines[0].startsWith('change #99: ') && r.lines[1] === HEAD(b.root) && r.lines[2].startsWith('change #99: '), 'AG E-4: one line with a merge for each project: two answers, B\'s under its head line', show(r));
+  r = await run(`cd ${b.root} && gh pr merge ${U(99, 'other')} -R acme/app`);
+  assert(judgedByB(r) && r.code === 0 && r.lines.length === 2 && r.lines[1].startsWith('kg-pr-gate: not gated: '), "AG R-3: in B's folder another repository's address with -R of this one is B's to judge", show(r));
+  editShared(b.root, s => { s.pr.remote = 'up'; });
+  gitc(b.root, 'remote', 'add', 'up', 'git@github.com:acme/app.git');
+  r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
+  assert(judgedByB(r) && r.code === 2, "AG R-10, E-6: B's own pr.remote says it is a copy of this repository: B judges", show(r));
+  editShared(b.root, s => { s.pr.remote = 'origin'; });
+  r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
+  assert(r.code === 2 && !judgedByB(r), "AG E-6: another remote of B that is not its pr.remote does not count: this project judges", show(r));
+  editShared(b.root, s => { s.pr.remote = 'nowhere'; });
+  gitc(b.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
+  assert(same(r, await run(`gh pr merge ${U(99)}`)) && r.code === 2, 'AG R-7, E-6: a copy whose pr.remote does not exist is no second clone: this project judges and refuses', show(r));
+  editShared(b.root, s => { s.pr.remote = 'origin'; });
+  gitc(b.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/b.git');
+  {
+    const c = await makeGoodPacketCopy({ prefix: 'kg-nm3-' });
+    cleanups.push(() => c.cleanup());
+    const cp = readPacket(c.dir); cp.change.url = U(7); writePacket(c.dir, cp);
+    await c.resync();
+    gitc(c.root, 'push', '-q', '-u', 'origin', c.branch);
+    gitc(c.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    r = await run(`gh pr merge ${U(7)}`);
+    assert(r.code === 2, 'AG R-10: change 7 has no packet in this project', show(r));
+    r = await run(`cd ${c.root} && gh pr merge ${U(7)}`);
+    assert(r.code === 0 && r.lines.length === 0, 'AG R-10: a second clone of this repository judges its own complete work, which passes', show(r));
+    r = await run(`cd ${c.root} && gh pr merge ${U(99)}`);
+    assert(r.code === 2 && r.lines[0] === HEAD(c.root), 'AG R-10: and refuses a change it does not know', show(r));
+  }
+
+  console.error('\n📋 E-7: B whose setup is not complete or whose settings cannot be read');
+  const incomplete: Array<[string, (dir: string) => void, number, string]> = [
+    ['without its change-flow section', dir => editShared(dir, s => { delete s.pr; }), 2, 'change flow missing: run kg init'],
+    ['with settings that cannot be read', dir => writeFileSync(join(dir, '.knowledge-graph', 'settings.json'), '{ broken'), 0, 'kg-pr-gate: not gated: '],
+  ];
+  for (const [label, breakSettings, code, line] of incomplete) {
+    for (const repo of ['b', 'app']) {
+      const x = await project('kg-nm4-', 'fix/x', 'x.dart');
+      gitc(x.root, 'remote', 'set-url', 'origin', `https://github.com/acme/${repo}.git`);
+      breakSettings(x.root);
+      const here = await run(`gh pr merge ${U(99)}`);
+      r = await run(`cd ${x.root} && gh pr merge ${U(99)}`);
+      assert(here.code === 2 && same(r, here), `AG E-7: B ${label}, its repository acme/${repo}: this project's own answer, with no line of B`, show(r));
+      r = await run(`cd ${x.root} && gh pr merge 99`);
+      assert(r.code === code && r.lines.length === 2 && r.lines[0] === HEAD(x.root) && r.lines[1].startsWith(line), `AG E-7: B ${label}, its repository acme/${repo}: a number alone gets B's answer of today`, show(r));
+    }
+  }
+
+  console.error('\n📋 R-7: a project with no pull-request remote');
+  editShared(g.root, s => { s.pr.remote = 'none-here'; });
+  r = await run(`cd ${other} && gh pr merge ${U(99)}`);
+  assert(note(r, 'runs outside this repository'), 'AG R-7: the folder alone decides', show(r));
+  r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
+  assert(judgedByB(r), 'AG R-7: in the folder of another kg project that project answers', show(r));
+  editShared(g.root, s => { s.pr.remote = 'origin'; });
+
+  console.error("\n📋 R-1, R-6: change 1 gets a commit that has no proof and is not pushed");
+  writeFileSync(join(g.root, 'lib', 'late.dart'), 'void late() {}\n');
+  commitAll(g.root, 'late');
+  const here = await run(`gh pr merge ${U(1)}`);
+  const there = await run(`cd ${other} && gh pr merge ${U(1)}`);
+  assert(here.code === 2 && here.lines.some(l => l.startsWith('S2 ')) && same(there, here), 'AG R-1: the whole gate answers from another repository with the same lines', show(there));
+  r = await run(`cd ${other} && git push origin ${g.branch} ; cd ${g.root} && gh pr merge ${U(1)}`);
+  assert(r.code === 2 && r.lines.some(l => l.startsWith('S2 ')), 'AG R-6: a push in another repository does not stand for a push of this branch', show(r));
+  r = await run(`cd ${other} && glab mr create -R acme/app -s ${g.branch} --fill`);
+  assert(r.code === 2 && r.lines.some(l => l.startsWith('S2 ')), 'AG R-6: nor does a command that pushes by itself from there', show(r));
+  const plain = realpathSync(mkdtempSync(join(tmpdir(), 'kg-nm-copy-'))); trash(plain);
+  spawnSync('git', ['clone', '-q', g.root, plain]);
+  rmSync(join(plain, '.knowledge-graph'), { recursive: true, force: true });
+  gitc(plain, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  const twin = await makeGoodPacketCopy({ prefix: 'kg-nm5-' });
+  cleanups.push(() => twin.cleanup());
+  gitc(twin.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  const merge = `cd ${g.root} && gh pr merge ${U(1)}`;
+  const unpushed = (x: { code: number; lines: string[] }): boolean => x.code === 2 && x.lines.some(l => l.startsWith('S2 '));
+  for (const [dir, label] of [[plain, 'a copy that is no kg project'], [twin.root, 'a copy that is a kg project']] as const) {
+    r = await run(`cd ${dir} && git push origin ${g.branch} ; ${merge}`);
+    assert(unpushed(r), `AG R-6: a push in ${label} with the same remote does not stand for a push of this branch`, show(r));
+  }
+  r = await run(`cd ${plain} && glab mr create -R acme/app -s ${g.branch} --fill`);
+  assert(unpushed(r), 'AG R-6: nor does a command that pushes by itself from a copy that is no kg project', show(r));
+  r = await run(`git push origin ${g.branch} ; ${merge}`);
+  assert(!unpushed(r), "AG R-6: a push in this project's folder on the same line does count", show(r));
 }
 
 async function main(): Promise<void> {
@@ -859,10 +1224,15 @@ async function main(): Promise<void> {
   await workingCopies();
 
   await otherRepositories();
+  await namedFromElsewhere();
+  await sessionElsewhere();
 
   console.error('\n📋 R-8: the docs name the rule');
   {
     const rules = readFileSync(join(ROOT, '.claude', 'rules', 'pr-flow.md'), 'utf-8');
+    assert(rules.split('\n').filter(l => l.startsWith('- The hook judges what a command ACTS ON') && l.includes('unless the command opens, marks ready or merges a change and names this repository')).length === 1, 'AG R-8: the bullet says when another folder does not matter');
+    assert(rules.split('\n').filter(l => l.startsWith('- Another KG project') && l.includes('unless it names the repository of the session\'s project')).length === 1, 'AG R-8: the bullet about another KG project names the exception');
+    assert(rules.split('\n').filter(l => l.startsWith('- The hook knows a fourth change command, `mark-draft`') && l.includes('from any folder but that of a second clone that is a KG project')).length === 1, 'AG R-8: the mark-draft bullet says from which folders an address withdraws the record');
     assert(rules.includes('judged by the KG project at'), 'EV-5: pr-flow.md holds the head line text');
     assert(rules.includes('a repository named only by `--repo` or an address') && rules.includes('a folder above the project'), 'EV-5: pr-flow.md names both out-of-scope cases');
   }
