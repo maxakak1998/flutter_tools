@@ -9,11 +9,12 @@
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
 import { resolveFolder } from '../src/pr/gate-target.js';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync, symlinkSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
+import { writeExe } from './fixtures/exe.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hookDecision } from '../src/pr/gate.js';
@@ -123,6 +124,20 @@ function partF(): void {
     'GH_REPO+=b; gh pr ready 1', 'env -u GH_REPO gh pr ready 1', 'env -i gh pr ready 1', 'for r in a; do export GH_REPO=a/b; done; gh pr ready 1', 'eval "export GH_REPO=a/b"; gh pr ready 1']) {
     check(last(c)?.repo === '$GH_REPO', `E-28: ${c}: GH_REPO cannot be told`, show(c));
   }
+  for (const [c, want] of [['gh pr ready -yR a/b 1', 'a/b'], ['gh pr ready 1 -dRa/b', 'a/b'], ['gh pr ready 1 -dR=a/b', 'a/b'], ['gh pr create -tR a/b', 'null'], ['GH_REPO=a/b gh pr ready 1 -R ""', 'a/b'],
+    ['gh pr ready 1 -R ""', 'null'], ['export GH_REPO=a/b; (export GH_REPO=c/d; true); gh pr ready 1', 'a/b'], ['(export GH_REPO=c/d; true); gh pr ready 1', 'null'],
+    ['export GH_REPO=a/b; for i in 1; do (export GH_REPO=c/d; true); done; gh pr ready 1', '$GH_REPO']]) {
+    check(String(acts(c).pop()?.repo) === want, `E-31: ${c}: repository ${want}`, show(c));
+  }
+  check(acts('gh pr ready -yR a/b 5')[0].changeRef === '5', 'E-31: the value of a bundle is no change number', show('gh pr ready -yR a/b 5'));
+  check(acts('(cd o; case x in x) true;; esac; git push)')[0]?.dir === 'o', 'E-31: the `x)` of a case closes no outer bracket', show('(cd o; case x in x) true;; esac; git push)'));
+  for (const c of ['for i in 1; do while false; do true; done; cd o; done; git push', 'if true; then for i in 1; do cd o; done; fi; git push',
+    'f() { { true; }; cd o; }; git push', 'f()\n{ cd o; }; git push', 'command eval "cd o"; git push']) {
+    check(acts(c)[0]?.dir?.startsWith('$') === true, `E-31: ${c}: the folder cannot be told`, show(c));
+  }
+  for (const c of ['(case x in x) cd a;; esac); cd /o && git push', 'f()\n{ true; }; cd /o && git push', 'for i in 1; do { true; }; done; cd /o && git push']) {
+    check(acts(c)[0]?.dir === '/o', `E-31: ${c}: a move after the block is read`, show(c));
+  }
   check(last('unset GH_REPO; export GH_REPO=a/b; gh pr ready 1').repo === 'a/b', 'E-28: the next plain export tells it again');
   check(last('echo $GH_REPO; gh pr ready 1').repo === null, 'E-28: $GH_REPO in an argument is no such word');
   for (const c of ['case x in x) cd o;; esac; git push', 'case x in a) true;; x) cd o;; esac; git push', 'eval "cd o"; git push', "trap 'cd o' EXIT; git push", 'exec cd o; git push',
@@ -149,16 +164,21 @@ function partG(): void {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'kg-parse-table-')));
   const here = join(base, 'here'), other = join(base, 'other'), bin = join(base, 'bin'), log = join(base, 'gh.log');
   for (const d of [here, other, bin]) mkdirSync(d);
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nprintf '%s|%s|%s\\n' "$(pwd -P)" "$GH_REPO" "$*" > "${log}"\n`, { mode: 0o755 });
+  writeExe(join(bin, 'gh'), `#!/bin/sh\nprintf '%s|%s|%s\\n' "$(pwd -P)" "$GH_REPO" "$*" > "${log}"\n`);
+  symlinkSync(other, join(base, 'linkother'));
+  symlinkSync(here, join(base, 'linkhere'));
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
   delete env.GH_REPO;
   const mine = 'acme/app', theirs = 'acme/other';
   const folders = ['', `cd ${other} && `, `cd ${other}; cd ${here} && `, `builtin cd ${other} && `, `command -p cd ${other} && `, `time -p cd ${other} && `,
     `pushd ${other} >/dev/null && `, `case x in x) cd ${other};; esac; `, `eval "cd ${other}"; `, `for i in 1; do cd ${other}; done; `, `f() { cd ${other}; }; f; `,
-    `env cd ${other} && `, `cd ${other}; env cd ${here} && `, `cd ${other}; nohup cd ${here}; `, `cd ${other}; command cd ${here} && `];
+    `env cd ${other} && `, `cd ${other}; env cd ${here} && `, `cd ${other}; nohup cd ${here}; `, `cd ${other}; command cd ${here} && `,
+    `cd ${join(base, 'linkother')} && `, `cd ${join(base, 'linkhere')} && `, `(cd ${other}; true); `, `cd ${other}; (cd ${here}; true); `, `case x in x) (true);; esac; `,
+    `for i in 1; do while false; do true; done; cd ${other}; done; `];
   const repos: Array<[string, string]> = [['', ''], ['', ` -R ${theirs}`], ['', ` -R ${mine} -R ${theirs}`], ['', ` -R ${theirs} -R ${mine}`], [`GH_REPO=${theirs} `, ''],
     [`export GH_REPO=${theirs} && `, ''], [`GH_REPO=${theirs}; export GH_REPO; `, ''], [`export GH_REPO=${mine}; GH_REPO=${theirs}; `, ''], [`declare -x GH_REPO=${theirs}; `, ''],
-    [`export GH_REPO=${mine} && unset GH_REPO && `, ''], [`env GH_REPO=${theirs} `, '']];
+    [`export GH_REPO=${mine} && unset GH_REPO && `, ''], [`env GH_REPO=${theirs} `, ''],
+    [`export GH_REPO=${theirs}; (export GH_REPO=${mine}; true); `, ''], [`(export GH_REPO=${theirs}; true); `, ''], [`GH_REPO=${theirs} `, ' -R ""'], ['', ` -dR ${theirs}`], ['', ` -dR${mine}`], [`export GH_REPO=${theirs} && `, ` -dR ${mine}`]];
   let lines = 0, agreed = 0;
   const wrong: string[] = [];
   for (const folder of folders) {
@@ -171,10 +191,11 @@ function partG(): void {
         spawnSync('bash', ['-c', line], { cwd: here, env, encoding: 'utf-8' });
         if (!existsSync(log)) continue;
         const [pwd, ghRepo, args] = readFileSync(log, 'utf-8').trim().split('|');
-        const named = [...args.matchAll(/-R (\S+)/g)].pop()?.[1] ?? ghRepo;
+        const named = [...args.matchAll(/(?:^| )-d?R ?(\S+)/g)].pop()?.[1] ?? ghRepo;
         const truth = named ? named === mine : pwd === here;
         const action = analyzeCommand(line).actions[0];
-        const at = action?.dir ? resolve(here, action.dir) : here;
+        const written = action?.dir ? resolve(here, action.dir) : here;
+        const at = existsSync(written) ? realpathSync(written) : written;
         const says = !!action && (action.repo ? action.repo === mine : !action.dir?.startsWith('$') && at === here);
         lines++;
         if (says && truth) agreed++;

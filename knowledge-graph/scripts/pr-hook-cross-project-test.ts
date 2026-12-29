@@ -4,7 +4,7 @@
  * git repository that is a KG project B is judged by B's own rules, with one head line naming B. Real git, real
  * packets, no mocks. Cases are named after the packet's edge cases (E-n) and requirements (R-n).
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, cpSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, cpSync } from 'fs';
 import { createHash } from 'crypto';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -525,6 +525,35 @@ async function otherRepositories(): Promise<void> {
       const r = await c.at(`${line} && ${c.push}`);
       assert(r.code === 0 && !c.armed(), `E-30: ${line}: read as without the first command: free`, show(r));
     }
+    console.error('\n📋 E-31: brackets, links, bundles and an empty -R');
+    {
+      const aside = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-links-'))); trash(aside);
+      mkdirSync(join(other, 'sub'), { recursive: true });
+      const out = join(c.g.root, 'link-out'), into = join(aside, 'link-in');
+      symlinkSync(join(other, 'sub'), out);
+      symlinkSync(join(c.g.root, 'sub'), into);
+      for (const line of [
+        `cd ${other}; (export GH_REPO=${mine}; true); ${gh}`,
+        `cd ${out} && ${gh}`,
+        `(cd ${other}; case x in x) true;; esac; ${gh})`,
+        `glab mr update 1 --draft -yR ${theirs}`,
+        `GH_REPO=${theirs} ${gh} -R ""`,
+        `export GH_REPO=${theirs}; for i in 1; do (export GH_REPO=${mine}; true); done; ${gh}`,
+      ]) {
+        // a line that closes its bracket after the command gets the push before the bracket
+        const inside = line.endsWith(')') ? `${line.slice(0, -1)} && ${c.push})` : `${line} && ${c.push}`;
+        const r = await c.at(inside);
+        assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-31: ${short(line)}: the push is judged and the record stays`, show(r));
+        const x = await skipped(`export ${skip}; ${line.replace(' --undo', '').replace(' --draft', ' --ready')}`);
+        assert(x.bypass === 0 && !x.ready, `E-31: ${short(line)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+      }
+      for (const [line, alone] of [[`(export GH_REPO=${theirs}; gh pr view 1); gh pr merge 1`, 'gh pr merge 1'], [`cd ${into} && git push`, 'git push']]) {
+        const r = await c.at(line), a = await c.at(alone);
+        assert(r.code === a.code && r.lines.join() === a.lines.join(), `E-31: ${short(line).split(aside).join('<aside>')}: judged as ${alone} alone`, `${show(r)} / ${show(a)}`);
+      }
+      unlinkSync(out);
+    }
+
     // a GH_REPO kg cannot tell opens no gate: a mark-ready is still judged
     const ready = await c.at('unset GH_REPO; gh pr ready 99');
     assert(ready.code === 2, 'E-28: after unset GH_REPO a mark-ready is still judged', show(ready));
