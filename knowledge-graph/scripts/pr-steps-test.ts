@@ -389,7 +389,7 @@ async function emptiedBox(): Promise<void> {
     // a sync that opened the packet before another process ticked the task: that fresh entry is not its to remove
     const stale = await opened(g, d.sessionId); // the box of T-3.2 is empty here
     writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [ ] [T-3.2]', '- [x] [T-3.2]'));
-    write({ 'T-3.2': tick, 'T-9.9': tick });
+    write({ 'T-3.2': { ...tick, at: new Date(Date.now() + 1000).toISOString() }, 'T-9.9': tick });
     await syncSteps(stale, d.sessionId);
     assert(Object.keys(ticksOf(g)).sort().join() === 'T-3.2,T-9.9', 'R-4: a tick made after the sync opened the packet stays', JSON.stringify(ticksOf(g)));
   } finally { if (running) await d.stop(); g.cleanup(); }
