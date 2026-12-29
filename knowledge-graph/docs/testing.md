@@ -348,7 +348,7 @@ npx tsx scripts/release-test.ts
 npx tsx scripts/serve-noproject-test.ts
 # Stale client notice: stale-client-test (A the notice state, B a real kg serve relay on a temp daemon, D the server part run directly, E the build checks ignore KG_INSTALL_SOURCE_FILE, B and D run from a temp copy of dist/ with its own record; needs `npm run build`).
 npx tsx scripts/stale-client-test.ts
-# Dogfood 10 items 53, 54, 56: install-doctor-test (A setup --overwrite, B kg projects check, C the doctor Database line; temp HOME, no daemon) and compact-test (kg compact on real kuzu with temp daemons; run `npm run build` first).
+# Dogfood 10 items 53, 54, 56: install-doctor-test (A setup --overwrite, B kg projects check, C the doctor Database line; temp HOME, no daemon) and compact-test (kg compact on real kuzu with temp daemons, also a database whose old vector index finds nothing and a process number without an address file; run `npm run build` first).
 npx tsx scripts/install-doctor-test.ts
 npx tsx scripts/compact-test.ts
 # A failed save loses no text (bead knowle-t4zyibo): checkpoint-loss-test (A the texts and the repair, B engine settings and close, C waiting statements, D differing or failing rebuild, E killed at each step, F kg compact and reset-db, G the shared file, H the open that fails, I docs, J one process at a time, K a command during a repair and the 10 s limit of `kg issue show` and `kg query`, L a command that starts the daemon, M prime and the hooks during a repair, N links, the bead and the commit check during one; real kuzu, pool 64 MB; `npm run build` first, 3 to 6 min; parts as arguments).
