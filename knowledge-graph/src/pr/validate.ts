@@ -24,6 +24,7 @@ import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSe
 import { answerHeadings, checkPlaces, parseValidation, tighten, type ParsedValidation, type Places } from './verdict.js';
 import { effectsQuestion, holdBack, readEffects, readEffectTable, type Effect } from './effects.js';
 import { fileDeclaring } from './templates.js';
+import { EARLY_FILE, earlyLines, earlySection, findings, namesNothing, openedPlanHash, readKinds, writeEarlyRead, type Kind } from './early-read.js';
 import { getRuntimeVersion } from '../version.js';
 import { reviewBuildCommit } from './agent-review.js';
 import { defaultOwnPackageDir } from '../build-stamp.js';
@@ -119,7 +120,7 @@ function attachedFileLine(o: Opened): string {
   return `5. A row proven by an attached file is ${pass} in ${evidence}.md because a current file is attached; kg does not read it. Read each such file, judge the row's sentence against it and against the problem list of ${tasks}.md, and give the row ${words.fail ?? 'fail'} or ${words.not_proven ?? 'not_proven'} when the file or a problem item shows a case the sentence does not cover.`;
 }
 
-export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string; proof: ProofFile[]; /** The sealed copy that takes the diff file; none under --print-prompt. */ copyDir?: string; /** The lines between the instructions and the first packet file. */ effects?: string[] }
+export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string; proof: ProofFile[]; /** The sealed copy that takes the diff file; none under --print-prompt. */ copyDir?: string; /** The lines between the instructions and the first packet file. */ effects?: string[]; /** The question of the early read: no lint, proofs, runs or notes. */ early?: boolean }
 
 function runLine(r: RunRecord, hash: string, note: string | undefined): string {
   const forDiff = `for the current diff: ${r.old_code ? `old code at ${(r.head_sha ?? '').slice(0, 7)}, counts at later commits` : r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
@@ -173,7 +174,7 @@ export function buildPrompt(i: PromptInput): string {
   const notes = proofNotes(i.proof);
   const records = loadLedger(o.dir).records;
   const runs = records.map(r => runLine(r, diff.hash, notes.get(r.id)));
-  const verdictFacts = impactFacts(o, changedPaths(root, diff.range.base, diff.range.head));
+  const verdictFacts = i.early ? [] : impactFacts(o, changedPaths(root, diff.range.base, diff.range.head));
   const facts = [
     'Facts about this change, from kg change validate (the knowledge graph tool):',
     `- repository: ${i.repo}`,
@@ -183,15 +184,15 @@ export function buildPrompt(i: PromptInput): string {
     `- diff hash: ${diff.hash}`,
     '- mode: full',
     '- changed files:', ...(files.length ? files : ['  - none']),
-    `- lint (kg change lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`),
+    ...(i.early ? [] : [`- lint (kg change lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`)]),
     `- scope: ${p.scope.length ? p.scope.join(', ') : 'every item of the bead'}`,
     ...p.related.filter(r => r.carries.length).map(r => `- related change ${r.ref} (${r.relation}) carries ${r.carries.join(', ')}`),
     'Answer form:',
     '1. Start each row of the requirement table with the item id in brackets, for example [R-1].',
     '2. Read only; change nothing in the checkout.',
     '3. Answer in the required format below and write nothing after it.',
-    `4. Before listing a proof file under missing evidence, Read it at ${PROOF_DIR}/<path>; list it only if that Read fails, quoting the error.`,
-    ...(records.some(r => r.kind === 'file' && r.diff_hash === diff.hash) ? [attachedFileLine(o)] : []),
+    ...(i.early ? [] : [`4. Before listing a proof file under missing evidence, Read it at ${PROOF_DIR}/<path>; list it only if that Read fails, quoting the error.`]),
+    ...(!i.early && records.some(r => r.kind === 'file' && r.diff_hash === diff.hash) ? [attachedFileLine(o)] : []),
     ...(verdictFacts.length ? [verdictAnswerLine(set.roles[set.set.step_prompts.validate]?.output, records.some(r => r.kind === 'file' && r.diff_hash === diff.hash) ? 6 : 5)] : []),
   ];
   const name = set.set.step_prompts.validate;
@@ -199,6 +200,8 @@ export function buildPrompt(i: PromptInput): string {
   const values: Record<string, string> = { branch: p.branch, repo: i.repo }; // keys = FILLED_SLOTS (templates.ts, rule T7)
   for (const [slot, token] of Object.entries(set.roles[name]?.slots ?? {})) prompt = prompt.split(token).join(values[slot] ?? '');
   const parts = [facts.join('\n'), '', prompt.trimEnd(), ''];
+  const out = set.roles[name]?.output;
+  if (i.early && out) parts.push(earlySection(out, set.set.files.filter(n => isAuthorNotes(o, n))), '');
   if (i.effects) parts.push(...i.effects, '');
   parts.push(...contractBlocks(o));
   // R-24: the differences of files inside a `.knowledge-graph` folder are not in the question (the copy leaves that folder out); one line says so
@@ -219,6 +222,7 @@ export function buildPrompt(i: PromptInput): string {
       .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
     if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
   }
+  if (i.early) return `${parts.join('\n').trimEnd()}\n`;
   parts.push('', '----- captured runs -----',
     '- captured runs:', ...(runs.length ? runs : ['  - none']),
     `- proof files: the ${PROOF_DIR}/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit`,
@@ -277,6 +281,8 @@ export interface ValidateOptions {
   sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; now?: () => Date;
   /** Test seam (delay or fault before each file of the copy); reachable only from code, never from the command line or the environment (R-25). */
   copyHooks?: { beforeFile?: (path: string) => Promise<void> | void };
+  /** The early read (early-read.ts): the code and tests only, before any proof; it writes its own file and no verdict. */
+  early?: boolean;
   /** Test seam: another limit than INLINE_DIFF_BYTES; code only, like copyHooks. */
   inlineDiffBytes?: number;
 }
@@ -289,21 +295,27 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   // the fingerprint of the text this check judges, taken before anything slow: the verdict carries this one
   const beadAtStart = o.model?.bead ?? null;
   const startHash = packetHash(o, beadAtStart?.contentSha256 ?? null);
+  // the early read asks about the plan only, so a tick or a new proof does not stop it
+  const startPlan = openedPlanHash(o, beadAtStart?.contentSha256 ?? null);
+  const again = v.early ? 'kg change validate --early' : 'kg change validate';
   /** Until the last question is sent, a changed text stops the check: this throws the line that says so. */
   const stopIfChanged = async (): Promise<void> => {
     let sha: string | null = null;
     if (beadAtStart) {
       const now = (await readBead(o.project, o.packet.bead.ref, v.sessionId)).bead;
-      if (!now) throw new TextChanged(`validate: bead ${o.packet.bead.ref} could not be read again, so kg cannot tell whether the text of packet ${o.packet.id} changed; nothing was saved | fix: kg change validate`);
+      if (!now) throw new TextChanged(`validate: bead ${o.packet.bead.ref} could not be read again, so kg cannot tell whether the text of packet ${o.packet.id} changed; nothing was saved | fix: ${again}`);
       sha = now.contentSha256;
     }
-    if (packetHash(o, sha) !== startHash) throw new TextChanged(`validate: the text of packet ${o.packet.id} changed since this command read it; nothing was saved | fix: kg change validate`);
+    if (v.early ? openedPlanHash(o, sha) !== startPlan : packetHash(o, sha) !== startHash) throw new TextChanged(`validate: the ${v.early ? 'plan' : 'text'} of packet ${o.packet.id} changed since this command read it; nothing was saved | fix: ${again}`);
   };
   const info = [...o.notes];
   const name = o.set.set.step_prompts.validate;
   const out = name ? o.set.roles[name]?.output : undefined;
   if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no validate step prompt with an output block'], info };
   const env = v.env ?? process.env;
+  const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
+  if (v.early && !required.length) return { exitCode: 2, lines: [`validate: the output contract of packet ${o.packet.id} holds no requirement | fix: write them, then ${again}`], info };
+  if (v.early && !beadAtStart) return { exitCode: 2, lines: [`validate: bead ${o.packet.bead.ref} cannot be read, so the early read has no Epic | fix: kg sync import, then ${again}`], info };
   const settings = loadSettings({ ...projectSettingsRoots(o.project), userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { code_validator: { runner: v.runner } } } : undefined });
   let headSha: string | undefined;
   if (!v.printPrompt) {
@@ -327,17 +339,17 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     try { assertCleanTracked(o.project.workDir); }
     catch (e) { if (e instanceof DirtyTreeError || e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
   }
-  const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
+  // the early read judges the code before any proof: no lint, no proof file
+  const lint = v.early ? { lines: [] as string[], info: [] as string[] } : await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);
-  const proof = planProofFiles(o.dir);
-  const question = (copyDir?: string, effects?: string[]): string => buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: v.inlineDiffBytes ?? INLINE_DIFF_BYTES, repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir), proof, copyDir, effects });
+  const proof = v.early ? [] : planProofFiles(o.dir);
+  const question = (copyDir?: string, effects?: string[]): string => buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: v.inlineDiffBytes ?? INLINE_DIFF_BYTES, repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir), proof, copyDir, effects, early: v.early });
   const table = out.effects;
   if (v.printPrompt) { writeFileSync(v.printPrompt, question(undefined, table ? [EFFECTS_NOT_SHOWN] : undefined)); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
   // knowle-frcnol9 R-5: a verdict made before the CI proof is captured (or while it is out of date) goes stale when the capture rewrites EVIDENCE.md (V2)
-  const waiting = ciRowsNotCurrent(o, diff);
+  const waiting = v.early ? [] : ciRowsNotCurrent(o, diff);
   if (waiting.length) return { exitCode: 2, lines: waiting, info };
   const timeoutMs = Number(getSetting(settings, 'pr.code_validator.timeout_seconds') ?? 1500) * 1000;
-  const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
   const startedAt = (v.now?.() ?? new Date()).toISOString();
   // Stop signals (SIGINT, SIGTERM, SIGHUP) set one flag: the copy loop and the runner both watch it (R-12). The handlers are installed before the
   // copy and removed in `finally`; an interrupt exits 130 with one line and no verdict.
@@ -351,7 +363,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     let listSeconds = 0;
     let effects: Effect[] = [];
     let prompt = '';
-    let checked: Asked<{ answer: string; p: ParsedValidation; broken: Set<string> }> | null = null;
+    let checked: Asked<{ answer: string; p: ParsedValidation; broken: Set<string>; kinds: Kind[] }> | null = null;
     let parsed: ParsedValidation | null = null;
     const couldNotCopy = (e: unknown): ValidateRun => e instanceof InterruptedError
       ? { exitCode: 130, lines: ['interrupted'], info }
@@ -387,12 +399,17 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
       await stopIfChanged();
       if (!listed?.error) {
         checked = await ask({
-          question: prompt, again: 'Answer again, in the required format only.', prefix: '', timeoutMs, start: start(copy.dir),
+          question: prompt, again: v.early ? 'Answer again: the tables named above, then the required output, and nothing after it.' : 'Answer again, in the required format only.', prefix: '', timeoutMs, start: start(copy.dir),
           read: answer => {
             const p = parseValidation(answer, out, required);
             const rows = table && effects.length ? readEffectTable(answer, table, answerHeadings(out), effects) : { missing: [], broken: new Set<string>() };
             const problems = [...p.problems, ...(rows.missing.length ? [`the table "${table?.heading}" has no full row for ${rows.missing.join(', ')}`] : [])];
-            return problems.length ? { problems } : { value: { answer, p, broken: rows.broken } };
+            const kindTable = v.early ? readKinds(answer, required) : { kinds: [], problems: [] };
+            problems.push(...kindTable.problems);
+            if (v.early && !problems.length && namesNothing({ status: p.model_status, rows: p.requirements, kinds: kindTable.kinds, broken: rows.broken, issues: p.issues, missing: p.missing_evidence })) {
+              problems.push('the answer says it failed and names no requirement, kind of input, effect, fault or missing evidence that did');
+            }
+            return problems.length ? { problems } : { value: { answer, p, broken: rows.broken, kinds: kindTable.kinds } };
           },
         });
         if (!checked) return { exitCode: 130, lines: ['interrupted'], info };
@@ -410,6 +427,15 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     const answer = checked?.value?.answer ?? '';
     // a signal that came after the runner's answer: the flag is read right before the synchronous writes, so no verdict is written
     if (ac.signal.aborted) return { exitCode: 130, lines: ['interrupted'], info };
+    // the early read ends here: it builds no verdict and writes none of the stored files
+    if (v.early) {
+      if (!parsed || !checked?.value) return { exitCode: 4, lines: [`validate: the early read gave no answer: ${error?.code} (${error?.message}); nothing was saved | fix: remove the cause, then ${again}`], info };
+      const found = findings({ asked: checked.value.p.requirements, held: parsed.requirements, kinds: checked.value.kinds, effects, broken: checked.value.broken, issues: parsed.issues }, out, required);
+      const facts = { head: diff.range.head, runner: run.resolved.name, model: run.resolved.model, seconds: Math.round(run.durationMs / 1000) };
+      const lines = earlyLines(found, facts, join(o.dir, EARLY_FILE));
+      writeEarlyRead(o.dir, { ...facts, diff_hash: diff.hash, plan_hash: startPlan, findings: found.count, left: found.left, at: (v.now?.() ?? new Date()).toISOString() }, lines, answer);
+      return { exitCode: found.count ? 1 : 0, lines, info };
+    }
     const status = parsed ? tighten(parsed, out) : 'error';
     const finishedAt = (v.now?.() ?? new Date()).toISOString();
     const vName = o.set.set.validation_file;

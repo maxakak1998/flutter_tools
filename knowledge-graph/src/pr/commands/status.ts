@@ -9,7 +9,8 @@ import { resumeList, resumeLine, resumeHeader } from '../resume.js';
 import { openPacket } from '../packet-store.js';
 import { readBead } from '../bead.js';
 import { verdictLine, repeatNotice } from '../validate.js';
-import { validatorNextLine } from '../validation-rules.js';
+import { validatorNextLine, rulesV } from '../validation-rules.js';
+import { earlyStatusLine, openedPlanHash, readEarlyHeader } from '../early-read.js';
 import { listRows, formatRow } from '../pr-list.js';
 import { EXIT, out, err, startDir, parseFlags, requireAdopted, openParsed, type Handler } from './shared.js';
 
@@ -59,6 +60,8 @@ export const commands: Record<string, Handler> = {
     const beadSha = (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null;
     const vl = verdictLine(o, sd, beadSha);
     if (vl) out(vl);
+    // only while the full check is ahead for a change that is still on its branch
+    if (sd && !sd.empty && !sd.merged && ['V1', 'V2'].includes(rulesV(o, sd, beadSha)[0]?.rule ?? '')) out(earlyStatusLine(readEarlyHeader(o.dir), sd, openedPlanHash(o, beadSha)));
     const again = repeatNotice(o);
     if (again) out(again);
     const next = validatorNextLine(o, sd, beadSha);

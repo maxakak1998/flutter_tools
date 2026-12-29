@@ -94,8 +94,9 @@ export const commands: Record<string, Handler> = {
     return r.exitCode;
   },
   validate: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', runner: 'string', base: 'string', 'print-prompt': 'string' });
+    const { flags } = parseFlags(args, { packet: 'string', runner: 'string', base: 'string', 'print-prompt': 'string', early: 'bool' });
     const r = await runValidate({
+      early: !!flags.early,
       root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined,
       runner: typeof flags.runner === 'string' ? flags.runner : undefined, base: typeof flags.base === 'string' ? flags.base : undefined,
       printPrompt: typeof flags['print-prompt'] === 'string' ? resolve(process.cwd(), flags['print-prompt']) : undefined,
@@ -109,5 +110,5 @@ export const commands: Record<string, Handler> = {
 export const usage: Record<string, string> = {
   gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook [--no-handoff]] [--json]',
   lint: 'usage: kg change lint [--packet ID] [--complete | --planning] [--json]',
-  validate: 'usage: kg change validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE]',
+  validate: 'usage: kg change validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE] [--early]',
 };

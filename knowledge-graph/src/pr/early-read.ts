@@ -5,10 +5,11 @@
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { sha256Hex } from './diff-hash.js';
+import { sha256Hex, type DiffHash } from './diff-hash.js';
 import type { Effect } from './effects.js';
 import { splitRow } from './roles-parse.js';
-import type { OutputDecl } from './templates.js';
+import type { Opened } from './packet-store.js';
+import { fileDeclaring, type OutputDecl } from './templates.js';
 import type { VerdictIssue, VerdictRow } from './verdict.js';
 
 export const EARLY_FILE = 'EARLY_READ.md';
@@ -132,6 +133,20 @@ export interface EarlyHeader extends RunFacts { schema: string; diff_hash: strin
 /** The plan an early read was made for: the bead's content hash and the text of the contract file. */
 export function planHash(beadSha: string | null, contract: string): string {
   return sha256Hex(JSON.stringify([beadSha, contract]));
+}
+
+/** The plan hash of an opened packet, with its contract file as it is on disk now. */
+export function openedPlanHash(o: Pick<Opened, 'set' | 'dir'>, beadSha: string | null): string {
+  const name = fileDeclaring(o.set, 'requirements');
+  const path = name ? join(o.dir, `${name}.md`) : '';
+  return planHash(beadSha, path && existsSync(path) ? readFileSync(path, 'utf-8') : '');
+}
+
+/** The line of `kg change status` while the full check is still ahead: whether there is an early read, and whether it read this state. */
+export function earlyStatusLine(h: EarlyHeader | null, diff: DiffHash, plan: string): string {
+  if (!h) return 'early read: none yet | when the code of the last task is committed, before its proofs: kg change validate --early, in the background (a few minutes)';
+  const found = h.findings ? `early read: ${h.findings} finding(s)` : 'early read: nothing found';
+  return h.diff_hash === diff.hash && h.plan_hash === plan ? `${found}, for the present state` : `${found}, for an older state (${h.head.slice(0, 7)}) | to read again: kg change validate --early`;
 }
 
 /** Written whole or not at all: of two reads that overlap, the file is the one that was written last. */
