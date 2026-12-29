@@ -444,12 +444,13 @@ function partG(): void {
   }
 }
 
-const NO_END_LINE = 'kg-pr-gate: kg cannot tell where the text behind << ends, and what follows may push, commit or change a pull request | fix: write the end mark on a line of its own, or run that command in a call of its own';
+const NO_END_LINE = 'kg-pr-gate: kg cannot tell where the text behind << ends, and what follows may push, commit, or open, update or merge a change | fix: write the end mark on a line of its own, or run that command in a call of its own';
 
 /** E-18: the refusal through the hook itself. */
 async function partGHook(): Promise<void> {
   console.error('\n📋 Part G: the refusal through the hook');
   const g = await makeGoodPacketCopy();
+  const o = await makeGoodPacketCopy();
   const bare = mkdtempSync(join(tmpdir(), 'kg-noproject-'));
   try {
     const deps = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
@@ -463,18 +464,30 @@ async function partGHook(): Promise<void> {
       check(readPacket(g.dir).gate_bypass.length === 0 && activity() === before, `E-18: ${JSON.stringify(c)} records nothing`, activity());
     }
     gitc(bare, 'init', '-q');
+    // the commands in front of the rest, judged where the hook's folder gives no refusal: a push that its own project blocks
+    const p = readPacket(o.dir);
+    p.handed_over.ready = { at: new Date().toISOString(), diff_hash: '0'.repeat(64), packet_hash: '' };
+    writePacket(o.dir, p);
+    const front = `git -C ${o.root} push origin ${o.branch}`;
+    const alone = async (cwd: string, label: string, code: number): Promise<void> => {
+      const [got, push] = [await run(`${front}; ${line}`, cwd), await run(front, cwd)];
+      check(push.code === code && JSON.stringify(got) === JSON.stringify(push), `E-18: ${label}: a push in front of the rest gets the answer of that push alone`, `${JSON.stringify(got)} vs ${JSON.stringify(push)}`);
+    };
     const same = async (cwd: string, label: string): Promise<void> => {
       const [got, push] = [await run(line, cwd), await run('git push', cwd)];
       check(JSON.stringify(got) === JSON.stringify(push), `E-18: ${label}: the answer a git push has there`, `${JSON.stringify(got)} vs ${JSON.stringify(push)}`);
     };
     await same(bare, 'a folder without a kg project');
+    await alone(bare, 'a folder without a kg project', 0);
     writeFileSync(join(g.kgDir, 'settings.json'), '{}\n');
     await same(g.root, 'a kg project without the change flow');
+    await alone(g.root, 'a kg project without the change flow', 2);
     writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
     await same(g.root, 'a kg project whose change-flow section is missing');
   } finally {
     rmSync(bare, { recursive: true, force: true });
     g.cleanup();
+    o.cleanup();
   }
 }
 
