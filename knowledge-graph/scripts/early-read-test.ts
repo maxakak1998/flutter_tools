@@ -8,7 +8,7 @@
 import { spawnSync } from 'child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { join, relative } from 'path';
-import { earlyLines, earlySection, EARLY_FILE, findings, namesNothing, planHash, readEarlyHeader, readKinds, writeEarlyRead, type Answer, type Kind } from '../src/pr/early-read.js';
+import { earlyLines, earlySection, EARLY_FILE, findings, namesNothing, planHash, readEarlyHeader, readKinds, withoutKinds, writeEarlyRead, type Answer, type Kind } from '../src/pr/early-read.js';
 import { loadTemplateSet, PROJECT_TEMPLATES_REL, shippedTemplatesDir, type TemplateSet } from '../src/pr/templates.js';
 import type { VerdictRow } from '../src/pr/verdict.js';
 import { tempDir } from './fixtures/test-cleanup.js';
@@ -39,6 +39,12 @@ function section(): void {
   console.error('\n📋 the section of the question');
   const s = earlySection(out, ['TODO', 'EVIDENCE']);
   const lines = s.split('\n');
+  const PART_A = `## Early read
+This is an early read: it runs before the proofs are recorded, and the full check comes later. Judge the code and the tests of the change only. There are no captured runs, no TODO.md and no EVIDENCE.md, so what the rules above say about them does not apply, and a missing run, capture or proof file is no finding. When only a run, a measurement or something outside the repository can show a requirement, its result is NOT_PROVEN and the reason starts with "needs a run:".
+A requirement often holds for the example it names and breaks for another kind of input. So write this table too, before the required output, under the heading "### Kinds of input", with at least one row for each requirement:
+   | Id | The kind of input or state | What the code does with it, as path:line | The test that covers it as path:line, or no test | holds or breaks |
+   A kind is a group of inputs or states the code treats in its own way: for example empty, missing, an old format, several at once, two runs at the same time, another folder or a linked worktree, after a merge or a restart, stopped halfway. List the kinds the requirement names and the kinds the code can be given that it does not name, and follow each one through the code. The first word of the last cell is holds or breaks; write breaks only with the input that shows it, and use the word breaks in no cell that holds. A kind that holds in part is two rows. No cell is empty. A requirement with a kind that breaks is not PASS.`;
+  assert(s === PART_A, 'Part A, word for word', s);
   assert(lines.length === 5 && lines[0] === '## Early read', 'five lines under its heading', String(lines.length));
   assert(s.includes('There are no captured runs, no TODO.md and no EVIDENCE.md, so what the rules above say') && s.includes('its result is NOT_PROVEN and the reason starts with "needs a run:".') && s.endsWith('A requirement with a kind that breaks is not PASS.'), 'the notes and the result words are filled');
   assert(lines[3] === '   | Id | The kind of input or state | What the code does with it, as path:line | The test that covers it as path:line, or no test | holds or breaks |', 'the columns of the table');
@@ -60,6 +66,10 @@ function reader(): void {
   assert(ids.problems.length === 0 && ids.kinds.map(k => k.id).join() === 'R-1,R-1,R-1,R-2', 'the marks around an id do not count; rows of another id are skipped', JSON.stringify(ids));
   const pipe = readKinds(table('| R-1 | `a | b` given | src/a.ts:1 | no test | holds |'), ['R-1']);
   assert(pipe.problems.length === 0 && pipe.kinds[0].kind === '`a | b` given', 'a | between backticks splits no cell', JSON.stringify(pipe));
+  const double = readKinds(table('| R-1 | ``a | `b` `` given | src/a.ts:1 | no test | holds |'), ['R-1']);
+  assert(double.problems.length === 0 && double.kinds[0].kind === '``a | `b` `` given', 'a | between double backticks splits no cell', JSON.stringify(double));
+  const rest = withoutKinds(['### Effects', '| F-1 | x |', '### Kinds of input', '| F-1 | holds |', '### Validation Result', 'Status: PASS', '### Kinds of input', '| R-1 | y |'].join('\n'));
+  assert(rest === ['### Effects', '| F-1 | x |', '### Validation Result', 'Status: PASS'].join('\n'), 'the table of kinds is left out of what the other readers get, wherever it stands', rest);
   assert(readKinds(table('| R-1 | empty | src/a.ts:1 | holds |'), ['R-1']).problems.length === 1, 'a row of four cells is not readable');
   assert(readKinds(table('| R-1 | empty |  | no test | holds |'), ['R-1']).problems.length === 1, 'a row with an empty cell is not readable');
   assert(readKinds(table(good('R-1')), IDS).problems.join() === 'the table "### Kinds of input" has no row for R-2', 'a requirement with no row is named');
@@ -87,7 +97,7 @@ function rule(): void {
   assert(needs.count === 1 && needs.left.length === 0, 'one that needs a run and has a kind that breaks is a finding and is not left', JSON.stringify(needs));
   const effects = [{ number: 'F-1', requirement: 'R-1', text: 'x' }];
   const effect = found(answerOf([row('R-1', 'not_proven', run)], { effects, broken: new Set(['F-1']) }));
-  assert(effect.count === 1 && effect.left.length === 0, 'one that needs a run and has a broken effect is a finding', JSON.stringify(effect));
+  assert(effect.count === 1 && effect.left.length === 0 && effect.rows[0].reason.startsWith('kg: reported as broken: F-1; needs a run:'), 'one that needs a run and has a broken effect is a finding, and its line names the effect', JSON.stringify(effect));
   const turned = found(answerOf([row('R-1', 'pass', 'reads fine')], { held: [row('R-1', 'not_proven', 'kg: names no place that was read; reads fine')] }));
   assert(turned.count === 1 && turned.rows[0].reason.startsWith('kg: names no place'), 'a passed row kg turned into not proven is a finding');
   assert(found(answerOf([row('R-1', 'pass', run)], { held: [row('R-1', 'not_proven', `kg: names no place that was read; ${run}`)] })).left.join() === 'R-1', 'the reason the AI program gave decides, not the one kg put in front');
@@ -248,6 +258,12 @@ async function answers(): Promise<void> {
     });
     assert(all.r.exitCode === 1 && all.r.lines[0].startsWith(`early read of ${gitc(g.root, 'rev-parse', 'HEAD').slice(0, 7)}: 3 requirement(s) and 1 fault(s) to look at; runner claude, model opus, `), 'a broken effect, a row with no place and a kind that breaks are findings', all.r.lines.join('\n'));
     assert(all.r.lines.some(l => l.startsWith('  R-1: kg: effect F-1 is reported as broken; ')) && all.r.lines.some(l => l.startsWith('  R-2: kg: names no place')) && all.r.lines.includes('    breaks: empty list: lib/export.dart:1') && all.r.lines.includes('left for the proofs: R-4') && all.r.lines.includes(`wrote ${file}`), 'the lines name each', all.r.lines.join('\n'));
+    const late = await s.run({
+      effects: ['R-1 | writes a row\nR-2 | none\nR-3 | none\nR-4 | none\nR-5 | none'],
+      answers: [`### Effects\n| Number | Call | Uses | Broken |\n|---|---|---|---|\n| F-1 | add | lib/export.dart:1 | none |\n\n${early({}, [...ALL_IDS.map(id => kindRow(id)), '| F-1 | a row of another id | lib/export.dart:1 | no test | holds |'])}`],
+    });
+    assert(late.r.exitCode === 0 && late.checks.length === 1, 'a row of another id in the table of kinds is skipped, also by the reader of the effect table', late.r.lines.join('; '));
+    await s.run({ effects: ['R-1 | writes a row\nR-2 | none\nR-3 | none\nR-4 | none\nR-5 | none'], answers: [`### Effects\n| Number | Call | Uses | Broken |\n|---|---|---|---|\n| F-1 | add | lib/export.dart:1 | an empty list |\n\n${early({ rows: [['[R-1] a', 'PASS', 'lib/export.dart:1'], ['[R-2] b', 'PASS', 'nowhere'], ['[R-3] c', 'PASS', 'lib/export.dart:1'], ['[R-4] d', 'NOT_PROVEN', 'needs a run: the server'], ['[R-5] e', 'PASS', 'lib/export.dart:1']], issues: ['* [HIGH] Data loss'] }, [kindRow('R-1'), kindRow('R-2'), kindRow('R-3', 'breaks: two at once'), kindRow('R-4'), kindRow('R-5')])}`] });
     const h = readEarlyHeader(g.dir);
     assert(h?.findings === 4 && h.left.join() === 'R-4' && h.head === gitc(g.root, 'rev-parse', 'HEAD').trim() && readText(file).includes('### Kinds of input'), 'line 1 and the whole answer are stored', JSON.stringify(h));
   } finally { g.cleanup(); }
@@ -462,6 +478,10 @@ async function statusLine(): Promise<void> {
     assert(lineOf(g) === 'early read: nothing found, for the present state', 'nothing found', lineOf(g));
     await s.run({ answers: [early({ issues: ['* [HIGH] Data loss'] })] });
     assert(lineOf(g) === 'early read: 1 finding(s), for the present state', 'findings', lineOf(g));
+    gitc(g.root, 'checkout', '-q', '-b', 'feat/unrelated', 'main');
+    const elsewhere = g.kg(['change', 'status', '--packet', g.id]).out.split('\n').find(l => l.startsWith('early read:'));
+    assert(elsewhere === 'early read: 1 finding(s), for the present state', '--packet from a folder on another branch reads the branch of the packet', elsewhere);
+    gitc(g.root, 'checkout', '-q', g.branch);
     const json = g.kg(['change', 'status', '--json']).out;
     assert(!json.includes('early read'), '--json is unchanged', json.slice(0, 200));
     const head = (readEarlyHeader(g.dir)?.head ?? '').slice(0, 7);

@@ -38,9 +38,24 @@ const FIRST_WORD = /^[^\p{L}]*(\p{L}+)/u;
 const SAYS_BREAKS = /(?<!\p{L})breaks(?!\p{L})/iu;
 const PIPE_IN_CODE = '\u0001';
 
+/** A run of backticks up to the next run of the same length. */
+const CODE_SPAN = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
+
 /** A row's cells; a `|` between backticks splits no cell. */
 function cellsOf(line: string): string[] {
-  return splitRow(line.replace(/`[^`]*`/g, code => code.replace(/\|/g, PIPE_IN_CODE))).map(c => c.split(PIPE_IN_CODE).join('|'));
+  return splitRow(line.replace(CODE_SPAN, code => code.replace(/\|/g, PIPE_IN_CODE))).map(c => c.split(PIPE_IN_CODE).join('|'));
+}
+
+/**
+ * The answer without the table of kinds: the readers of the required output and of the effect table must not take its
+ * rows for theirs, wherever the AI program put it.
+ */
+export function withoutKinds(answer: string): string {
+  let inside = false;
+  return answer.split('\n').filter(line => {
+    if (line.trim().startsWith('#')) inside = line.trim() === KINDS_HEADING;
+    return !inside;
+  }).join('\n');
 }
 
 /**
@@ -100,10 +115,13 @@ export function findings(a: Answer, out: OutputDecl, requiredIds: string[]): Fin
     const id = r.id ?? r.text;
     const required = requiredIds.includes(id);
     const breaks = a.kinds.filter(k => k.breaks && k.id === id);
+    const hit = a.effects.filter(e => e.requirement === id && a.broken.has(e.number)).map(e => e.number);
     const counted = r.result === 'fail' || (required && (breaks.length > 0
-      || a.effects.some(e => e.requirement === id && a.broken.has(e.number))
+      || hit.length > 0
       || (r.result === 'not_proven' && !needsARun(a.asked[i]))));
-    if (counted) { if (!rows.some(x => x.id === id)) rows.push({ id, reason: r.reason, breaks }); }
+    // holdBack names the effects in front of a passed row's reason only; the line of another row names them here
+    const cause = hit.length && r.reason === a.asked[i].reason ? `kg: reported as broken: ${hit.join(', ')}; ` : '';
+    if (counted) { if (!rows.some(x => x.id === id)) rows.push({ id, reason: `${cause}${r.reason}`, breaks }); }
     else if (required && needsARun(a.asked[i]) && !left.includes(id)) left.push(id);
   });
   const faults = a.issues.map(f => {

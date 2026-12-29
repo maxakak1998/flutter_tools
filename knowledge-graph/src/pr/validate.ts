@@ -24,7 +24,7 @@ import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSe
 import { answerHeadings, checkPlaces, parseValidation, tighten, type ParsedValidation, type Places } from './verdict.js';
 import { effectsQuestion, holdBack, readEffects, readEffectTable, type Effect } from './effects.js';
 import { fileDeclaring } from './templates.js';
-import { EARLY_FILE, earlyLines, earlySection, findings, namesNothing, openedPlanHash, readKinds, writeEarlyRead, type Kind } from './early-read.js';
+import { EARLY_FILE, earlyLines, earlySection, findings, namesNothing, openedPlanHash, readKinds, withoutKinds, writeEarlyRead, type Kind } from './early-read.js';
 import { getRuntimeVersion } from '../version.js';
 import { reviewBuildCommit } from './agent-review.js';
 import { defaultOwnPackageDir } from '../build-stamp.js';
@@ -401,8 +401,9 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
         checked = await ask({
           question: prompt, again: v.early ? 'Answer again: the tables named above, then the required output, and nothing after it.' : 'Answer again, in the required format only.', prefix: '', timeoutMs, start: start(copy.dir),
           read: answer => {
-            const p = parseValidation(answer, out, required);
-            const rows = table && effects.length ? readEffectTable(answer, table, answerHeadings(out), effects) : { missing: [], broken: new Set<string>() };
+            const output = v.early ? withoutKinds(answer) : answer;
+            const p = parseValidation(output, out, required);
+            const rows = table && effects.length ? readEffectTable(output, table, answerHeadings(out), effects) : { missing: [], broken: new Set<string>() };
             const problems = [...p.problems, ...(rows.missing.length ? [`the table "${table?.heading}" has no full row for ${rows.missing.join(', ')}`] : [])];
             const kindTable = v.early ? readKinds(answer, required) : { kinds: [], problems: [] };
             problems.push(...kindTable.problems);
@@ -431,7 +432,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     if (v.early) {
       if (!parsed || !checked?.value) return { exitCode: 4, lines: [`validate: the early read gave no answer: ${error?.code} (${error?.message}); nothing was saved | fix: remove the cause, then ${again}`], info };
       const found = findings({ asked: checked.value.p.requirements, held: parsed.requirements, kinds: checked.value.kinds, effects, broken: checked.value.broken, issues: parsed.issues }, out, required);
-      const facts = { head: diff.range.head, runner: run.resolved.name, model: run.resolved.model, seconds: Math.round(run.durationMs / 1000) };
+      const facts = { head: diff.range.head, runner: run.resolved.name, model: run.resolved.model, seconds: listSeconds + Math.round(run.durationMs / 1000) };
       const lines = earlyLines(found, facts, join(o.dir, EARLY_FILE));
       writeEarlyRead(o.dir, { ...facts, diff_hash: diff.hash, plan_hash: startPlan, findings: found.count, left: found.left, at: (v.now?.() ?? new Date()).toISOString() }, lines, answer);
       return { exitCode: found.count ? 1 : 0, lines, info };
