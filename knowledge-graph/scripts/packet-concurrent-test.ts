@@ -555,7 +555,7 @@ require('module').syncBuiltinESMExports();\n`);
     const o = await open(g);
     writeFileSync(packetFile(g.dir), '{ half');
     const r = await steps.sideSyncSteps(o, '');
-    assert(r.info.some(x => x.includes(packetFile(g.dir))) && readFileSync(packetFile(g.dir), 'utf-8') === '{ half', 'E-23: a packet.json that is broken when the side step writes: one line names it, no throw, the file is left', r.info.join(' / '));
+    assert(r.info.some(x => x.includes(packetFile(g.dir)) && x.startsWith(`packet ${g.id}: `) && x.includes('| fix: ') && !x.includes('\n')) && readFileSync(packetFile(g.dir), 'utf-8') === '{ half', 'E-23: a packet.json that is broken when the side step writes: one line names it, no throw, the file is left', r.info.join(' / '));
     let said = '';
     try { await syncSteps(o, ''); } catch (e) { said = (e as Error).message; }
     assert(said.includes(packetFile(g.dir)), 'E-11: where the step sync is the command itself it ends with the error', said || 'no error');
