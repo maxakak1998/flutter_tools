@@ -1,0 +1,17 @@
+id: D009
+title: "packet.json is changed only through updatePacket, and a verdict carries the fingerprint of the text at the start"
+status: DECIDED
+date: "2026-12-29"
+decided_by: "lead approval of the plan of packet validate-lost-write (bead knowle-2up4i8v)"
+global_ref: null
+context: "kg commands read packet.json, worked for minutes (a model, a test command) and wrote the old copy back, so a save of another command was lost; the code check also took the fingerprint of the text after the model had answered."
+options:
+  - {id: A, summary: "One function reads the file again under a lock and each writer sets only its own fields; the verdict carries the fingerprint taken at the start and the check stops when the text changed before a question", pros: ["no save is lost between commands of this version", "no new field, setting or command"], cons: ["a command waits up to 10 s for a stuck one, then fails", "a change during the model run costs that run"]}
+  - {id: B, summary: "Retry the write, or compare and repair the file after writing", pros: ["no lock"], cons: ["two writers can still cross between the compare and the write", "hides the cause"]}
+  - {id: C, summary: "Hold a lock for the whole command", pros: ["no second read"], cons: ["a tick would wait minutes for a code check or a test run"]}
+  - {id: D, summary: "Keep the old write and only re-read in the two slow commands", pros: ["small"], cons: ["eleven other places still write old copies", "two quick writers still lose a change"]}
+chosen: A
+consequences: ["a new writer of an existing packet.json uses updatePacket; scripts/packet-concurrent-test.ts fails on another writer in src/", "slow work is done before updatePacket, never inside it", "a kg of an older version still writes its old copy back"]
+evidence: ["scripts/packet-concurrent-test.ts", "scripts/validate-packet-change-test.ts"]
+supersedes: null
+superseded_by: null
