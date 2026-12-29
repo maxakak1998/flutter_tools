@@ -107,15 +107,16 @@ function arithEnd(s: string, i: number): number {
  */
 function textEnd(s: string, from: number, h: { tag: string; strip: boolean }, bracket = false): number {
   let j = from;
-  while (j < s.length) {
+  for (;;) { // a text that ends in a line end has one more, empty line
     const nl = s.indexOf('\n', j);
     const line = s.slice(j, nl === -1 ? s.length : nl);
-    j = nl === -1 ? s.length : nl + 1;
+    const next = nl === -1 ? s.length : nl + 1;
     const text = h.strip ? line.replace(/^\t+/, '') : line;
-    if (text === h.tag) return j;
+    if (text === h.tag) return next;
     if (bracket && text.startsWith(h.tag + ')')) return nl === -1 ? s.length - text.length + h.tag.length : nl - text.length + h.tag.length;
+    if (nl === -1) return -1;
+    j = next;
   }
-  return -1;
 }
 
 /** Thrown by `parenEnd`: kg cannot tell where a text in the substitution ends, so it cannot tell where the substitution ends. */
