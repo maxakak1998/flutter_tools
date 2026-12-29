@@ -192,16 +192,17 @@ function subSign(s: string, i: number): number {
   return s[i + 1] === '(' && ((s[i] === '$' && s[i + 2] !== '(') || s[i] === '<' || s[i] === '>') ? 2 : 0;
 }
 
-/** The lines of a text read one by one: a line that ends in a backslash keeps the next with it, unless a word in it starts with `#`. */
+/**
+ * The lines of a text read one by one: a line that ends in a backslash keeps the next with it. A word that starts with `#` in
+ * such a group may be a comment, which the shell does not join: the group is then read again from each later line on.
+ */
 function loneLines(text: string): string[] {
-  const out: string[] = [];
-  let held = '';
-  for (const line of text.split('\n')) {
-    held += line;
-    if (/(?<!\\)(\\\\)*\\$/.test(line) && !/(^|[\s;&|()])#/.test(line)) { held += '\n'; continue; }
-    out.push(held); held = '';
-  }
-  return held ? [...out, held] : out;
+  const groups = text.match(/(?:\\[^]|[^\\\n])+/g) ?? [];
+  return groups.flatMap(group => {
+    if (!/(^|[\s;&|()])#/.test(group)) return [group];
+    const lines = group.split('\n');
+    return lines.map((_, k) => lines.slice(k).join('\n'));
+  });
 }
 
 /** A quoted piece of a line read alone: it closes in the line and holds no sign that could end a command. */
