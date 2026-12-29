@@ -76,22 +76,24 @@ function partD(): void {
     ['pushd wt && popd && git push', null], ['cd a && pushd b && popd && git push', 'a'], ['pushd a && cd b && popd && git push', null],
     ['(pushd a && git push)', 'a'], ['(pushd a) && git push', null], ['pushd a && (popd) && popd && git push', null],
   ];
+  const here = ROOT.replace(/\/$/, '');
+  /** Can the hook tell the folder of the push: the flag of its line, and each folder moved through is there. */
+  const told = (c: string): boolean => { const a = acts(c).find(x => x.kind === 'push'); return !!a && a.told.folder && a.moves.every(d => existsSync(d.startsWith('/') ? d : `${here}/${d}`)); };
   for (const [c, want] of known) check(dirOf(c) === want, `R-7: ${c}: folder ${want ?? 'of the hook'}`, String(dirOf(c)));
   for (const c of ['pushd && git push', 'pushd +1 && git push', 'pushd -n wt && git push', 'popd && git push', 'pushd wt && popd +0 && git push', 'popd; cd sub && git push', '(popd) || pushd && git push']) {
-    check(dirOf(c)?.startsWith('$') === true, `R-7: ${c}: a folder kg cannot tell`, String(dirOf(c)));
+    check(!acts(c).find(a => a.kind === 'push')!.told.folder, `R-14: ${c}: a folder kg cannot tell`, show(c));
   }
   // after a form kg cannot follow, what was remembered is not to be trusted either
   for (const c of ['pushd /o && pushd && popd && git push', 'pushd a && pushd -n /o && popd && git push', 'pushd a && popd -n && popd && git push']) {
-    check(dirOf(c)?.startsWith('$') === true, `R-7: ${c}: a folder kg cannot tell`, String(dirOf(c)));
+    check(!acts(c).find(a => a.kind === 'push')!.told.folder, `R-14: ${c}: a folder kg cannot tell`, show(c));
   }
   // E-25: each of these leaves a folder kg cannot tell, asked as the hook asks: the parser's folder, then `resolveFolder`
-  const here = ROOT.replace(/\/$/, '');
-  const kindOf = (c: string) => resolveFolder(here, here, dirOf(c)).kind;
+  const kindOf = (c: string) => (told(c) ? resolveFolder(here, here, dirOf(c)).kind : 'unknown');
   for (const c of ['pushd /tmp && pushd && popd && git push', 'pushd src && pushd -n /tmp && popd && git push', 'cd && git push', 'cd - && git push', 'cd - && cd .. && git push',
-    'cd && cd .. && git push', 'cd $DIR && cd .. && git push', 'cd $DIR/.. && git push', 'cd ~/x && cd ../.. && git push', 'pushd src && cd && popd && git push', 'pushd src && cd - && popd && git push']) {
+    'cd && cd .. && git push', 'cd $DIR && cd .. && git push', 'cd $DIR/.. && git push', 'cd ~/x && cd ../.. && git push', 'pushd src && cd && popd && git push', 'pushd src && cd - && popd && git push', `cd && git -C ${here} push`]) {
     check(kindOf(c) === 'unknown', `E-25: ${c}: a folder kg cannot tell`, `${dirOf(c)} ${kindOf(c)}`);
   }
-  for (const c of ['cd src && cd .. && git push', "cd src && bash -c 'cd pr && git push'", `cd /tmp && cd ${here} && git push`, `cd && git -C ${here} push`, 'cd src 2>&1 && git push']) {
+  for (const c of ['cd src && cd .. && git push', "cd src && bash -c 'cd pr && git push'", `cd /tmp && cd ${here} && git push`, 'cd src 2>&1 && git push']) {
     check(kindOf(c) === 'ok', `E-25: ${c}: this repository`, `${dirOf(c)} ${kindOf(c)}`);
   }
   const more: Array<[string, string]> = [["cd /o && bash -c 'cd src && git push'", '/o/src'], ["cd /o && bash -c 'git push'", '/o'], ["cd /o && bash -c 'git -C src push'", '/o/src']];
@@ -121,32 +123,24 @@ function partF(): void {
   check(last('glab mr update 1 --draft -d "-Ra/b" -R c/d').repo === 'c/d', 'E-28: the value of another flag is no flag');
   check(last('gh -R a/b pr ready 1 -R c/d').repo === 'c/d', 'E-28: a flag before the verb counts in its place');
   for (const c of ['GH_REPO=a/b; gh pr ready 1', 'unset GH_REPO; gh pr ready 1', 'export GH_REPO; gh pr ready 1', 'export -n GH_REPO=a/b; gh pr ready 1', 'typeset -x GH_REPO=a/b; gh pr ready 1',
-    'GH_REPO+=b; gh pr ready 1', 'env -u GH_REPO gh pr ready 1', 'env -i gh pr ready 1', 'for r in a; do export GH_REPO=a/b; done; gh pr ready 1', 'eval "export GH_REPO=a/b"; gh pr ready 1']) {
-    check(last(c)?.repo === '$GH_REPO', `E-28: ${c}: GH_REPO cannot be told`, show(c));
+    'GH_REPO+=b; gh pr ready 1', 'for r in a; do export GH_REPO=a/b; done; gh pr ready 1', 'eval "export GH_REPO=a/b"; gh pr ready 1', 'GH_REPO=a/b; bash -c \'gh pr ready 1\'']) {
+    check(last(c)?.told.repo === false, `E-28: ${c}: GH_REPO cannot be told`, show(c));
   }
   for (const [c, want] of [['gh pr ready -yR a/b 1', 'a/b'], ['gh pr ready 1 -dRa/b', 'a/b'], ['gh pr ready 1 -dR=a/b', 'a/b'], ['gh pr create -tR a/b', 'null'], ['GH_REPO=a/b gh pr ready 1 -R ""', 'a/b'],
     ['gh pr ready 1 -R ""', 'null'], ['export GH_REPO=a/b; (export GH_REPO=c/d; true); gh pr ready 1', 'a/b'], ['(export GH_REPO=c/d; true); gh pr ready 1', 'null'],
-    ['export GH_REPO=a/b; for i in 1; do (export GH_REPO=c/d; true); done; gh pr ready 1', '$GH_REPO']]) {
+    ['export GH_REPO=a/b; for i in 1; do (export GH_REPO=c/d; true); done; gh pr ready 1', 'a/b']]) {
     check(String(acts(c).pop()?.repo) === want, `E-31: ${c}: repository ${want}`, show(c));
   }
   check(acts('gh pr ready -yR a/b 5')[0].changeRef === '5', 'E-31: the value of a bundle is no change number', show('gh pr ready -yR a/b 5'));
-  check(acts('(cd o; case x in x) true;; esac; git push)')[0]?.dir === 'o', 'E-31: the `x)` of a case closes no outer bracket', show('(cd o; case x in x) true;; esac; git push)'));
-  for (const c of ['for i in 1; do while false; do true; done; cd o; done; git push', 'if true; then for i in 1; do cd o; done; fi; git push',
-    'f() { { true; }; cd o; }; git push', 'f()\n{ cd o; }; git push', 'command eval "cd o"; git push',
-    'case x in a) case y in b) :;; esac; cd o;; esac; git push', 'case x in a) :;; b) case y in c) :;; esac; cd o;; esac; git push']) {
-    check(acts(c)[0]?.dir?.startsWith('$') === true, `E-31: ${c}: the folder cannot be told`, show(c));
+  check(last('echo $GH_REPO; gh pr ready 1').told.repo, 'E-28: $GH_REPO in an argument is no such word');
+  for (const c of ['for i in 1; do while false; do true; done; cd o; done; git push', 'f()\n{ cd o; }; git push', 'command eval "cd o"; git push', 'case x in a) case y in b) :;; esac; cd o;; esac; git push',
+    'case x in x) cd o;; esac; git push', 'eval "cd o"; git push', "trap 'cd o' EXIT; git push", 'exec cd o; git push', 'function f { cd o; }; f; git push', 'f () { cd o; }; f; git push',
+    'env cd o; git push', 'nohup cd o; git push', 'sudo cd o; git push', 'time ( cd o ); git push', 'builtin cd o; git push', 'command -p cd o; git push', '{ cd o; }; git push', '! cd o; git push',
+    'X=1 true && true cd o; git push', 'if true; then echo; fi; cd o && git push', "cd o && bash -c 'if true; then cd p; fi; git push'", "if true; then cd o; fi; bash -c 'git push'"]) {
+    check(acts(c).find(a => a.kind === 'push')?.told.folder === false, `R-14: ${c}: the folder cannot be told`, show(c));
   }
-  for (const c of ['(case x in x) cd a;; esac); cd /o && git push', 'f()\n{ true; }; cd /o && git push', 'for i in 1; do { true; }; done; cd /o && git push']) {
-    check(acts(c)[0]?.dir === '/o', `E-31: ${c}: a move after the block is read`, show(c));
-  }
-  check(last('unset GH_REPO; export GH_REPO=a/b; gh pr ready 1').repo === 'a/b', 'E-28: the next plain export tells it again');
-  check(last('echo $GH_REPO; gh pr ready 1').repo === null, 'E-28: $GH_REPO in an argument is no such word');
-  for (const c of ['case x in x) cd o;; esac; git push', 'case x in a) true;; x) cd o;; esac; git push', 'eval "cd o"; git push', "trap 'cd o' EXIT; git push", 'exec cd o; git push',
-    'for i in 1; do cd o; done; git push', 'function f { cd o; }; f; git push', 'env -C o gh pr ready 1', 'env cd o; git push', 'nohup cd o; git push', 'command env cd o; git push', 'f() { cd o; }; f; git push', 'f () { cd o; }; f; git push']) {
-    check(acts(c)[0]?.dir?.startsWith('$') === true, `E-28: ${c}: the folder cannot be told`, show(c));
-  }
-  for (const c of ['for i in 1; do true; done; cd o && git push', 'case x in x) true;; esac; cd o && git push', 'command -v cd x; cd o && git push', 'f() { true; }; cd o && git push', 'source x.sh && cd o && git push', '. x.sh; cd o && git push']) {
-    check(acts(c)[0]?.dir === 'o', `E-28: ${c}: a move after the block is read`, show(c));
+  for (const c of ['for i in 1; do true; done; git push', 'cd o && git push', 'source x.sh && cd o && git push', '. x.sh; cd o && git push', "bash -c 'cd o && git push'", '(cd o && git push)']) {
+    check(acts(c).find(a => a.kind === 'push')?.told.folder === true, `R-14: ${c}: the folder can be told`, show(c));
   }
   check(kinds('for b in x; do git push; done') === 'push', 'E-28: a command inside a loop is still judged', show('for b in x; do git push; done'));
   check(acts('git -C a -C b push')[0].dir === 'a/b' && acts('git -C /a -C . push')[0].dir === '/a/.', 'E-29: several git -C add up', show('git -C /a -C . push'));
@@ -175,7 +169,8 @@ function partG(): void {
     `pushd ${other} >/dev/null && `, `case x in x) cd ${other};; esac; `, `eval "cd ${other}"; `, `for i in 1; do cd ${other}; done; `, `f() { cd ${other}; }; f; `,
     `env cd ${other} && `, `cd ${other}; env cd ${here} && `, `cd ${other}; nohup cd ${here}; `, `cd ${other}; command cd ${here} && `,
     `cd ${join(base, 'linkother')} && `, `cd ${join(base, 'linkhere')} && `, `(cd ${other}; true); `, `cd ${other}; (cd ${here}; true); `, `case x in x) (true);; esac; `,
-    `for i in 1; do while false; do true; done; cd ${other}; done; `];
+    `for i in 1; do while false; do true; done; cd ${other}; done; `,
+    `time ( cd ${other} ); `, `cd ${other}; time ( cd ${here} ); `, `cd ${other}; sudo -n cd ${here}; `, `cd ${other}; { cd ${here}; }; `, `cd ${other}; if false; then cd ${here}; fi; `];
   const repos: Array<[string, string]> = [['', ''], ['', ` -R ${theirs}`], ['', ` -R ${mine} -R ${theirs}`], ['', ` -R ${theirs} -R ${mine}`], [`GH_REPO=${theirs} `, ''],
     [`export GH_REPO=${theirs} && `, ''], [`GH_REPO=${theirs}; export GH_REPO; `, ''], [`export GH_REPO=${mine}; GH_REPO=${theirs}; `, ''], [`declare -x GH_REPO=${theirs}; `, ''],
     [`export GH_REPO=${mine} && unset GH_REPO && `, ''], [`env GH_REPO=${theirs} `, ''],
@@ -197,7 +192,9 @@ function partG(): void {
         const action = analyzeCommand(line).actions[0];
         const written = action?.dir ? resolve(here, action.dir) : here;
         const at = existsSync(written) ? realpathSync(written) : written;
-        const says = !!action && (action.repo ? action.repo === mine : !action.dir?.startsWith('$') && at === here);
+        // the question of the hook (R-7): a repository the command names, else GH_REPO, else the folder; what cannot be told is another one
+        const inPlace = !!action && action.told.folder && action.moves.every(d => existsSync(d.startsWith('/') ? d : `${here}/${d}`)) && at === here;
+        const says = !!action && (action.named ? action.named === mine : action.told.repo && (action.repo ? action.repo === mine : inPlace));
         lines++;
         if (says && truth) agreed++;
         if (says && !truth) wrong.push(line.split(base).join(''));

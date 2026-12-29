@@ -510,9 +510,6 @@ async function otherRepositories(): Promise<void> {
       `glab mr update 1 --draft -d "-R${theirs}" -R ${mine}`,
       `gh -R ${theirs} pr ready --undo 1 -R ${mine}`,
       `export GH_REPO=${theirs}; export GH_REPO=${mine}; ${gh}`,
-      `cd ${other} && builtin cd ${c.g.root} && ${gh}`,
-      `cd ${other} && command -p cd ${c.g.root} && ${gh}`,
-      `cd ${other} && time -p cd ${c.g.root} && ${gh}`,
     ];
     for (const line of ours) {
       const r = await c.at(`${line} && ${c.push}`);
@@ -554,6 +551,47 @@ async function otherRepositories(): Promise<void> {
         assert(r.code === a.code && r.lines.join() === a.lines.join(), `E-31: ${short(line).split(aside).join('<aside>')}: judged as ${alone} alone`, `${show(r)} / ${show(a)}`);
       }
       unlinkSync(out);
+    }
+
+    console.error('\n📋 E-33: forms kg cannot tell free nothing and record nothing here');
+    for (const lead of [`cd ${other}; time ( cd ${c.g.root} ); `, `cd ${other}; sudo cd ${c.g.root}; `, `cd ${other}; { cd ${c.g.root}; }; `, `cd ${other}; if false; then cd ${c.g.root}; fi; `, `f() { cd ${c.g.root}; }; cd ${other}; `]) {
+      const r = await c.at(`${lead}${gh} && ${c.push}`);
+      assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-33: ${short(lead)}: the push is judged and the record stays`, show(r));
+      const x = await skipped(`export ${skip}; ${lead}gh pr ready 1`);
+      assert(x.bypass === 0 && !x.ready, `E-33: ${short(lead)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+      const named = await c.at(`${lead}gh pr ready --undo ${ADDRESS} && ${c.push}`);
+      assert(named.code === 0 && !c.armed(), `E-33: ${short(lead)}, by this change's address: free`, show(named));
+    }
+
+    console.error('\n📋 E-32: what kg cannot tell lets no command pass that is judged (R-15)');
+    {
+      const aside = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-32-'))); trash(aside);
+      mkdirSync(join(aside, 'there'));
+      mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+      const away = join(c.g.root, 'link-away');
+      symlinkSync(join(aside, 'there'), away);
+      const leads = [`for i in 1 2 3; do cd ${c.g.root} && ACT && break; done`, `trap 'cd /' EXIT; ACT`, 'for i in 1; do cd sub; done; ACT', 'if true; then cd sub; fi; ACT', 'eval "cd /"; ACT', `cd ${away}/../sub && ACT`];
+      for (const lead of leads) {
+        const line = lead.replace('ACT', 'git push');
+        const r = await c.at(line);
+        assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')), `E-32: ${short(line).split(aside).join('<aside>')}: refused by S3`, show(r));
+      }
+      const branch = spawnSync('git', ['-C', c.g.root, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf-8' }).stdout.trim();
+      gitc(c.g.root, 'checkout', '-q', '-b', 'fix/no-packet');
+      writeFileSync(join(c.g.root, 'loose.dart'), 'void loose() {}\n');
+      gitc(c.g.root, 'add', 'loose.dart');
+      const installed = join(c.g.kgDir, 'installed.json');
+      const before = existsSync(installed) ? readFileSync(installed, 'utf-8') : null;
+      writeFileSync(installed, KG_WORK); // the flow is required: a commit without a packet is refused
+      for (const line of ['git commit -m x', ...leads.map(lead => lead.replace('ACT', 'git commit -m x'))]) {
+        const r = await c.at(line);
+        assert(r.code === 2 && r.lines.includes(NOPKT('fix/no-packet')), `E-32: ${short(line).split(aside).join('<aside>')}: a commit without a packet is refused`, show(r));
+      }
+      if (before === null) rmSync(installed); else writeFileSync(installed, before);
+      gitc(c.g.root, 'reset', '-q', 'loose.dart');
+      rmSync(join(c.g.root, 'loose.dart'));
+      gitc(c.g.root, 'checkout', '-q', branch);
+      unlinkSync(away);
     }
 
     // a GH_REPO kg cannot tell opens no gate: a mark-ready is still judged
