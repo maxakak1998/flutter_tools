@@ -68,11 +68,11 @@ try {
     const t = text(x);
     assert(x.status === 2 && expect.every(e => e.test(t)) && /fix:/.test(t) && snap() === before, name, `status ${x.status}: ${t}`);
   };
-  refuse('F1: agents.launchers in the shared file', ['agents.launchers.claude', '["claude"]', '--shared'], [/F1/]);
-  refuse('F3: a key named api_token', ['pr.runners.x.api_token', '"abc"'], [/F3/]);
-  refuse('F3: a value that looks like a token', ['pr.runners.x.model', '"sk-abcdefgh"'], [/F3/]);
-  refuse('F3: credential_env that is not a variable name', ['pr.runners.x.credential_env', '"my key"'], [/F3/]);
-  refuse('F4: a codex launcher starting ccs', ['agents.launchers.codex', '["ccs","codex"]', '--user'], [/F4/]);
+  refuse('F1: agents.launchers in the shared file', ['agents.launchers.claude', '["claude"]', '--shared'], [/: F1 /]);
+  refuse('F3: a key named api_token', ['pr.runners.x.api_token', '"abc"'], [/: F3 /]);
+  refuse('F3: a value that looks like a token', ['pr.runners.x.model', '"sk-abcdefgh"'], [/: F3 /]);
+  refuse('F3: credential_env that is not a variable name', ['pr.runners.x.credential_env', '"my key"'], [/: F3 /]);
+  refuse('F4: a codex launcher starting ccs', ['agents.launchers.codex', '["ccs","codex"]', '--user'], [/: F4 /]);
   refuse('a locked key outside the shared file', ['pr.target_branch', '"dev"'], [/locked/, /pr\.target_branch/]);
   refuse('a stricter-only key turned off in the local layer', ['pr.code_validator.required', 'false'], [/stricter/, /pr\.code_validator\.required/]);
   refuse('a stricter-only key turned off in the user layer', ['pr.code_validator.required', 'false', '--user'], [/stricter/]);
