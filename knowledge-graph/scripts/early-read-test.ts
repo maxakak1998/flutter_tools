@@ -463,6 +463,32 @@ async function duringTheRun(): Promise<void> {
       const x = await s.run();
       assert(x.r.exitCode === 2 && x.checks.length === 0 && x.r.lines[0].includes('could not be read again') && x.r.lines[0].endsWith('fix: kg change validate --early'), 'the bead gone between the questions: exit 2', x.r.lines.join('; '));
     });
+    const answerOfList = 'R-1 | none\nR-2 | none\nR-3 | none\nR-4 | none\nR-5 | none';
+    const ends: Array<[string, Parameters<Stand['run']>[0]]> = [
+      ['a list', { effects: [answerOfList] }],
+      ['an unreadable answer', { effects: ['nothing'] }],
+      ['a failed run', { env: { FAKE_RUNNER_EFFECTS_EXIT: '3' } }],
+      ['a time-out', { env: { FAKE_RUNNER_EFFECTS_SLEEP_MS: '30000' } }],
+    ];
+    for (const [name, how] of ends) {
+      for (const change of ['the plan', 'a tick']) {
+        await withCopy(async (g, s) => {
+          if (name === 'a time-out') writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { timeout_seconds: 3 } } }));
+          await s.run();
+          const before = stored(g);
+          const kept = readText(join(g.dir, EARLY_FILE));
+          s.hook(0, change === 'a tick' ? `sed -i.bak 's/- \\[x\\] \\[T-1.1\\]/- [ ] [T-1.1]/' "${join(g.dir, 'TODO.md')}"` : `echo 'more' >> "${join(g.dir, 'OUTPUT.md')}"`);
+          const x = await s.run(how);
+          if (change === 'the plan') {
+            assert(x.r.exitCode === 2 && x.lists.length === 1 && x.checks.length === 0 && x.r.lines.join() === planChanged(g) && readText(join(g.dir, EARLY_FILE)) === kept && stored(g) === before,
+              `the plan changed while the first question ended in ${name}: exit 2, no other start, the files stay`, `${x.r.exitCode} ${x.lists.length} ${x.r.lines.join('; ')}`);
+          } else {
+            const ran = name === 'a list' ? x.r.exitCode === 0 : x.r.exitCode === 4;
+            assert(ran && !x.r.lines.join().includes('changed since'), `a tick while the first question ended in ${name} does not stop it`, `${x.r.exitCode} ${x.r.lines.join('; ')}`);
+          }
+        });
+      }
+    }
     await withCopy(async (g, s) => {
       const head = gitc(g.root, 'rev-parse', 'HEAD').trim();
       required(g);
