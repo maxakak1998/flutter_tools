@@ -1,6 +1,7 @@
 import { join } from 'path';
 import { homedir } from 'os';
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
+import { readFileSync, existsSync, mkdirSync } from 'fs';
+import { writeConfigWhole } from './sync/write-file.js';
 import { log } from './types.js';
 import type { StorageBackend } from './storage/interface.js';
 
@@ -294,7 +295,7 @@ export function saveDefaultConfig(): string {
     entityAliases: DEFAULT_CONFIG.entityAliases,
   };
 
-  writeFileSync(CONFIG_PATH, JSON.stringify(readableConfig, null, 2) + '\n');
+  writeConfigWhole(CONFIG_PATH, JSON.stringify(readableConfig, null, 2) + '\n');
   return CONFIG_PATH;
 }
 

@@ -12,6 +12,7 @@ import { tmpdir } from 'os';
 import { basename, dirname, isAbsolute, join, normalize } from 'path';
 import { fileURLToPath } from 'url';
 import { formatRefusal, readProjectFormat } from './sync/kg-format.js';
+import { writeConfigWhole } from './sync/write-file.js';
 
 export type ArtifactKind = 'rule' | 'skill' | 'hooks';
 export interface ArtifactEntry { kind: ArtifactKind; source: string; target: string; previous?: string[] }
@@ -339,7 +340,20 @@ export function writeInstalled(root: string, artifacts: Record<string, string>):
   const p = join(root, INSTALLED_REL);
   if (existsSync(p) && readFileSync(p, 'utf-8') === text) return false;
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, text);
+  writeConfigWhole(p, text);
+  return true;
+}
+
+/**
+ * `kg remove-hooks`: forget the hook scripts and registrations in installed.json, else they read "modified" at the next
+ * `kg init`. A file that does not parse or holds no `artifacts` object is left as it is (false); a failed save throws.
+ */
+export function forgetHookTargets(root: string): boolean {
+  try {
+    const held = JSON.parse(readFileSync(join(root, INSTALLED_REL), 'utf-8'))?.artifacts;
+    if (!held || typeof held !== 'object' || Array.isArray(held)) return false;
+  } catch { return false; }
+  writeInstalled(root, Object.fromEntries(Object.entries(readInstalled(root)).filter(([k]) => !k.startsWith('.claude/hooks/') && !k.includes('settings.json#hooks'))));
   return true;
 }
 

@@ -65,6 +65,7 @@ outputs:
 depends_on:
   - {to: M09, transport: import}
   - {to: M05, transport: import}
+  - {to: M06, transport: import}
 records:
   - id: module_impact
     label: "module verdict record (modules.md, packet folder)"

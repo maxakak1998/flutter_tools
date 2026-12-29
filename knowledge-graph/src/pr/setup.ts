@@ -6,6 +6,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { writeConfigWhole } from '../sync/write-file.js';
 import { ensureGitignoreEntries } from '../project.js';
 import { readInstalled } from '../artifacts.js';
 import { homedir } from 'os';
@@ -122,22 +123,21 @@ export function setupSettings(projectRoot: string, o: { userFile?: string } = {}
       changed = true;
     }
   }
-  if (changed) writeFileSync(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
+  if (changed) writeConfigWhole(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
   const messages: string[] = retired.map(k => `${removedLine(k, 'settings.json')}; commit it`);
   if (!wroteSection && renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.json; commit it');
   else if (!wroteSection && filled.length) messages.push('filled the missing checker settings in .knowledge-graph/settings.json; commit it');
   // the local file: only the old names are renamed or removed; a file that does not parse is left as it is
-  try {
-    const local = readObj(localPath);
-    if (local && isObj(local.pr)) {
-      const old = renameOldChecker(local.pr);
-      if (old.renamed || old.retired.length) {
-        writeFileSync(localPath, `${JSON.stringify(local, null, 2)}\n`);
-        messages.push(...old.retired.map(k => removedLine(k, 'settings.local.json')));
-        if (old.renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.local.json');
-      }
+  let local: ReturnType<typeof readObj> | undefined;
+  try { local = readObj(localPath); } catch { /* left untouched */ }
+  if (local && isObj(local.pr)) {
+    const old = renameOldChecker(local.pr);
+    if (old.renamed || old.retired.length) {
+      writeConfigWhole(localPath, `${JSON.stringify(local, null, 2)}\n`);
+      messages.push(...old.retired.map(k => removedLine(k, 'settings.local.json')));
+      if (old.renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.local.json');
     }
-  } catch { /* left untouched */ }
+  }
   if (filled.length) {
     const masked = userSetFields(o.userFile ?? join(homedir(), '.knowledge-graph', 'knowledge.json'));
     for (const key of filled) {

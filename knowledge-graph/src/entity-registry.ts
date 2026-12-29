@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
+import { writeConfigWhole } from './sync/write-file.js';
 import { log } from './types.js';
 
 /**
@@ -42,7 +43,7 @@ export class EntityAliasRegistry {
       const config = JSON.parse(raw);
       if (!config.entityAliases) config.entityAliases = {};
       config.entityAliases.registry = this.allAliases();
-      writeFileSync(this.configPath, JSON.stringify(config, null, 2) + '\n');
+      writeConfigWhole(this.configPath, JSON.stringify(config, null, 2) + '\n');
     } catch (e) {
       log('EntityAliasRegistry: failed to persist aliases:', e);
     }

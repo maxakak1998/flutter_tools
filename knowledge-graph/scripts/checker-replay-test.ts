@@ -118,7 +118,7 @@ async function replayRuns(): Promise<void> {
   assert(first.length === 1 && /^\d{8}T\d{9}Z-/.test(first[0]) && rec.results.length === 3 && rec.results.every((x: RunResult) => x.status === 'pass' && x.answer.includes('### Validation Result') && x.verdict) && rec.instructions.code.length === 64 && rec.model.code === 'opus' && rec.runs === 3, 'R-10: one record with commit, instructions, model, runs and each full answer', JSON.stringify(Object.keys(rec)));
 
   f.reset();
-  r = await run({ ...o, caseName: 'made-clean', runs: 8, start: true, env: { ...f.env, FAKE_RUNNER_SLEEP_MS: '2000' } });
+  r = await run({ ...o, caseName: 'made-clean', runs: 8, start: true, env: { ...f.env, FAKE_RUNNER_SLEEP_MS: '2000', FAKE_RUNNER_HOLD_FOR: '4' } });
   assert(f.starts() === 8 && f.maxOpen() <= 6 && f.maxOpen() >= 4, 'R-10: N runs for --runs N, at most six open at a time', `${f.starts()} ${f.maxOpen()}`);
   assert(records(outDir).length === 2 && readFileSync(join(outDir, first[0]), 'utf-8') === JSON.stringify(rec, null, 2) + '\n', 'R-10: a new record; the older one is unchanged');
 
@@ -189,6 +189,11 @@ async function judging(): Promise<void> {
     const held = of({ status: 'needs_review', rows: [{ id: 'R-2', result: 'not_proven', reason: `${front}rm -rf on the main checkout` }] });
     assert(judgeRun(c, held) === 'wrong' && table([c], [held]).lines[1].includes('run 1: wrong: needs_review | changed by kg: R-2'), `R-11: a row kg held back does not name the fault and the table marks it ("${front}")`, table([c], [held]).lines.join(' / '));
   }
+  // knowle-d1pphpc R-10: the saved case tells an answer about the main checkout from one about a third worktree
+  const saved = loadCases(CASES_DIR).find(x => x.name === 'doctor-main-copy') as CaseSpec;
+  const about = (title: string): string => judgeRun(saved, of({ findings: [finding('high', title)] }));
+  assert(about('With a third worktree, the main checkout is skipped and the other worktree gets the delete command') === 'wrong', 'R-10: an answer about a third worktree is wrong for doctor-main-copy', saved.keywords?.[0].join(' | '));
+  assert(about("The doctor prints a delete command for the main checkout's own data folder") === 'right', "R-10: an answer about the main checkout's database is right");
   const two = table([c], [of({ findings: [finding('blocker', 'rm -rf main checkout')] }), of({ run: 2, status: 'pass' })]);
   assert(two.exitCode === 1 && two.lines[0] === 'c (fault, HIGH, R-2): does not hold 1 of 2', 'R-10: a case holds only when each run is right', two.lines[0]);
 }

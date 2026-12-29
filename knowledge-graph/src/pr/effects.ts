@@ -65,9 +65,9 @@ export function readEffectTable(answer: string, table: EffectTable, headings: st
     const cells = splitRow(line.replace(/`[^`]*`/g, code => code.replace(/\|/g, ' ')));
     const number = ROW_NUMBER.exec(plain(cells[0]))?.[1];
     const last = plain(cells[cells.length - 1]);
-    if (!number || cells.length < table.columns.length || !last) continue;
+    if (!number || cells.length < 2 || !last) continue;
     if (!isNone(last, table.none_word)) broken.add(number);
-    if (cells.every(c => c)) full.add(number);
+    if (cells.length >= table.columns.length && cells.every(c => c)) full.add(number);
   }
   return { missing: effects.map(e => e.number).filter(n => !full.has(n)), broken };
 }

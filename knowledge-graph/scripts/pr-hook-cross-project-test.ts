@@ -4,7 +4,7 @@
  * git repository that is a KG project B is judged by B's own rules, with one head line naming B. Real git, real
  * packets, no mocks. Cases are named after the packet's edge cases (E-n) and requirements (R-n).
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, cpSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, cpSync } from 'fs';
 import { createHash } from 'crypto';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -355,6 +355,347 @@ async function workingCopies(): Promise<void> {
   }
 }
 
+/**
+ * [knowle-d1pphpc] R-7, R-8, R-9: which repository a mark-draft command and a skip are about. The fixture's change is
+ * https://github.com/acme/app/pull/1 with a stale ready record, so a push of its branch is refused (S3) until a mark-draft
+ * command of this change withdraws the record.
+ */
+async function otherRepositories(): Promise<void> {
+  const ADDRESS = 'https://github.com/acme/app/pull/1';
+  const change = async (prefix: string) => {
+    const g = await makeGoodPacketCopy({ prefix });
+    cleanups.push(() => g.cleanup());
+    const p = readPacket(g.dir);
+    p.change.url = ADDRESS;
+    writePacket(g.dir, p);
+    gitc(g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(g.root, 'config', 'remote.origin.pushurl', g.repo.origin);
+    const arm = (): void => {
+      const q = readPacket(g.dir);
+      q.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' };
+      writePacket(g.dir, q);
+    };
+    const at = async (command: string) => { arm(); return decideFor(g)(command); };
+    return { g, at, push: `git -C ${g.root} push`, armed: (): boolean => !!readPacket(g.dir).handed_over.ready.at, record: () => readPacket(g.dir) };
+  };
+  /** Another repository that holds a branch of the same name, and a folder git cannot read. */
+  const elsewhere = (branch: string) => {
+    const other = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-other-'))); trash(other);
+    spawnSync('git', ['init', '-q', '-b', branch, other]);
+    writeFileSync(join(other, 'x'), 'x');
+    commitAll(other, 'x');
+    const nogit = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-nogit-'))); trash(nogit);
+    return { other, nogit };
+  };
+
+  const c = await change('kg-md1-');
+  const { other, nogit } = elsewhere(c.g.branch);
+  const away: Array<[string, string, string]> = [[other, 'another repository', ''], [other, 'the same branch name there', c.g.branch], [nogit, 'a folder without git', ''], ['$DIR', 'a folder kg cannot tell', '']];
+
+  console.error('\n📋 R-7, E-11: a mark-draft command in another repository frees no push and withdraws nothing');
+  for (const [dir, label, branch] of away) {
+    const r = await c.at(`cd ${dir} && gh pr ready --undo ${branch || 1} && ${c.push}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `R-7 / E-11: ${label}: the push is judged and the ready record stays`, show(r));
+    const alone = await c.at(`cd ${dir} && gh pr ready --undo ${branch || 1}`);
+    assert(alone.code === 0 && alone.lines.some(l => l.includes('not gated') && l.includes('runs outside this repository')) && c.armed(), `R-7: ${label}: the "not gated" line appears`, show(alone));
+  }
+  const glab = await c.at(`cd ${other} && glab mr update 1 --draft && ${c.push}`);
+  assert(glab.code === 2 && c.armed(), 'R-7: glab mr update --draft in another repository: the same', show(glab));
+
+  const moved = await c.at(`pushd ${other} >/dev/null && gh pr ready --undo 1 && ${c.push}`);
+  assert(moved.code === 2 && moved.lines.some(l => l.startsWith('S3 push')) && c.armed(), 'R-7: after pushd into another repository the push is judged and the ready record stays', show(moved));
+  const back = await c.at(`pushd ${other} >/dev/null && popd >/dev/null && gh pr ready --undo 1 && ${c.push}`);
+  assert(back.code === 0 && !c.armed(), 'E-22: after popd the command is about this repository again', show(back));
+
+  console.error('\n📋 E-25: forms after which the folder is not this repository for sure');
+  mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+  mkdirSync(join(other, 'sub'), { recursive: true });
+  const undo = 'gh pr ready --undo 1';
+  for (const lead of [`pushd ${other} && pushd && popd && ${undo}`, `pushd ${c.g.root} && pushd -n ${other} && popd && ${undo}`, `cd && ${undo}`, `cd $DIR && cd .. && ${undo}`, `cd $DIR/.. && ${undo}`, `cd ${other} && bash -c 'cd sub && ${undo}'`]) {
+    const r = await c.at(`${lead} && ${c.push}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-25: ${lead.replace(other, '<other>').replace(c.g.root, '<here>')}: the push is judged and the record stays`, show(r));
+  }
+  // a push after `bash -c` is never joined to what runs inside it, so these two are told by the ready record of the command alone
+  const away6 = await c.at(`cd ${other} && bash -c 'cd sub && ${undo}'`);
+  assert(away6.code === 0 && c.armed(), "E-25: the same bash -c line alone: the record stays", show(away6));
+  const inner = await c.at(`cd sub && bash -c '${undo}'`);
+  assert(inner.code === 0 && !c.armed(), "E-25: cd <a folder of this project> && bash -c stays about this repository", show(inner));
+
+  console.error('\n📋 E-26: an inner line starts with the variables in force');
+  for (const [lead, label] of [[`GH_REPO=acme/other bash -c '${undo}'`, 'a prefix'], [`export GH_REPO=acme/other && bash -c '${undo}'`, 'an export']]) {
+    const r = await c.at(`${lead} && ${c.push}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-26: ${label} that names another repository: the push is judged and the record stays`, show(r));
+    const alone = await c.at(lead);
+    assert(alone.code === 0 && c.armed(), `E-26: ${label}, the bash -c line alone: the record stays`, show(alone));
+  }
+  for (const [lead, label] of [[`cd ${other} && GH_REPO=acme/app bash -c '${undo}'`, 'a prefix'], [`cd ${other} && export GH_REPO=acme/app && bash -c '${undo}'`, 'an export']]) {
+    const r = await c.at(lead);
+    assert(r.code === 0 && !c.armed(), `E-26: ${label} that names this repository, from another folder: the record is withdrawn`, show(r));
+  }
+
+  console.error('\n📋 R-7, E-12: from those folders, a command that names this repository');
+  for (const [dir, label] of away) {
+    for (const named of [ADDRESS, '1 -R acme/app']) {
+      const r = await c.at(`cd ${dir} && gh pr ready --undo ${named} && ${c.push}`);
+      assert(r.code === 0 && !c.armed() && r.lines.filter(l => l.includes('back to draft')).length === 1, `R-7 / E-12: ${label}, ${named}: the push is free and the record is withdrawn once`, show(r));
+    }
+  }
+  const env = await c.at(`cd ${other} && GH_REPO=acme/app gh pr ready --undo 1 && ${c.push}`);
+  assert(env.code === 0 && !c.armed(), 'R-7: GH_REPO names this repository too', show(env));
+
+  console.error('\n📋 R-7, E-13: the command runs here and names another repository');
+  for (const named of ['https://github.com/acme/other/pull/1', '1 -R acme/other']) {
+    const r = await c.at(`gh pr ready --undo ${named} && ${c.push}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `R-7 / E-13: ${named}: the push is judged and the record stays`, show(r));
+    const alone = await c.at(`gh pr ready --undo ${named}`);
+    // as today: a repository given with -R gets the "not gated" line, a mark-draft of another repository's address says nothing
+    const line = named.includes('-R') ? alone.lines.length === 1 && alone.lines[0].includes("is not this repository's origin") : alone.lines.length === 0;
+    assert(alone.code === 0 && line && c.armed(), `R-7 / E-13: ${named}: alone, the same answer as today and the record stays`, show(alone));
+  }
+
+  console.error('\n📋 R-8, E-15: a skip records only what is about this repository');
+  const skip = 'KG_PR_GATE_SKIP="why"';
+  const bypassLines = (): number => readFileSync(join(c.g.kgDir, 'activity.log'), 'utf-8').split('\n').filter(l => l.includes('"event":"pr_gate_bypass"')).length;
+  const skipped = async (command: string) => {
+    const before = c.record().gate_bypass.length;
+    const r = await c.at(command);
+    const after = c.record();
+    return { r, bypass: after.gate_bypass.length - before, ready: after.handed_over.ready.diff_hash !== 'sha256:old' };
+  };
+  for (const command of [`cd ${other} && ${skip} gh pr ready 1`, `cd ${other} && ${skip} gh pr merge ${c.g.branch}`, `cd ${other} && ${skip} git push origin ${c.g.branch}`, `${skip} gh pr ready 1 -R acme/other`]) {
+    const x = await skipped(command);
+    const logged = existsSync(join(c.g.kgDir, 'activity.log')) ? bypassLines() : 0;
+    assert(x.r.code === 0 && x.bypass === 0 && !x.ready && x.r.lines.some(l => l.startsWith('kg-pr-gate: bypassed (why)')) && logged > 0, `R-8 / E-15: ${command.replace(other, '<other>')}: no record in the packet; the activity line and the printed line stay`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready} logged=${logged}`);
+  }
+  const pushed = await skipped(`pushd ${other} && ${skip} gh pr ready 1`);
+  assert(pushed.r.code === 0 && pushed.bypass === 0 && !pushed.ready, 'R-8: a skip after pushd into another repository writes nothing in the packet', `${show(pushed.r)} bypass=${pushed.bypass} ready=${pushed.ready}`);
+  let x = await skipped(`cd ${other} && ${skip} gh pr ready ${ADDRESS}`);
+  assert(x.bypass === 1 && x.ready, "R-8 / E-15: the same with this change's address: gate_bypass and the ready record", `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+  x = await skipped(`cd ${other} && ${skip} gh pr merge ${ADDRESS}`);
+  assert(x.bypass === 1, 'R-8: a skipped merge by this address is recorded', `${show(x.r)} bypass=${x.bypass}`);
+
+  const innerSkip = await skipped(`GH_REPO=acme/other ${skip} bash -c 'gh pr ready 1'`);
+  assert(innerSkip.r.code === 0 && innerSkip.bypass === 0 && !innerSkip.ready, 'E-26: a skip of a bash -c line whose GH_REPO names another repository writes nothing in the packet', `${show(innerSkip.r)} bypass=${innerSkip.bypass} ready=${innerSkip.ready}`);
+
+  console.error('\n📋 E-28: the forms kg reads are a closed list');
+  {
+    const mine = 'acme/app', theirs = 'acme/other';
+    const gh = 'gh pr ready --undo 1';
+    const foreign = [
+      `${gh} -R ${mine} -R ${theirs}`,
+      `glab mr update 1 --draft -d "-R${mine}" -R ${theirs}`,
+      `gh -R ${mine} pr ready --undo 1 -R ${theirs}`,
+      `GH_REPO=${theirs}; export GH_REPO; ${gh}`,
+      `export GH_REPO=${mine}; GH_REPO=${theirs}; ${gh}`,
+      `declare -x GH_REPO=${theirs}; ${gh}`,
+      `cd ${other} && export GH_REPO=${mine} && unset GH_REPO && ${gh}`,
+      `builtin cd ${other} && ${gh}`,
+      `command -p cd ${other} && ${gh}`,
+      `time -p cd ${other} && ${gh}`,
+      `case x in x) cd ${other};; esac; ${gh}`,
+      `eval "cd ${other}"; ${gh}`,
+      `f() { cd ${other}; }; f; ${gh}`,
+      `cd ${other} && env cd ${c.g.root} && ${gh}`,
+      `cd ${other}; nohup cd ${c.g.root}; ${gh}`,
+    ];
+    const short = (line: string): string => line.split(other).join('<other>').split(c.g.root).join('<here>');
+    for (const line of foreign) {
+      const r = await c.at(`${line} && ${c.push}`);
+      assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-28: ${short(line)}: the push is judged and the record stays`, show(r));
+      const x = await skipped(`export ${skip}; ${line.replace(' --undo', '').replace(' --draft', ' --ready')}`);
+      assert(x.bypass === 0 && !x.ready, `E-28: ${short(line)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+    }
+    const ours = [
+      `${gh} -R ${theirs} -R ${mine}`,
+      `glab mr update 1 --draft -d "-R${theirs}" -R ${mine}`,
+      `gh -R ${theirs} pr ready --undo 1 -R ${mine}`,
+      `export GH_REPO=${theirs}; export GH_REPO=${mine}; ${gh}`,
+    ];
+    for (const line of ours) {
+      const r = await c.at(`${line} && ${c.push}`);
+      assert(r.code === 0 && !c.armed(), `E-28: ${short(line)}: the push is free`, show(r));
+      const x = await skipped(`export ${skip}; ${line.replace(' --undo', '').replace(' --draft', ' --ready')}`);
+      assert(x.bypass === 1, `E-28: ${short(line)}, skipped: the skip is recorded`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+    }
+    console.error('\n📋 E-30: a sourced file does not show what it does');
+    for (const line of [`source env.sh && ${gh}`, `. env.sh && ${gh}`]) {
+      const r = await c.at(`${line} && ${c.push}`);
+      assert(r.code === 0 && !c.armed(), `E-30: ${line}: read as without the first command: free`, show(r));
+    }
+    console.error('\n📋 E-31: brackets, links, bundles and an empty -R');
+    {
+      const aside = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-links-'))); trash(aside);
+      mkdirSync(join(other, 'sub'), { recursive: true });
+      const out = join(c.g.root, 'link-out'), into = join(aside, 'link-in');
+      symlinkSync(join(other, 'sub'), out);
+      symlinkSync(join(c.g.root, 'sub'), into);
+      for (const line of [
+        `cd ${other}; (export GH_REPO=${mine}; true); ${gh}`,
+        `cd ${out} && ${gh}`,
+        `(cd ${other}; case x in x) true;; esac; ${gh})`,
+        `glab mr update 1 --draft -yR ${theirs}`,
+        `GH_REPO=${theirs} ${gh} -R ""`,
+        `export GH_REPO=${theirs}; for i in 1; do (export GH_REPO=${mine}; true); done; ${gh}`,
+        `cd ${other}; case x in x) case y in y) true;; esac; cd ${c.g.root};; esac; ${gh}`,
+        `cd ${other}; case x in z) true;; x) case y in y) true;; esac; cd ${c.g.root};; esac; ${gh}`,
+      ]) {
+        // a line that closes its bracket after the command gets the push before the bracket
+        const inside = line.endsWith(')') ? `${line.slice(0, -1)} && ${c.push})` : `${line} && ${c.push}`;
+        const r = await c.at(inside);
+        assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-31: ${short(line)}: the push is judged and the record stays`, show(r));
+        const x = await skipped(`export ${skip}; ${line.replace(' --undo', '').replace(' --draft', ' --ready')}`);
+        assert(x.bypass === 0 && !x.ready, `E-31: ${short(line)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+      }
+      for (const [line, alone] of [[`(export GH_REPO=${theirs}; gh pr view 1); gh pr merge 1`, 'gh pr merge 1'], [`cd ${into} && git push`, 'git push']]) {
+        const r = await c.at(line), a = await c.at(alone);
+        assert(r.code === a.code && r.lines.join() === a.lines.join(), `E-31: ${short(line).split(aside).join('<aside>')}: judged as ${alone} alone`, `${show(r)} / ${show(a)}`);
+      }
+      unlinkSync(out);
+    }
+
+    console.error('\n📋 E-33: forms kg cannot tell free nothing and record nothing here');
+    for (const lead of [`cd ${other}; time ( cd ${c.g.root} ); `, `cd ${other}; sudo cd ${c.g.root}; `, `cd ${other}; { cd ${c.g.root}; }; `, `cd ${other}; if false; then cd ${c.g.root}; fi; `, `f() { cd ${c.g.root}; }; cd ${other}; `]) {
+      const r = await c.at(`${lead}${gh} && ${c.push}`);
+      assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-33: ${short(lead)}: the push is judged and the record stays`, show(r));
+      const x = await skipped(`export ${skip}; ${lead}gh pr ready 1`);
+      assert(x.bypass === 0 && !x.ready, `E-33: ${short(lead)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+      const named = await c.at(`${lead}gh pr ready --undo ${ADDRESS} && ${c.push}`);
+      assert(named.code === 0 && !c.armed(), `E-33: ${short(lead)}, by this change's address: free`, show(named));
+    }
+
+    console.error('\n📋 E-34: a `..` behind a link means one folder to the shell and another to git');
+    {
+      mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+      const into = join(other, 'into-here');
+      symlinkSync(join(c.g.root, 'sub'), into);
+      for (const lead of [`cd ${into}/.. && `, `cd ${into}; cd ..; `]) {
+        const r = await c.at(`${lead}${gh} && ${c.push}`);
+        assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-34: ${short(lead)}: the push is judged and the record stays`, show(r));
+        const x = await skipped(`export ${skip}; ${lead}gh pr ready 1`);
+        assert(x.bypass === 0 && !x.ready, `E-34: ${short(lead)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+      }
+      const plain = await c.at(`cd ${c.g.root}/sub/.. && ${gh} && ${c.push}`);
+      assert(plain.code === 0 && !c.armed(), 'E-34: `..` without a link: free', show(plain));
+      unlinkSync(into);
+    }
+
+    console.error('\n📋 E-32: what kg cannot tell lets no command pass that is judged (R-15)');
+    {
+      const aside = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-32-'))); trash(aside);
+      mkdirSync(join(aside, 'there'));
+      mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+      const away = join(c.g.root, 'link-away');
+      symlinkSync(join(aside, 'there'), away);
+      const leads = [`for i in 1 2 3; do cd ${c.g.root} && ACT && break; done`, `trap 'cd /' EXIT; ACT`, 'for i in 1; do cd sub; done; ACT', 'if true; then cd sub; fi; ACT', 'eval "cd /"; ACT', `cd ${away}/../sub && ACT`];
+      for (const lead of leads) {
+        const line = lead.replace('ACT', 'git push');
+        const r = await c.at(line);
+        assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')), `E-32: ${short(line).split(aside).join('<aside>')}: refused by S3`, show(r));
+      }
+      const branch = spawnSync('git', ['-C', c.g.root, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf-8' }).stdout.trim();
+      gitc(c.g.root, 'checkout', '-q', '-b', 'fix/no-packet');
+      writeFileSync(join(c.g.root, 'loose.dart'), 'void loose() {}\n');
+      gitc(c.g.root, 'add', 'loose.dart');
+      const installed = join(c.g.kgDir, 'installed.json');
+      const before = existsSync(installed) ? readFileSync(installed, 'utf-8') : null;
+      writeFileSync(installed, KG_WORK); // the flow is required: a commit without a packet is refused
+      for (const line of ['git commit -m x', ...leads.map(lead => lead.replace('ACT', 'git commit -m x'))]) {
+        const r = await c.at(line);
+        assert(r.code === 2 && r.lines.includes(NOPKT('fix/no-packet')), `E-32: ${short(line).split(aside).join('<aside>')}: a commit without a packet is refused`, show(r));
+      }
+      if (before === null) rmSync(installed); else writeFileSync(installed, before);
+      gitc(c.g.root, 'reset', '-q', 'loose.dart');
+      rmSync(join(c.g.root, 'loose.dart'));
+      gitc(c.g.root, 'checkout', '-q', branch);
+      unlinkSync(away);
+    }
+
+    console.error('\n📋 E-35: an inner line keeps the reading of origin/main for what kg cannot tell (R-14, R-15)');
+    {
+      const aside = realpathSync(mkdtempSync(join(tmpdir(), 'kg-md-35-'))); trash(aside);
+      mkdirSync(join(aside, 'there'));
+      mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+      const away = join(c.g.root, 'link-away');
+      symlinkSync(join(aside, 'there'), away);
+      const lost = `export GH_REPO=${theirs}; unset GH_REPO; `;
+      for (const line of [`${lost}bash -c 'gh pr merge 99'`, `${lost}echo "$(gh pr merge 99)"`]) {
+        const r = await c.at(line), plain = await c.at('gh pr merge 99');
+        assert(r.code === 2 && r.lines.join() === plain.lines.join(), `E-35: ${line}: refused as gh pr merge 99 alone`, show(r));
+      }
+      for (const line of [`if false; then cd ${aside}; fi; bash -c 'cd sub && git push'`, `cd ${away}/.. && bash -c 'git push'`]) {
+        const r = await c.at(line);
+        assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')), `E-35: ${short(line).split(aside).join('<aside>')}: refused by S3`, show(r));
+      }
+      // origin/main reads `$DIR` as the folder of the inner push too: not gated there, and here
+      const unread = await c.at(`cd $DIR && bash -c 'git push'`);
+      assert(unread.code === 0 && unread.lines.some(l => l.includes('git cannot read a repository')), 'E-35: cd $DIR before bash -c: judged in the folder origin/main reads', show(unread));
+      for (const line of [`export GH_REPO=${theirs}; bash -c 'gh pr merge 99'`, `cd ${other} && bash -c 'git push'`]) {
+        const r = await c.at(line);
+        assert(r.code === 0 && r.lines.some(l => l.includes('not gated')), `E-35: ${short(line)}: not gated, the better reading`, show(r));
+      }
+      unlinkSync(away);
+    }
+
+    console.error('\n📋 E-36: the folders a git -C goes through are moves too (R-8, R-14)');
+    {
+      mkdirSync(join(c.g.root, 'sub'), { recursive: true });
+      mkdirSync(join(other, 'sub'), { recursive: true });
+      const out = join(c.g.root, 'out-link');
+      symlinkSync(join(other, 'sub'), out);
+      for (const line of [`${skip} git -C $DIR/.. push origin ${c.g.branch}`, `cd ${out} && ${skip} git -C .. push origin ${c.g.branch}`]) {
+        const x = await skipped(line);
+        assert(x.r.lines.some(l => l.startsWith('kg-pr-gate: bypassed (why)')) && x.bypass === 0 && !x.ready, `E-36: ${short(line)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+      }
+      const x = await skipped(`${skip} git -C ${c.g.root}/sub -C .. push origin ${c.g.branch}`);
+      assert(x.bypass === 1, 'E-36: git -C without a link: written as today', `${show(x.r)} bypass=${x.bypass}`);
+      unlinkSync(out);
+    }
+
+    // a GH_REPO kg cannot tell opens no gate: a mark-ready is still judged
+    const ready = await c.at('unset GH_REPO; gh pr ready 99');
+    assert(ready.code === 2, 'E-28: after unset GH_REPO a mark-ready is still judged', show(ready));
+
+    console.error('\n📋 E-29: joins inside one bash -c line, and several git -C');
+    for (const line of [`bash -c 'cd ${c.g.root}/sub && ${gh} && ${c.push}'`, `cd sub && bash -c 'cd ${c.g.root}/sub && ${gh} && ${c.push}'`]) {
+      const r = await c.at(line);
+      assert(r.code === 0 && !c.armed(), `E-29: ${short(line)}: free`, show(r));
+    }
+    const judged = `bash -c '${gh} -R ${theirs} && ${c.push}; ${gh}'`;
+    const r = await c.at(judged);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push')) && c.armed(), `E-29: ${short(judged)}: the push is judged`, show(r));
+    for (const line of [`git -C ${other} -C sub push origin ${c.g.branch}`, `git -C ${other} -C . push origin ${c.g.branch}`]) {
+      const x = await skipped(`${skip} ${line}`);
+      assert(x.bypass === 0 && !x.ready, `E-29: ${short(line)}, skipped: nothing is written here`, `${show(x.r)} bypass=${x.bypass} ready=${x.ready}`);
+    }
+  }
+
+  console.error('\n📋 R-7, E-14, E-16: a project with no pull-request remote');
+  editShared(c.g.root, s => { s.pr.remote = 'none-here'; });
+  for (const named of ['1', '1 -R some/other', ADDRESS]) {
+    const r = await c.at(`gh pr ready --undo ${named} && git push`);
+    assert(r.code === 0 && !c.armed(), `R-7 / E-14: ${named} in the project's folder: about this repository`, show(r));
+  }
+  const foreign = await c.at(`gh pr ready --undo https://github.com/acme/other/pull/1 && ${c.push}`);
+  assert(foreign.code === 2 && c.armed(), "R-7 / E-14: an address of another repository than the packet recorded finds no change: the push is refused and the record stays", show(foreign));
+  for (const named of ['1', ADDRESS]) {
+    const r = await c.at(`cd ${other} && gh pr ready --undo ${named} && ${c.push}`);
+    assert(r.code === 2 && c.armed(), `R-7 / E-16: ${named} from another folder: the push is judged and the record stays`, show(r));
+  }
+
+  const strange = await skipped(`${skip} gh pr ready https://github.com/acme/other/pull/1`);
+  assert(strange.r.code === 0 && strange.bypass === 0 && !strange.ready && strange.r.lines.some(l => l.startsWith('kg-pr-gate: bypassed (why)')), "E-24: no remote, a skip with another repository's address: no record in the packet", `${show(strange.r)} bypass=${strange.bypass} ready=${strange.ready}`);
+
+  console.error('\n📋 R-9: the folder of another kg project');
+  {
+    const d = await change('kg-md2-');
+    const b = await project('kg-md3-', 'fix/b', 'b.dart');
+    for (const named of ['1', ADDRESS]) {
+      const r = await d.at(`cd ${b.root} && gh pr ready --undo ${named} && ${d.push}`);
+      assert(r.code === 2 && d.armed(), `R-9: ${named} from the folder of another kg project: this project frees no push and withdraws nothing`, show(r));
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const a = await project('kg-xa-', 'fix/a', 'a.dart');
   const decideA = decideFor(a);
@@ -516,6 +857,8 @@ async function main(): Promise<void> {
 
   console.error('\n📋 flow-faults: the main checkout\'s shared settings judge a command in any working copy, not the session folder\'s');
   await workingCopies();
+
+  await otherRepositories();
 
   console.error('\n📋 R-8: the docs name the rule');
   {

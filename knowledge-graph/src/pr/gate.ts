@@ -14,7 +14,7 @@ import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type Loa
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
 import { analyzeCommand, answerAddressRefusal, type CommitInfo, type HookAction } from './hook-commands.js';
-import { repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
+import { repoPath, resolveFolder, folderTold, asJudged, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
@@ -416,7 +416,8 @@ export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promi
   if (!project) return { code: 0, lines: [] };
   const mine: HookAction[] = [];
   const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
-  for (const act of a.actions) {
+  for (const read of a.actions) {
+    const act = asJudged(input.cwd, read);
     const other = act.dir ? otherProjectOf(project, input.cwd, act.dir) : null;
     if (!other) { mine.push(act); continue; }
     const group = others.get(other.workDir) ?? { project: other, actions: [] };
@@ -528,15 +529,29 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
 
   const remoteUrl = git(root, ['remote', 'get-url', remote]).stdout.trim();
   const thisRepo = remoteUrl ? repoPath(remoteUrl) : ''; // '' = no pull-request remote: only the other-repository checks are skipped
+  /**
+   * Is the change or branch a command names one of this repository (R-7, R-8)? An address or --repo says which repository; else
+   * GH_REPO, else the folder. What kg cannot tell counts as another repository. Only this question asks what kg can tell (R-15).
+   */
+  const onThisRepo = (x: HookAction): boolean => {
+    const named = (x.changeRef && parseChangeRef(x.changeRef)?.repo) || (x.named && repoPath(x.named));
+    if (thisRepo) {
+      if (named) return named === thisRepo;
+      if (!x.told.repo) return false;
+      if (x.repo) return repoPath(x.repo) === thisRepo;
+    }
+    return folderTold(input.cwd, x) && folderOf(x).kind === 'ok';
+  };
   if (skipReason && !missing) {
     const at = new Date().toISOString();
     for (const act of actions) {
       // the packets the action is about: the change a number or address names, else the branches it targets in the folder it acts on
       const hits: { dir: string; packet: PacketJson; head: string | null }[] = [];
       const lastCommit = (cwd: string, rev: string): string | null => { const r = git(cwd, ['rev-parse', '--verify', '-q', `${rev}^{commit}`]); return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null; };
+      if (!onThisRepo(act)) continue;
       if (act.changeRef) {
         const ref = parseChangeRef(act.changeRef);
-        if (ref && !(ref.repo && thisRepo && ref.repo !== thisRepo)) {
+        if (ref) {
           const f = lookupChange(project.kgDir, ref, thisRepo);
           if (f.kind === 'found') { const packet = f.entry.packet as PacketJson; hits.push({ dir: f.entry.dir, packet, head: lastCommit(root, packet.branch) }); }
         }
@@ -573,22 +588,28 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     let m = marks.get(x);
     if (m) return m;
     m = { kind: 'none' };
-    if (x.repo && thisRepo && repoPath(x.repo) !== thisRepo) { marks.set(x, m); return m; } // it acts on another repository: not on this change
+    if (!onThisRepo(x)) { marks.set(x, m); return m; } // it acts on another repository: not on this change
     if (x.changeRef) {
       const ref = parseChangeRef(x.changeRef);
-      if (ref && !(ref.repo && thisRepo && ref.repo !== thisRepo)) {
+      if (ref) {
         const f = lookupChange(project.kgDir, ref, thisRepo);
         if (f.kind === 'found') m = { kind: 'found', dir: f.entry.dir, packet: f.entry.packet as PacketJson };
         else if (f.kind === 'tie') m = { kind: 'tie', ids: f.ids, number: ref.number };
       }
     } else {
-      const named = x.branch ?? branchOf(x);
+      const named = x.branch ?? (folderTold(input.cwd, x) ? branchOf(x) : null); // the branch of a folder kg cannot tell names nothing
       if (named) { try { const f = findPacket(project.kgDir, root, { branch: named }); m = { kind: 'found', dir: f.dir, packet: f.packet }; } catch { /* no packet */ } }
     }
     marks.set(x, m);
     return m;
   };
   for (const act of actions) {
+    if (act.kind === 'mark-draft' && !missing) { // only lowers readiness: never blocked, and silent without a packet or a ready record; asked before the folder, as the push it frees asks (below)
+      const m = markTarget(act);
+      if (m.kind === 'tie') outcomes.push({ kind: 'open', line: `${NOT_GATED}change ${m.number} is recorded by packets ${m.ids.join(' and ')}; no ready record dropped` });
+      else if (m.kind === 'found') edits.push({ kind: 'withdraw', at: act.index, kgDir: project.kgDir, dir: m.dir, id: m.packet.id, command: act.text }); // whether a ready record is still there is read when it is applied: an earlier mark-ready of the line may write one
+      if (m.kind !== 'none') continue;
+    }
     const folder = folderOf(act);
     if (folder.kind === 'other-repo') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: ${folder.dir} is a different repository` }); continue; }
     if (folder.kind === 'unknown') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}` }); continue; }
@@ -598,11 +619,11 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       if (required) outcomes.push(...await commitCheck({ project, root, folder, settings, act, input, deps, missing }));
       continue;
     }
-    if (act.kind === 'mark-draft') { // only lowers readiness: never blocked, and silent without a packet or a ready record
-      if (missing) continue;
-      const m = markTarget(act);
-      if (m.kind === 'tie') outcomes.push({ kind: 'open', line: `${NOT_GATED}change ${m.number} is recorded by packets ${m.ids.join(' and ')}; no ready record dropped` });
-      else if (m.kind === 'found') edits.push({ kind: 'withdraw', at: act.index, kgDir: project.kgDir, dir: m.dir, id: m.packet.id, command: act.text }); // whether a ready record is still there is read when it is applied: an earlier mark-ready of the line may write one
+    if (act.kind === 'mark-draft') {
+      // a mark-draft that withdraws nothing because kg cannot tell says so; one that names a repository has its own answer
+      const named = (act.changeRef && parseChangeRef(act.changeRef)?.repo) || act.named;
+      if (!missing && !named && !act.told.repo && thisRepo) outcomes.push({ kind: 'open', line: `${NOT_GATED}GH_REPO, which kg cannot tell, is not this repository's ${remote}` });
+      else if (!missing && !named && !folderTold(input.cwd, act)) outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: kg cannot tell the folder of this line` });
       continue;
     }
     if (missing) {
@@ -619,7 +640,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         const ready = found.packet.handed_over?.ready;
         if (!ready?.at) continue; // never handed over as ready: pushes are free (S3)
         // a mark-draft command of this packet, joined to the push by an unbroken `&&`: the ready record goes with it, so the push is free
-        if (actions.some(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.index) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir)) continue;
+        if (actions.some(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.id) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir)) continue;
         // the commit the push sends is read in the folder the push acts on (a linked worktree has its own HEAD); never root's HEAD instead
         const commit = git(folder.dir, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]);
         if (commit.status !== 0 || !commit.stdout.trim()) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${t.src} names no commit in ${folder.dir}` }); continue; }

@@ -11,6 +11,7 @@
 //   FAKE_RUNNER_STDERR   text written to the error channel before the answer
 //   FAKE_RUNNER_SLEEP_MS wait before answering; FAKE_RUNNER_EXIT the exit code
 //   FAKE_RUNNER_GATE     hold (after logging its start, with its pid) until this file exists, then answer
+//   FAKE_RUNNER_HOLD_FOR  hold (after logging its start) until the log holds this many starts, or for 60 s
 //   FAKE_RUNNER_SIGNAL_PARENT  a signal name sent to the program that started it, right after the answer is printed (before it exits)
 //   FAKE_RUNNER_IGNORE_TERM  ignore SIGTERM and hold until SIGKILL; log {tick, folder_exists} for its working folder every 100 ms
 // A question of the effect list (the first run of the code check, known by its first line) is answered apart from all of the above: it uses no
@@ -56,6 +57,12 @@ if (process.env.FAKE_RUNNER_IGNORE_TERM) {
 }
 const gate = process.env.FAKE_RUNNER_GATE;
 while (gate && !existsSync(gate)) await new Promise(r => setTimeout(r, 50));
+const holdFor = Number(process.env.FAKE_RUNNER_HOLD_FOR ?? 0);
+if (holdFor) {
+  const started = () => readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length;
+  const end = Date.now() + 60_000;
+  while (started() < holdFor && Date.now() < end) await new Promise(r => setTimeout(r, 50));
+}
 const sleep = Number(process.env.FAKE_RUNNER_SLEEP_MS ?? 0);
 if (sleep) await new Promise(r => setTimeout(r, sleep));
 const answers = process.env.FAKE_RUNNER_ANSWERS ? JSON.parse(readFileSync(process.env.FAKE_RUNNER_ANSWERS, 'utf-8')) : ['ok'];

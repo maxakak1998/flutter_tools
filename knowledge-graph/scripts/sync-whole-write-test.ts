@@ -4,7 +4,7 @@
  * reads the complete old text, a new reader the complete new text. No loop and no sleep: the test holds the old file open and
  * lets kg save. A write into the final file shows the new text through the old handle. Temp KuzuDB, no daemon, no Ollama.
  */
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawn, spawnSync } from 'child_process';
@@ -115,6 +115,15 @@ async function main(): Promise<void> {
     let parsed = false;
     try { parsed = JSON.parse(readFileSync(shared, 'utf-8')).i === 199; } catch { /* no file or not JSON */ }
     assert(!!mod?.tempPathFor && a.code === 0 && b.code === 0 && a.out !== b.out && /\.write-\d+\.tmp$/.test(a.out) && parsed, 'E-14: the second files have different names and the file at the end parses', `${a.code} ${b.code} ${a.out} ${b.out}`);
+
+    console.error('\n📋 a link under sync/ is replaced, never followed (knowle-d1pphpc R-4)');
+    const outside = join(dir, 'outside.json');
+    writeFileSync(outside, 'outside');
+    const inside = join(syncDir, 'chunks', 'linked.json');
+    symlinkSync(outside, inside);
+    const whole = await import('../src/sync/write-file.js' as string) as { writeFileWhole: (p: string, d: string) => void };
+    whole.writeFileWhole(inside, '{}');
+    assert(!lstatSync(inside).isSymbolicLink() && readFileSync(inside, 'utf-8') === '{}' && readFileSync(outside, 'utf-8') === 'outside', 'R-4: writeFileWhole replaces the link and leaves the file it led to');
 
     console.error('\n📋 R-10: git ignores a second file a crash left');
     const repo = join(dir, 'repo');

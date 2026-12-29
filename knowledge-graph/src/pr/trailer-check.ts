@@ -13,7 +13,7 @@
 import { git, diffRange, trailerNames } from './diff-hash.js';
 import { findPacket } from './packet-store.js';
 import { analyzeCommand } from './hook-commands.js';
-import { resolveFolder } from './gate-target.js';
+import { resolveFolder, asJudged } from './gate-target.js';
 import { commitIsKgDataOnly } from './lint.js';
 import { loadSettings, getSetting, projectSettingsRoots } from './settings.js';
 import type { ProjectInfo } from '../project.js';
@@ -90,7 +90,7 @@ export function localTrailerChecks(o: { project: ProjectInfo; command: string; c
     const lines: string[] = [];
     for (const act of analyzeCommand(o.command).actions) {
       if (act.kind !== 'commit') continue;
-      const folder = resolveFolder(root, o.cwd, act.dir);
+      const folder = resolveFolder(root, o.cwd, asJudged(o.cwd, act).dir);
       if (folder.kind !== 'ok' || !folder.branch || dirs.has(folder.dir)) continue;
       dirs.add(folder.dir);
       const { packet } = findPacket(o.project.kgDir, root, { branch: folder.branch });

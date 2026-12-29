@@ -54,26 +54,56 @@ export interface HookAction {
   unjudged: string | null;
   /** A `cd <dir>` earlier in the line, or `git -C <dir>`; null = the hook's cwd. */
   dir: string | null;
-  /** Position in the line (segment index). */
+  /** Position in the line (segment index); what an inner line holds has the position of the segment that holds it. */
   index: number;
-  /** The segment indexes of the `mark-draft` actions this one follows through an unbroken `&&` chain (no subshell word in between). */
+  /** A number of this action alone among all of the line, the inner ones included. */
+  id: number;
+  /** The `id`s of the `mark-draft` actions this one follows through an unbroken `&&` chain (no subshell word in between). */
   afterDraft: number[];
+  /** The repository the command itself names (a flag or an api path), without `GH_REPO`. */
+  named: string | null;
+  /** Whether kg can tell the folder and `GH_REPO` of the line this command stands in (R-14). Only the question "is this about this repository" asks. */
+  told: Told;
+  /** The folders the line moved through to get here, as written: each must be there for the folder to be told. */
+  moves: string[];
+  /** R-15: the folder and repository origin/main reads for this command, judged where kg cannot tell its own better reading. */
+  plain: { dir: string | null; repo: string | null };
   /** What a bypass records: this segment's words (KG_PR_GATE_SKIP kept, other env words dropped), one line, at most 300 chars. */
   text: string;
 }
 
+export interface Told { folder: boolean; repo: boolean }
+
 export interface Analysis { actions: HookAction[]; skipReason: string | null }
 
-/** Value of a flag given as `--long v`, `--long=v`, `-s v` or `-sv`; null when absent. */
-function flagValue(words: string[], names: string[]): string | null {
-  for (let i = 0; i < words.length; i++) {
+/**
+ * Value of a flag given as `--long v`, `--long=v`, `-s v`, `-sv` or at the end of a bundle (`-ys v`); null when absent. Read once from
+ * left to right, as gh and glab do: the value of another flag of `valueFlags` is no flag, the last one counts.
+ */
+function flagValue(words: string[], names: string[], valueFlags: string[]): string | null {
+  let found: string | null = null;
+  for (let i = 0; i < words.length && words[i] !== '--'; i++) {
     const w = words[i];
-    for (const n of names) {
-      if (w === n) return words[i + 1] ?? '';
-      if (n.startsWith('--') && w.startsWith(`${n}=`)) return w.slice(n.length + 1);
-      if (!n.startsWith('--') && n.length === 2 && w.startsWith(n) && w.length > 2 && !w.startsWith('--')) return w.slice(w[2] === '=' ? 3 : 2); // pflag: `-R=o/r` and `-Ro/r` both give o/r
+    if (w.startsWith('--')) {
+      const eq = w.indexOf('=');
+      if (names.includes(w)) found = words[i + 1] ?? '';
+      else if (eq > 0 && names.includes(w.slice(0, eq))) found = w.slice(eq + 1);
+      if (valueFlags.includes(w)) i++;
+      continue;
     }
+    const at = shortFlagAt(w, [...names, ...valueFlags]);
+    if (at === null) continue;
+    const last = at === w.length - 1;
+    if (names.includes(`-${w[at]}`)) found = last ? words[i + 1] ?? '' : w.slice(w[at + 1] === '=' ? at + 2 : at + 1); // pflag: `-R=o/r` and `-Ro/r` both give o/r
+    if (last) i++;
   }
+  return found;
+}
+
+/** Where the first flag of `flags` stands in a bundle of short flags (`-yR`): what follows it is its value; null when there is none. */
+function shortFlagAt(w: string, flags: string[]): number | null {
+  if (!w.startsWith('-') || w.startsWith('--')) return null;
+  for (let k = 1; k < w.length; k++) if (flags.includes(`-${w[k]}`)) return k;
   return null;
 }
 
@@ -99,7 +129,7 @@ function positionals(words: string[], skip: number, valueFlags: string[]): strin
   const out: string[] = [];
   for (let i = skip; i < words.length; i++) {
     const w = words[i];
-    if (w.startsWith('-')) { if (valueFlags.includes(w)) i++; continue; }
+    if (w.startsWith('-')) { if (valueFlags.includes(w) || shortFlagAt(w, valueFlags) === w.length - 1) i++; continue; }
     out.push(w);
   }
   return out;
@@ -114,9 +144,10 @@ function fieldsOf(words: string[]): Record<string, string> {
   return f;
 }
 
-const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => ({
-  draft: false, afterDraft: [], branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
-});
+const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => {
+  const a: HookAction = { draft: false, id: 0, afterDraft: [], named: null, told: { folder: true, repo: true }, moves: [], plain: { dir: null, repo: null }, branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o };
+  return { ...a, plain: o.plain ?? { dir: a.dir, repo: a.repo } };
+};
 
 /** `git commit` flags that take a value (a bundle letter takes the rest of the word, else the next word). */
 const COMMIT_VALUE_SHORT = 'mFCctSu';
@@ -158,6 +189,8 @@ const GLAB_MERGE_VALUE_FLAGS = ['-m', '--message', '--sha', '--squash-message', 
 /** From `glab mr update -h`. */
 const GLAB_UPDATE_VALUE_FLAGS = ['-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone', '--reviewer', '-R', '--repo', '--target-branch', '-t', '--title', '-u', '--unlabel'];
 const GH_MERGE_VALUE_FLAGS = ['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit', '-R', '--repo'];
+const GH_READY_VALUE_FLAGS = ['-R', '--repo'];
+const API_VALUE_FLAGS = ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname'];
 const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
 
 /** `--help` / `-h` as a word of its own (not the value of a flag that takes one): the command only prints usage. */
@@ -195,57 +228,58 @@ function canonicalCommand(words: string[]): string[] {
 function classify(rawWords: string[], env: Record<string, string>, index: number, dir: string | null): HookAction | null {
   const words = canonicalCommand(rawWords);
   const [w0, w1, w2] = words;
+  const flag = (valueFlags: string[], ...names: string[]): string | null => flagValue(words, names, valueFlags);
   if (w0 === 'glab' && w1 === 'mr' && w2 === 'create') {
     if (helpCall(words, 3, GLAB_VALUE_FLAGS)) return null;
     return base({ kind: 'open', tool: 'glab mr create', index, dir,
-      draft: draftFlag(words, ['--draft', '--wip']) || isDraftTitle(flagValue(words, ['--title', '-t'])),
-      branch: flagValue(words, ['--source-branch', '-s']),
-      repo: flagValue(words, ['--repo', '-R']),
+      draft: draftFlag(words, ['--draft', '--wip']) || isDraftTitle(flag(GLAB_VALUE_FLAGS, '--title', '-t')),
+      branch: flag(GLAB_VALUE_FLAGS, '--source-branch', '-s'),
+      repo: flag(GLAB_VALUE_FLAGS, '--repo', '-R'),
       pushes: has(words, ['--push', '--fill', '-f']) });
   }
   if (w0 === 'glab' && w1 === 'mr' && w2 === 'update') {
     // marks ready: `--ready`, or a new title without a draft prefix (the gate sees only the new title); `--draft` and a draft title put it back
-    const retitled = flagValue(words, ['--title', '-t']);
+    const retitled = flag(GLAB_UPDATE_VALUE_FLAGS, '--title', '-t');
     const marksReady = has(words, ['--ready', '-r']) || (retitled !== null && !isDraftTitle(retitled) && !has(words, ['--draft', '--wip']) && !words.includes('--draft=true'));
     const marksDraft = !marksReady && boolOn(words, '--draft');
     if ((!marksReady && !marksDraft) || helpCall(words, 3, GLAB_UPDATE_VALUE_FLAGS)) return null;
     const id = positionals(words, 3, GLAB_UPDATE_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^!?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: marksDraft ? 'mark-draft' : 'ready', tool: 'glab mr update', index, dir, repo: flagValue(words, ['--repo', '-R']),
+    return base({ kind: marksDraft ? 'mark-draft' : 'ready', tool: 'glab mr update', index, dir, repo: flag(GLAB_UPDATE_VALUE_FLAGS, '--repo', '-R'),
       changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'gh' && w1 === 'pr' && (w2 === 'create' || w2 === 'new')) {
     if (helpCall(words, 3, GH_CREATE_VALUE_FLAGS)) return null;
     return base({ kind: 'open', tool: `gh pr ${w2}`, index, dir,
-      draft: draftFlag(words, ['--draft', '-d']) || isDraftTitle(flagValue(words, ['--title', '-t'])),
-      branch: flagValue(words, ['--head', '-H']),
-      repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null });
+      draft: draftFlag(words, ['--draft', '-d']) || isDraftTitle(flag(GH_CREATE_VALUE_FLAGS, '--title', '-t')),
+      branch: flag(GH_CREATE_VALUE_FLAGS, '--head', '-H'),
+      repo: flag(GH_CREATE_VALUE_FLAGS, '--repo', '-R') || (env.GH_REPO ?? null) });
   }
   if (w0 === 'gh' && w1 === 'pr' && w2 === 'ready') {
-    if (helpCall(words, 3, ['-R', '--repo'])) return null;
-    const id = positionals(words, 3, ['-R', '--repo'])[0] ?? null;
+    if (helpCall(words, 3, GH_READY_VALUE_FLAGS)) return null;
+    const id = positionals(words, 3, GH_READY_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^#?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: boolOn(words, '--undo') ? 'mark-draft' : 'ready', tool: 'gh pr ready', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
+    return base({ kind: boolOn(words, '--undo') ? 'mark-draft' : 'ready', tool: 'gh pr ready', index, dir, repo: flag(GH_READY_VALUE_FLAGS, '--repo', '-R') || (env.GH_REPO ?? null),
       changeRef: isRef ? (id as string).replace(/^#/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'gh' && w1 === 'pr' && w2 === 'merge') {
     if (boolOn(words, '--disable-auto') || helpCall(words, 3, GH_MERGE_VALUE_FLAGS)) return null; // cancelling a pending auto-merge only reduces merging
     const id = positionals(words, 3, GH_MERGE_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^#?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: 'merge', tool: 'gh pr merge', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
+    return base({ kind: 'merge', tool: 'gh pr merge', index, dir, repo: flag(GH_MERGE_VALUE_FLAGS, '--repo', '-R') || (env.GH_REPO ?? null),
       changeRef: isRef ? (id as string).replace(/^#/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'glab' && w1 === 'mr' && (w2 === 'merge' || w2 === 'accept')) { // accept is GitLab's alias of merge
     if (helpCall(words, 3, GLAB_MERGE_VALUE_FLAGS)) return null;
     const id = positionals(words, 3, GLAB_MERGE_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^!?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: 'merge', tool: `glab mr ${w2}`, index, dir, repo: flagValue(words, ['--repo', '-R']),
+    return base({ kind: 'merge', tool: `glab mr ${w2}`, index, dir, repo: flag(GLAB_MERGE_VALUE_FLAGS, '--repo', '-R'),
       changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
   }
   if ((w0 === 'glab' || w0 === 'gh') && w1 === 'api') {
-    const path = (positionals(words, 2, ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname'])[0] ?? '').split('?')[0].replace(/\/+$/, '');
+    const path = (positionals(words, 2, API_VALUE_FLAGS)[0] ?? '').split('?')[0].replace(/\/+$/, '');
     const fields = fieldsOf(words);
-    const method = (flagValue(words, ['-X', '--method']) ?? (Object.keys(fields).length ? 'POST' : 'GET')).toUpperCase();
+    const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (Object.keys(fields).length ? 'POST' : 'GET')).toUpperCase();
     if (method !== 'POST') return null;
     if (w0 === 'glab' && path.endsWith('/merge_requests')) {
       const proj = /^\/?projects\/([^/]+)\/merge_requests$/.exec(path)?.[1] ?? null;
@@ -264,15 +298,17 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
   if (w0 === 'git') {
     let k = 1;
     let gitDir = dir;
+    const through: string[] = [];
+    let lastDir = dir; // origin/main: the last `-C` alone, from the folder of the line
     while (k < words.length && words[k].startsWith('-')) {
-      if (words[k] === '-C') { const y = words[k + 1] ?? null; gitDir = y !== null && dir !== null && !y.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${y}` : y; k += 2; continue; } // `cd x && git -C y` is x/y
+      if (words[k] === '-C') { const y = words[k + 1] ?? null; gitDir = y !== null && gitDir !== null && !y.startsWith('/') ? `${gitDir.replace(/\/+$/, '')}/${y}` : y; lastDir = y !== null && dir !== null && !y.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${y}` : y; if (gitDir !== null) through.push(gitDir); k += 2; continue; } // `cd x && git -C y -C z` is x/y/z
       if (words[k] === '-c') { k += 2; continue; }
       k++;
     }
     if (words[k] === 'commit') {
       const cargs = words.slice(k + 1);
       if (cargs.includes('--dry-run')) return null; // records nothing
-      return base({ kind: 'commit', tool: 'git commit', index, dir: gitDir, commit: parseCommit(cargs) });
+      return base({ kind: 'commit', tool: 'git commit', index, dir: gitDir, moves: through, plain: { dir: lastDir, repo: null }, commit: parseCommit(cargs) });
     }
     if (words[k] !== 'push') return null;
     const args = words.slice(k + 1);
@@ -293,10 +329,10 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     const unjudged = whole ? `git push ${whole} is not judged` : refspecs.some(r => r.del) ? 'a delete refspec is not judged' : null;
     if (opts.includes('merge_request.create')) {
       const title = opts.find(o => o.startsWith('merge_request.title='))?.slice('merge_request.title='.length);
-      return base({ kind: 'open', tool: 'git push', index, dir: gitDir, pushes: true, refspecs, remote,
+      return base({ kind: 'open', tool: 'git push', index, dir: gitDir, moves: through, plain: { dir: lastDir, repo: null }, pushes: true, refspecs, remote,
         draft: opts.includes('merge_request.draft') || isDraftTitle(title), branch: refspecs[0]?.src && refspecs[0].src !== 'HEAD' ? refspecs[0].src : null });
     }
-    return base({ kind: 'push', tool: 'git push', index, dir: gitDir, pushes: true, refspecs, remote, unjudged });
+    return base({ kind: 'push', tool: 'git push', index, dir: gitDir, moves: through, plain: { dir: lastDir, repo: null }, pushes: true, refspecs, remote, unjudged });
   }
   return null;
 }
@@ -311,36 +347,106 @@ const WRAPPERS = ['env', 'command', 'time', 'nohup'];
 const LEADERS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', '(', 'sudo'];
 const SHELLS = ['bash', 'sh', 'zsh', 'dash'];
 const isAssign = (w: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
+const MOVES = ['cd', 'pushd', 'popd'];
+/** With one of these words on a line kg does not know whether, where or how often a move or an export there happens (R-14). */
+const UNSURE = ['if', 'while', 'until', 'for', 'select', 'case', 'function', 'eval', 'exec', 'trap', 'coproc', 'time', 'sudo', 'env', 'nohup', 'builtin', 'command', '!'];
+const MOVE_IN_TEXT = /(^|[\s;&|({])(cd|pushd|popd)($|[\s;&|)}])/;
+const GH_REPO_IN_TEXT = /(^|[^$A-Za-z0-9_{])GH_REPO($|[^A-Za-z0-9_])/;
+
+/**
+ * R-14: whether kg can tell the folder and `GH_REPO` of a line, from its words alone. Nothing is recovered inside a line: one form
+ * outside the list, and kg has no answer for any command of it.
+ */
+function tellable(segments: Segment[]): Told {
+  const words = segments.flatMap(s => s.words.map(w => w.replace(/^\(+/, '')));
+  const unsure = words.some(w => UNSURE.includes(w) || w.startsWith('{') || w.startsWith('()') || /^[A-Za-z_][\w-]*\(\)/.test(w));
+  let folder = true, repo = true, moving = false, exporting = false;
+  const remembered: number[] = [0]; // the `pushd`s open at each bracket depth
+  for (const seg of segments) {
+    for (let k = 0; k < seg.opens; k++) remembered.push(remembered[remembered.length - 1]);
+    const all = seg.words.map(w => w.replace(/^\(+/, ''));
+    const [first = ''] = all;
+    // `eval` and `trap` run their words as a command line
+    const text = all.some(w => w === 'eval' || w === 'trap');
+    if (text && all.some(w => MOVE_IN_TEXT.test(w))) { folder = false; }
+    if (text && all.some(w => GH_REPO_IN_TEXT.test(w))) repo = false;
+    if (all.some(w => MOVES.includes(w))) {
+      moving = true;
+      const plain = all.length === 2 && !/^[-+]/.test(all[1]);
+      const open = remembered.length - 1;
+      if (first === 'cd' && plain) { /* told */ }
+      else if (first === 'pushd' && plain) remembered[open]++;
+      else if (first === 'popd' && all.length === 1 && remembered[open] > 0) remembered[open]--;
+      else folder = false;
+    }
+    // `GH_REPO` is told only in front of a command, or as `export GH_REPO=<value>`
+    let at = 0;
+    while (at < all.length && (LEADERS.includes(all[at]) || WRAPPERS.includes(all[at]) || all[at] === 'builtin' || isAssign(all[at]))) at++;
+    const command = all[at];
+    const rest = all.slice(at + 1);
+    if (command === undefined && (seg.env.GH_REPO !== undefined || all.some(w => w.startsWith('GH_REPO=')))) repo = false;
+    const plainExport = command === 'export' && !rest.some(w => w.startsWith('-'));
+    if (plainExport && rest.some(w => w.startsWith('GH_REPO='))) exporting = true;
+    const named = (w: string): boolean => /^GH_REPO(\+?=|$)/.test(w);
+    if (all.some((w, k) => named(w) && !(w.startsWith('GH_REPO=') && (k < at || (plainExport && k > at))))) repo = false;
+    for (let k = 0; k < seg.closes && remembered.length > 1; k++) remembered.pop();
+  }
+  return { folder: folder && !(moving && unsure), repo: repo && !(exporting && unsure) };
+}
 
 /** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
-export function analyzeCommand(cmd: string, depth = 0, startDir: string | null = null): Analysis {
+export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir: null, env: {}, told: { folder: true, repo: true }, moves: [], plain: null, ids: { n: 0 } }): Analysis {
   const actions: HookAction[] = [];
   let skipReason = null as string | null;
-  let dir = startDir;
-  const exported: Record<string, string> = {};
+  let dir = start.dir;
+  let moves = start.moves;
+  // the reading of origin/main: only `cd` moves it, and an exported variable stays after its bracket
+  let plainDir = start.plain;
+  const plainExported: Record<string, string> = {};
+  const exported: Record<string, string> = { ...start.env };
   const mut = { seen: false, specs: [] as string[], whole: false };
-  let chain: number[] = []; // the mark-draft segments still joined to the current one by `&&` alone
-  const dirStack: (string | null)[] = []; // the folder in force at each open bracket: a `cd` inside brackets ends at the closing one
-  splitSegments(cmd).forEach((seg: Segment, index) => {
-    for (let k = 0; k < seg.opens; k++) dirStack.push(dir);
+  let chain: number[] = []; // the mark-draft actions still joined to the current segment by `&&` alone
+  // what a bracket gives back at its end: the folder, the folders `pushd` remembers and the exported GH_REPO
+  const dirStack: { dir: string | null; plain: string | null; pushed: (string | null)[]; repo: string | undefined }[] = [];
+  let pushed: (string | null)[] = [];
+  const segments = splitSegments(cmd);
+  const own = tellable(segments);
+  const told: Told = { folder: own.folder && start.told.folder, repo: own.repo && start.told.repo };
+  segments.forEach((seg: Segment, index) => {
+    for (let k = 0; k < seg.opens; k++) dirStack.push({ dir, plain: plainDir, pushed: [...pushed], repo: exported.GH_REPO });
     runSegment(seg, index);
-    for (let k = 0; k < seg.closes && dirStack.length; k++) dir = dirStack.pop() as string | null;
+    for (let k = 0; k < seg.closes && dirStack.length; k++) {
+      const was = dirStack.pop()!;
+      ({ dir, pushed, plain: plainDir } = was);
+      if (was.repo === undefined) delete exported.GH_REPO; else exported.GH_REPO = was.repo;
+    }
   });
   return { actions, skipReason };
+  /** The folder after `cd y`: `cd x && cd y` is x/y, as `git -C` below. */
+  function moveTo(y: string | null): void {
+    dir = joined(dir, y);
+    if (dir !== null) moves = [...moves, dir];
+  }
+  function joined(from: string | null, y: string | null): string | null {
+    return y !== null && from !== null && !/^[/~$]/.test(y) ? `${from.replace(/\/+$/, '')}/${y}` : y;
+  }
+  function inner(line: string, level: number, env: Record<string, string>, index: number, plain: string | null): HookAction[] {
+    const read = analyzeCommand(line, level, { dir, env, told, moves, plain, ids: start.ids });
+    if (read.skipReason) skipReason = read.skipReason;
+    return read.actions.map(x => ({ ...x, index }));
+  }
   function runSegment(seg: Segment, index: number): void {
-    // a command substitution is a command line of its own, run in the folder in force here; a push inside it is never freed by an earlier mark-draft
-    for (const sub of seg.subs) {
-      const inner = analyzeCommand(sub, depth, dir);
-      if (inner.skipReason) skipReason = inner.skipReason;
-      for (const x of inner.actions) actions.push({ ...x, index, afterDraft: [] });
-    }
+    // a command substitution is a command line of its own, run in the folder in force here with the exported variables (the shell expands it
+    // before it sets a prefix variable); a push inside it is never freed by an earlier mark-draft
+    for (const sub of seg.subs) actions.push(...inner(sub, depth, exported, index, plainDir).map(x => ({ ...x, afterDraft: [] })));
     const subshell = seg.opens > 0 || seg.closes > 0 || seg.words.some(w => w.startsWith('$('));
     if (seg.sep !== '&&' || subshell) chain = [];
     const env = { ...exported, ...seg.env };
+    const local: Record<string, string> = { ...seg.env };
     let words = seg.words;
     for (;;) {
       if (words.length && LEADERS.includes(words[0])) { words = words.slice(1); continue; }
-      if (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); continue; }
+      if (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = local[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); continue; }
       const m = /^[({]+/.exec(words[0] ?? '');
       if (m && words[0].length > m[0].length) { words = [words[0].slice(m[0].length), ...words.slice(1)]; continue; }
       break;
@@ -348,19 +454,22 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
     while (words.length && WRAPPERS.includes(words[0])) {
       words = words.slice(1);
-      while (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); }
+      while (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = local[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); }
     }
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
-    if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
-    if (words[0] === 'cd') { const y = words[1] ?? null; dir = y !== null && dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y; return; } // `cd x && cd y` is x/y, as `git -C` below
+    if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = plainExported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
+    if (words[0] === 'cd') { plainDir = joined(plainDir, words[1] ?? null); moveTo(words[1] ?? null); return; }
+    // `pushd <path>` and `popd` are followed only on a line kg can tell: on any other the folder stays, as before they were read
+    if (words[0] === 'pushd' || words[0] === 'popd') {
+      if (!told.folder) return;
+      if (words[0] === 'pushd') { pushed.push(dir); moveTo(words[1]); }
+      else dir = pushed.pop() as string | null;
+      return;
+    }
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
-      if (at > 0 && words[at + 1]) {
-        const inner = analyzeCommand(words[at + 1], 1);
-        if (inner.skipReason) skipReason = inner.skipReason;
-        for (const x of inner.actions) actions.push({ ...x, index, dir: x.dir ?? dir });
-        return;
-      }
+      // origin/main starts a `bash -c` line with no folder, and takes the folder around it when the line names none
+      if (at > 0 && words[at + 1]) { actions.push(...inner(words[at + 1], 1, env, index, null).map(x => ({ ...x, plain: { ...x.plain, dir: x.plain.dir ?? plainDir } }))); return; }
     }
     const a = classify(words, env, index, dir);
     if (a?.commit) { a.commit.after = mut.seen; a.commit.addSpecs = mut.seen && !mut.whole ? mut.specs : null; }
@@ -376,8 +485,16 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
         else mut.specs.push(...specs);
       }
     }
+    if (!a) return;
+    const main = classify(words, { ...plainExported, ...local }, index, plainDir);
+    Object.assign(a, { id: ++start.ids.n, told, moves: [...moves, ...a.moves], plain: main?.plain ?? { dir: null, repo: null }, named: classify(words, {}, index, dir)?.repo ?? null });
     // after `||`, `|` or `&` a mark-draft command may never run while the push does: it starts no chain
-    if (a) { a.afterDraft = [...chain]; if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(index); }
-    if (a) { a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' ')); actions.push(a); }
+    a.afterDraft = [...chain];
+    if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(a.id);
+    a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' '));
+    actions.push(a);
   }
 }
+
+/** What an inner line starts with: the state in force where it stands. */
+interface Inherited { dir: string | null; env: Record<string, string>; told: Told; moves: string[]; plain: string | null; ids: { n: number } }
