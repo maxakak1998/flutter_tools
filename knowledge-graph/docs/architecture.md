@@ -17,7 +17,7 @@ High-level overview of the system. Each layer has its own deep-dive document.
 - [Layer 1: MCP Server](mcp-server.md) — CLI, transport, tool registration, startup, shutdown
 - [Layer 2: Tool Handlers](tool-handlers.md) — Each tool handler's flow and behavior
 - [Layer 3: Knowledge Engine](engine.md) — Embedder, Retriever (search pipeline), Linker, Confidence
-- [Layer 4: Storage](storage.md) — IStorage abstraction, KuzuDB + SurrealDB backends, schema, CRUD, vector index
+- [Layer 4: Storage](storage.md) — IStorage abstraction, KuzuDB + SurrealDB backends, schema, CRUD, search by meaning
 
 **Other references**:
 - [Metadata Schema](metadata.md) — Metadata standards for knowledge operations
@@ -86,7 +86,7 @@ The server handles:
 │         Layer 4: Storage (src/storage/)             │
 │  IStorage interface + backend factory               │
 │  KuzuDB (default) or SurrealDB (opt-in)            │
-│  HNSW index (cosine) · Chunk + SessionState tables │
+│  Cosine search · Chunk + SessionState tables       │
 │  15 relations · SessionState: no embedding          │
 └─────────────────────────────────────────────────┘
 ```
@@ -127,7 +127,7 @@ Layer 4 (Storage)
 | 1 — MCP Server | Transport, tool registration, startup/shutdown, config injection, localhost-only origin checks, request-size enforcement, runtime version reporting | Business logic, data access |
 | 2 — Tool Handlers | Orchestration logic per tool, input validation, result formatting | Embedding, search algorithms, DB queries |
 | 3 — Engine | Embedding, search pipeline, auto-linking, keyword scoring | Raw DB operations, schema management |
-| 4 — Storage | IStorage abstraction, backend-specific schema/CRUD/vector index | Business logic, tool semantics |
+| 4 — Storage | IStorage abstraction, backend-specific schema/CRUD/search by meaning | Business logic, tool semantics |
 
 ---
 

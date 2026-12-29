@@ -146,7 +146,7 @@ A single tool call flows through 4 layers.
  │  │  │  ┌──────────────────────────────────────────────┐    │    │   │
  │  │  │  │ Layer 4: Storage                              │    │    │   │
  │  │  │  │                                              │    │    │   │
- │  │  │  │  KuzuDB: CRUD, vector search (HNSW),        │    │    │   │
+ │  │  │  │  KuzuDB: CRUD, vector search (cosine),      │    │    │   │
  │  │  │  │          graph traversal, schema migrations  │    │    │   │
  │  │  │  └──────────────────────────────────────────────┘    │    │   │
  │  │  └──────────────────────────────────────────────────────┘    │   │
@@ -235,7 +235,7 @@ What happens when Claude calls `knowledge_query`.
  │  1. EMBED QUERY                                                   │
  │     "state management" ──► Ollama ──► 1024-dim vector            │
  │                                          │                        │
- │  2. VECTOR SEARCH (HNSW)                 ▼                        │
+ │  2. VECTOR SEARCH                        ▼                        │
  │     KuzuDB cosine search ──► 50 candidates                       │
  │                                          │                        │
  │  3. KEYWORD BOOST                        ▼                        │
@@ -710,7 +710,7 @@ lists up to three older notes under `near` (similarity 0.5 or more).
 
 ### knowledge_query
 
-Hybrid search across the knowledge graph. Embeds the query, runs HNSW vector
+Hybrid search across the knowledge graph. Embeds the query, runs the vector
 search (50 candidates), boosts by keyword matches, expands via graph traversal
 (depth 1 from top 3 hits), merges scores with configurable weights, applies
 confidence boost with temporal decay, filters out refuted chunks, and tracks
@@ -727,7 +727,7 @@ access counts. Returns the full neighborhood, not just top-N.
        │               │                             │
        │               │           1. embed query    │──► Ollama
        │               │                             │
-       │               │           2. vector search  │──► KuzuDB (HNSW, 50 candidates)
+       │               │           2. vector search  │──► KuzuDB (cosine, 50 closest) 
        │               │                             │
        │               │           3. keyword boost  │
        │               │              exact +0.30    │

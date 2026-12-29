@@ -1,0 +1,17 @@
+id: D003
+title: "The search compares every stored vector"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "KuzuDB 0.11.3 does nothing in its vector index when a note is deleted and starts each search at the first note the index ever got. A changed vector deletes the note and creates it again, so after enough replaced notes QUERY_VECTOR_INDEX returns no row for good and a new note gets no link. DROP_VECTOR_INDEX does not help: a new index on the column is refused and the next new note after the next open ends the process."
+options:
+  - {id: A, summary: "Make the index again after a check finds it empty", pros: ["keeps the fast search"], cons: ["the engine can not make it again in the same file"]}
+  - {id: B, summary: "Make the index again after a share of the notes was replaced", pros: ["keeps the fast search"], cons: ["the same, and the share at which it breaks is not fixed"]}
+  - {id: C, summary: "A new file by export and import", pros: ["a fresh index"], cons: ["statements wait for the rebuild, and the next replaced notes empty it again"]}
+  - {id: D, summary: "Compare the question with every stored vector", pros: ["every note is found, no state that can break"], cons: ["the time grows with the number of notes, 26 ms for 5,928"]}
+chosen: D
+consequences: ["The store makes no index; the index of an old database stays in its file, unused","One statement takes ids and distances first and reads the other columns for the k notes found","A changed vector still deletes and creates the note, since an old database refuses SET"]
+evidence: ["scripts/vector-scan-test.ts"]
+supersedes: null
+superseded_by: null

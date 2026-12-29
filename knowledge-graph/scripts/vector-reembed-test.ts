@@ -1,12 +1,10 @@
 /**
  * Vector search after a re-embed, and the order of vector hits (bead knowle-plz7771, life chunk bc93111f).
  *
- * KuzuDB cannot SET a vector-indexed column, so updateChunk with a new embedding deletes the
- * node and re-creates it. The suspicion was that the index then loses the chunk. It does not:
- * the chunk is still returned, but KuzuDB's QUERY_VECTOR_INDEX returns its k hits in node order,
- * not by distance, and a re-created node sorts last. Callers that take the first hit (the dedup
- * check in store.ts) then compare against the wrong chunk. Both search methods must return hits
- * nearest first, as the SurrealDB backend already does.
+ * updateChunk with a new embedding deletes the node and re-creates it (an old KuzuDB database refuses SET on the column,
+ * which has the vector index of an older kg). The chunk must still be found, and both search methods must return hits
+ * nearest first, on both backends: callers take the first hit (the dedup check in store.ts). kg once asked Kuzu's vector
+ * index, which returned its hits in node order, where a re-created node sorts last.
  *
  * Temp database, deterministic vectors, no Ollama, no daemon. Default backend kuzu; pass
  * `surreal` as the argument to run the SurrealDB backend.
@@ -88,13 +86,13 @@ async function run(backend: StorageBackend): Promise<void> {
       assert((await s.getChunk(TARGET))?.content === `evolved ${n + 1}`, `update ${n + 1}: the node holds the new content`);
     }
 
-    // A chunk that was never updated is still found first (the delete did not damage the index).
+    // A chunk that was never updated is still found first (the delete did not hide it).
     await check('untouched chunk', vec(100), 'chunk-0099');
 
     const n = (await s.listChunks({}, 10_000)).length;
     assert(n === N, `still ${N} chunks after the updates`, `got ${n}`);
 
-    // Reopen: the index read back from disk must agree.
+    // Reopen: the database read back from disk must agree.
     await s.close();
     s = await createStorage(backend, dbPath);
     await check('after close + reopen', vec(seeds[seeds.length - 1]), TARGET);

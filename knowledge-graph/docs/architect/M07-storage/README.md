@@ -13,7 +13,7 @@ States: not_opened, ready, closing, closed.
 Does:
 
 - Offer one storage interface over two database engines
-- Search embeddings with a vector index
+- Find the stored notes closest to an embedding
 - Save, update and delete chunks with their links
 - Hold session state and attachment rows
 - Rebuild the database file to give back freed space
@@ -66,6 +66,7 @@ Does not:
 |---|---|---|---|
 | [D001](decisions/D001-one-storage-interface-two-engines.yaml) | One storage interface, two engines | PROPOSED |  |
 | [D002](decisions/D002-only-kg-saves-the-database-and-a-failed-save-rebuilds-it.yaml) | Only kg saves the database, and a failed save rebuilds it | PROPOSED |  |
+| [D003](decisions/D003-the-search-compares-every-stored-vector.yaml) | The search compares every stored vector | PROPOSED |  |
 
 ## Diagrams
 

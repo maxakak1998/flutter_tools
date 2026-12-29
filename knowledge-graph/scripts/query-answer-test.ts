@@ -35,8 +35,8 @@ const ids = (a: Answer): string => a.chunks.map(c => c.id).join(' ');
 
 /**
  * A project with its own database, its temp daemon and one real session. Each database of this test holds at most the 50 chunks
- * a search looks at: with more, the index (it is approximate) leaves out others from one run to the next, and a check on what a
- * search finds fails by chance. The one of E-7 holds more on purpose, and only its two chunks with a fixed place are checked.
+ * a search looks at: with more, those outside the 50 closest are left out, and a check on what a
+ * search finds would depend on which ones these are. The one of E-7 holds more on purpose, and only its two chunks with a fixed place are checked.
  */
 async function open(name: string, control: FakeOllamaControl) {
   const root = join(realpathSync(tempDir(`kg-query-${name}-`)), 'project');

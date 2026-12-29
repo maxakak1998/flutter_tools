@@ -468,9 +468,14 @@ npx tsx scripts/coverage-close-test.ts
 npx tsx scripts/coverage-rows-test.ts        # moved rows, proof cells, EV ids, the converged close, coverage new (knowle-e7erx1q)
 
 # Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
-# KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.
+# Both search methods order by distance; a re-created chunk has the same place as before.
 # Temp KuzuDB, no Ollama; argument `surreal` runs the SurrealDB backend.
 npx tsx scripts/vector-reembed-test.ts
+
+# The search by meaning keeps finding every note (bead knowle-cmhdrps): both searches against a full comparison of all
+# stored vectors after replaced and deleted notes, on an old database whose vector index returns nothing, edge cases and
+# filters, a new database and compactDatabase, duplicates and links. Temp KuzuDB, fixed vectors, no Ollama, no daemon.
+npx tsx scripts/vector-scan-test.ts
 
 # SurrealDB backend on the installed engine (packet backend-fixes): every `IStorage` method on a temporary database
 # with fixed 1024-number vectors, no Ollama, no daemon; imports only the SurrealDB backend (the KuzuDB and SurrealDB native

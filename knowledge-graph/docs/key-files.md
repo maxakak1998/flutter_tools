@@ -281,6 +281,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/fixtures/dist-copy.ts` | `copyDist(repo)`: the scratch copy of a repository's `dist` (`dereference: true`) that the board-server test starts the board from |
 | `scripts/install-doctor-test.ts` | Dogfood 10: A `setup-hooks`/`setup-skills --overwrite` and the kept lines (project and linked worktree), B `kg projects check` (five-project list, read-only), C the doctor `Database` line (sparse files); temp HOME, no daemon |
 | `scripts/doctor-worktree-link-test.ts` | `kg doctor` and worktrees behind links (Epic knowle-jfhfo4o): delete command, linked line, no line, no-project text, the supported way; temp HOME, no daemon, needs `npm run build` |
+| `scripts/vector-scan-test.ts` | The search by meaning against a full comparison of all stored vectors: replaced and deleted notes, an old database whose vector index returns nothing, edge cases and filters, `compactDatabase`, duplicates and links |
 | `scripts/checkpoint-loss-test.ts` | A failed save loses no text: saves made to fail with a small buffer pool and real data, the repair, waiting statements, a rebuild killed at each step, `kg compact`, `kg reset-db`, the empty text in the shared folder; parts A to N as arguments, 3 at a time (J: one process at a time; K, L: a repair held for 7 and 17 s; M: `kg prime` and the before-edit hook during a repair; N: `kg links`, the bead refresh and the commit check during one; fixture `scripts/fixtures/kill-after-remove.cjs`); parts C, D, J, K, L, M and N need `npm run build` |
 | `scripts/compact-test.ts` | `kg compact`: a grown database rebuilt with every row kept, a registered client refuses, a differing count keeps the old file, the mark blocks every daemon start, a server part stays up, leftovers, SurrealDB; real kuzu, temp daemons, needs `npm run build` |
 | `scripts/daemon-idle-use-test.ts` | The idle countdown restarts at the end of every call and waits for calls in flight (a 2 s limit, calls every 700 ms, a 3 s call, `/health` is not use, a client joining mid-call); needs `npm run build` |
@@ -306,7 +307,7 @@ Moved word for word from the package CLAUDE.md.
 | `docs/mcp-server.md` | Layer 1: CLI, transport, startup, shutdown lifecycle |
 | `docs/tool-handlers.md` | Layer 2: Each tool handler's internal flow and parameters |
 | `docs/engine.md` | Layer 3: Embedder, Retriever, Linker pipeline details |
-| `docs/storage.md` | Layer 4: KuzuDB/SurrealDB schema, CRUD, vector index |
+| `docs/storage.md` | Layer 4: KuzuDB/SurrealDB schema, CRUD, search by meaning |
 | `docs/tools.md` | MCP tool reference (user-facing parameter tables, return types) |
 | `docs/metadata.md` | Metadata schema reference (field constraints, normalization) |
 | `docs/claude-interaction.md` | ASCII diagrams of all system flows |

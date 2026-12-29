@@ -22,7 +22,7 @@ import type { Connection, Database, QueryResult } from 'kuzu';
 /**
  * The doctor warns when the file is over BOTH limits. 100 MB: below it the file is cheap whatever its content. 250 KB a chunk:
  * a healthy database holds about 20 KB a chunk (24.8 MB for 1,212 chunks on the measured copy, with sessions, attachments and
- * the vector index), and the grown one held about 1,000 KB a chunk, so 250 KB is far from both.
+ * the vector index of an older kg), and the grown one held about 1,000 KB a chunk, so 250 KB is far from both.
  */
 export const COMPACT_WARN_MIN_BYTES = 100 * 1024 * 1024;
 export const COMPACT_WARN_BYTES_PER_CHUNK = 250 * 1024;

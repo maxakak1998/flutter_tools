@@ -61,8 +61,7 @@ async function partA(): Promise<void> {
     const listed = (await s.listChunks({ category: 'issue' }, 100)).find(c => c.id === 'a2');
     assert(listed?.bead_links?.[0] === LINK, 'listChunks maps the column');
   });
-  // Separate database: after a re-embed (delete-and-recreate) Kuzu's HNSW index returns no hits in this
-  // temp setup, which is unrelated to the new column; the vector projection is checked on a clean one.
+  // Separate database: the vector projection is checked on one that holds this one chunk.
   await withStorage('kg-links-sync-a2-', async (s) => {
     await s.createChunk(beadChunk('a3', 'kg-ddddddd', { bead_links: [LINK] }));
     const hit = (await s.vectorSearchUnfiltered(ONE, 5)).find(r => r.chunk.id === 'a3');

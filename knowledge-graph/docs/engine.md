@@ -66,7 +66,7 @@ Query → [1] Embed → [2] Vector Search → [3] Extract Terms
 
 **Step 1 — Embed query**: Call `embedder.embed(query)`. If embedding fails, fall back to keyword-only search.
 
-**Step 2 — Vector search**: `storage.vectorSearch(embedding, 50, filters)`. Fetches 50 candidates from HNSW index with cosine metric. Applies filters (domain/category/importance/layer/tags/min_confidence/lifecycle/since) at the storage layer with `matchesFilters` (`src/types.ts`), which also judges the linked chunks of Step 4 and the hits of the keyword-only search — note that `min_confidence` here filters on **raw** stored confidence, not effective (decayed) confidence. The retriever applies a second `min_confidence` filter on **effective** confidence in Step 6. Since temporal decay only reduces confidence, the raw filter is always less restrictive than the effective filter, so the double filtering is redundant but not harmful.
+**Step 2 — Vector search**: `storage.vectorSearch(embedding, 50, filters)`. Fetches the 50 closest notes by cosine distance (KuzuDB compares every note, SurrealDB asks its HNSW index). Applies filters (domain/category/importance/layer/tags/min_confidence/lifecycle/since) at the storage layer with `matchesFilters` (`src/types.ts`), which also judges the linked chunks of Step 4 and the hits of the keyword-only search — note that `min_confidence` here filters on **raw** stored confidence, not effective (decayed) confidence. The retriever applies a second `min_confidence` filter on **effective** confidence in Step 6. Since temporal decay only reduces confidence, the raw filter is always less restrictive than the effective filter, so the double filtering is redundant but not harmful.
 
 **Step 3 — Extract terms**: Lowercase, remove non-alphanumeric (except underscores), split on whitespace, filter out terms ≤2 chars (keep only >2 chars), deduplicate.
 
@@ -113,7 +113,7 @@ When embedding fails (Ollama down), the retriever:
 
 | Parameter | Value | Source |
 |-----------|-------|--------|
-| Vector candidate pool (HNSW) | 50 | `retriever.ts` |
+| Vector candidate pool | 50 | `retriever.ts` |
 | Graph expansion sources | top 3 vector hits | `retriever.ts` |
 | Graph traversal depth | 1 hop | `retriever.ts` |
 | Keyword-only fallback terms | first 5 | `retriever.ts` |
@@ -312,7 +312,7 @@ Every query increments `access_count` for all returned chunks. This is tracked b
 
 ## Search Pipeline (Retriever — `engine/retriever.ts`)
 
-1. Embed query → 2. Vector search (HNSW, 50 candidates, applies filters on raw confidence) → 3. Extract terms → 4. Graph expansion (depth 1 from top 3 hits) → 5. Merge & score (vector 0.55 + keyword 0.2 + graph 0.2/0.15 + confidence boost) → 6. Sort, filter refuted + post-filters (min_confidence on effective/decayed confidence) → 7. cap to top-N (`filters.limit`, default 25) → track access. The cap is applied AFTER sort+filter so it always keeps the highest-scoring chunks. Falls back to keyword-only if embedding fails (fallback honors `limit` too).
+1. Embed query → 2. Vector search (50 candidates, applies filters on raw confidence) → 3. Extract terms → 4. Graph expansion (depth 1 from top 3 hits) → 5. Merge & score (vector 0.55 + keyword 0.2 + graph 0.2/0.15 + confidence boost) → 6. Sort, filter refuted + post-filters (min_confidence on effective/decayed confidence) → 7. cap to top-N (`filters.limit`, default 25) → track access. The cap is applied AFTER sort+filter so it always keeps the highest-scoring chunks. Falls back to keyword-only if embedding fails (fallback honors `limit` too).
 
 **Archived versions are hidden** (`isArchived` in `types.ts`: tag `archived`, which `knowledge_evolve` puts on its snapshot; ids are re-minted per machine, so never the `archive-` id prefix): the retriever (vector hits, graph-expansion candidates, keyword fallback), store dedup and `near`, life_store dedup, the linker (auto-link and suggested-relation match), the issue backward scan and bead meaning hints, and ingest all skip them. `knowledge_list` still lists them.
 
@@ -328,7 +328,7 @@ Every query increments `access_count` for all returned chunks. This is tracked b
 
 | Parameter | Value | Location |
 |---|---|---|
-| Vector candidate pool (HNSW) | 50 | `retriever.ts` |
+| Vector candidate pool | 50 | `retriever.ts` |
 | Graph expansion sources | top 3 vector hits | `retriever.ts` |
 | Graph traversal depth | 1 hop | `retriever.ts` |
 | Score: vector weight | 0.55 | `retriever.ts` |
