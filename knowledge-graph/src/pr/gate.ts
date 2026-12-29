@@ -121,7 +121,7 @@ export interface HookResult { code: 0 | 2; lines: string[] }
 type Outcome = { kind: 'open'; line: string } | { kind: 'block'; lines: string[]; branch?: string };
 
 const NOT_GATED = 'kg-pr-gate: not gated: ';
-const NO_END_LINE = 'kg-pr-gate: kg cannot tell where the text behind << ends, and what follows may push, commit or change a pull request | fix: write the end mark on a line of its own, or run that command in a call of its own';
+const NO_END_LINE = 'kg-pr-gate: kg cannot tell where the text behind << ends, and what follows may push, commit, or open, update or merge a change | fix: write the end mark on a line of its own, or run that command in a call of its own';
 
 /** A change of a packet's ready record that a command line makes: a `mark-draft` withdraws it, a mark-ready writes it. Applied by hookDecision, in the order of the commands, once nothing in the line is blocked. */
 type RecordEdit =
