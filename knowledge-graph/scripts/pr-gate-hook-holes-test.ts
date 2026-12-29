@@ -313,6 +313,14 @@ const MORE_LINES: [string, string, string[]][] = [
   ['E-12', "echo $[1<<2]\n# don't\n# can't\ngit push", ['push']],
   ['E-13', 'echo "$(true # <<X\ngit push)"\nX', ['push']],
   ['E-13', 'echo $$(git push)', ['push']],
+  ['E-13', 'echo "$(true # <<X\necho hi)"\nX\n# 1) push\ngit push', ['push']],
+  ['E-13', "echo $$$'it\\'s'; git push", ['push']],
+  ['E-13', "echo $$'a'; git push", ['push']],
+  ['E-13', "grep 'x$' f; git push", ['push']],
+  ['E-13', 'echo "cost $"; git push', ['push']],
+  ['E-14', "cat <<$'E\\tF'\ndon't\nE\tF\ngit commit -m \"a\nb\" && git push", ['commit', 'push']],
+  ['E-14', "cat <<$'E\\tF'\ndon't\nE\tF\ngit commit -m \"a\nb\" && git push\necho 'x'", ['commit', 'push']],
+  ['E-14', "cat <<$'E\\tF'\ndon't\nE\tF\ngit commit -m \"a\nb\" && gh pr merge 1", ['commit', 'merge']],
 ];
 
 const count = (l: string[], k: string) => l.filter(x => x === k).length;
