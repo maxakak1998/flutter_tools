@@ -131,6 +131,18 @@ type RecordEdit =
 /** One thing a skip stores: a packet's record or a line of the activity log; equal keys are the same thing. */
 interface SkipRecord { key: string; write: () => void }
 
+/**
+ * The ready records of the two readings of a line: per packet those of ONE reading, never a mix. The second reading's; the first's
+ * where the second has none for that packet, or where the first ends with `ready` and the second does not.
+ */
+function editsOfOne([first = [], second = []]: RecordEdit[][]): RecordEdit[] {
+  return [...new Set([...first, ...second].map(e => e.dir))].flatMap(dir => {
+    const of = (list: RecordEdit[]): RecordEdit[] => list.filter(e => e.dir === dir).sort((x, y) => x.at - y.at);
+    const one = of(first), two = of(second);
+    return !two.length || (one.at(-1)?.kind === 'ready' && two.at(-1)!.kind !== 'ready') ? one : two;
+  });
+}
+
 /** The draft route an S3 block line ends with: the mark-draft command for the recorded change, joined to the push by `&&`. */
 function draftRoute(changeUrl: string): string {
   const n = parseChangeRef(changeUrl)?.number ?? '<n>';
@@ -497,9 +509,7 @@ async function decide(input: HookInput, deps: HookDeps, repoOf: RepoReader): Pro
   }
   const skips = records.flat(); // of two readings an equal record is stored once, another one is stored too
   (read.length > 1 ? [...new Map(skips.map(s => [s.key, s])).values()] : skips).forEach(r => r.write());
-  // the ready records: those of the second reading, behind those of the first that the second does not hold for that packet
-  const [first = [], second = []] = passed;
-  lines.push(...applyEdits(first.filter(e => !second.some(s => s.kind === e.kind && s.dir === e.dir)), input.sessionId), ...applyEdits(second, input.sessionId));
+  lines.push(...applyEdits(editsOfOne(passed), input.sessionId));
   return { code: 0, lines: passed.length > 1 ? [...new Set(lines)] : lines };
 }
 

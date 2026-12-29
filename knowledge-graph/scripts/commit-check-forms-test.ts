@@ -17,6 +17,8 @@ import { writeExe } from './fixtures/exe.js';
 import { makeGoodPacketCopy, makePrProject, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { hookDecision } from '../src/pr/gate.js';
+import { localTrailerChecks } from '../src/pr/trailer-check.js';
+import { discoverProject } from '../src/project.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -461,6 +463,31 @@ async function partD(): Promise<void> {
       check(r.code === 0, `E-16: ${j(line)} with a complete packet: exit 0`, j(r));
     }
 
+    // the ready records of one reading per packet are written, never a mix of both
+    const clear = (): void => {
+      const now = readPacket(g.dir);
+      now.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' };
+      writePacket(g.dir, now);
+    };
+    // E-18, word for word: [line, one ready record is left]; where none is left the packet had one before
+    const READY: [string, boolean][] = [
+      ['gh pr ready --undo; x=$([[ $s == @(a #*) ]] && echo 1); gh pr ready', true],
+      ["gh pr ready --undo; x=$(gh pr ready # it's\n)", true],
+      ['x=$([[ $s == @(a #*) ]] && echo 1); gh pr ready', true],
+      ["x=$(gh pr ready # it's\n)\ngit push\ngh pr ready", true],
+      ["gh pr ready; x=$(gh pr ready # it's\n); gh pr ready --undo", false],
+      ['x=$([[ $s == @(a #*) ]] && echo 1); gh pr ready --undo', false],
+    ];
+    for (const [line, ready] of READY) {
+      clear();
+      if (!ready) {
+        await at(g, 'gh pr ready');
+        check(readPacket(g.dir).handed_over.ready.diff_hash !== '', `E-18: ${j(line)}: the packet has a ready record before`);
+      }
+      const r = await at(g, line);
+      check(readings(line).length === 2 && r.code === 0 && (readPacket(g.dir).handed_over.ready.diff_hash !== '') === ready, `E-18: ${j(line)} leaves ${ready ? 'one' : 'no'} ready record`, `${readings(line).length} ${j(r)}`);
+    }
+
     const log = (): number => (existsSync(join(o.kgDir, 'activity.log')) ? readFileSync(join(o.kgDir, 'activity.log'), 'utf-8').split('\n').filter(l => l.includes('pr_gate_bypass')).length : 0);
     const [bypassed, logged] = [readPacket(o.dir).gate_bypass.length, log()];
     const skip = await at(o, "x=$(git push # it's\n)\nKG_PR_GATE_SKIP=\"why\" git push");
@@ -481,6 +508,17 @@ async function partD(): Promise<void> {
     const slow = await at(o, many);
     const used = process.cpuUsage(from);
     check(slow.code === 2 && used.user + used.system < 1_000_000, 'E-15: a push in front of 18 marks back to draft: exit 2 in less than a second of processor time', `${slow.code} ${(used.user + used.system) / 1000} ms`);
+
+    // the commit message check: a folder with no packet does not take the lines of the other folders with it
+    writeFileSync(join(g.root, 'lib', 'bare.dart'), 'void bare() {}\n');
+    commitAll(g.root, 'no refs here');
+    const none = join(g.home, 'wt-nopacket');
+    gitc(g.root, 'worktree', 'add', '-q', '-b', 'feat/nopacket', none, 'main');
+    const project = discoverProject(g.root)!;
+    const told = (command: string) => localTrailerChecks({ project, command, cwd: g.root });
+    const alone = told('git commit -m z');
+    const both = told(`x=$(cd ${none}; git commit -m y # it's\n)\ngit commit -m z`);
+    check(alone.length === 1 && j(both) === j(alone), 'E-19: the line about the second commit is given when the folder of the first has no packet', `${j(alone)} vs ${j(both)}`);
 
     const wt = join(i.home, 'wt-forms');
     gitc(i.root, 'checkout', '-q', 'main');
