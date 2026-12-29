@@ -22,6 +22,7 @@ import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, typ
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
 import { answerHeadings, checkPlaces, parseValidation, tighten, type ParsedValidation, type Places } from './verdict.js';
 import { effectsQuestion, holdBack, readEffects, readEffectTable, type Effect } from './effects.js';
+import { fileDeclaring } from './templates.js';
 import { getRuntimeVersion } from '../version.js';
 import { reviewBuildCommit } from './agent-review.js';
 import { defaultOwnPackageDir } from '../build-stamp.js';
@@ -151,14 +152,9 @@ function contractBlocks(o: Opened): string[] {
   });
 }
 
-/** The file of the set that declares the requirements. */
-function contractName(o: Opened): string | undefined {
-  return o.modeFiles.find(n => (o.set.roles[n]?.sections ?? []).some(s => s.role === 'requirements'));
-}
-
 /** The question of the first run: the two names are the Epic and the file that declares the requirements. */
 function firstQuestion(o: Opened): string {
-  return effectsQuestion(`${o.set.set.bead}.md`, `${contractName(o)}.md`, `${contractBlocks(o).join('\n').trimEnd()}\n`);
+  return effectsQuestion(`${o.set.set.bead}.md`, `${fileDeclaring(o.set, 'requirements')}.md`, `${contractBlocks(o).join('\n').trimEnd()}\n`);
 }
 
 /**
@@ -452,7 +448,7 @@ export function repeatNotice(o: Opened): string | null {
   const again = repeatFails(readFileSync(path, 'utf-8'), (o.model?.byRole.requirements ?? []).map(x => x.id));
   if (!again.length) return null;
   const which = again.map(r => `${r.id} failed ${r.checks} checks`).join(', ');
-  return `failed again: ${which} | fix: rewrite each in ${contractName(o)}.md as one rule or a closed list of cases, not for one more case, then kg change output review, then change the code; where it is one already, try the code on each case it covers | reasons of all checks: ${path}`;
+  return `failed again: ${which} | fix: rewrite each in ${fileDeclaring(o.set, 'requirements')}.md as one rule or a closed list of cases, not for one more case, then kg change output review, then change the code; where it is one already, try the code on each case it covers | reasons of all checks: ${path}`;
 }
 
 /** Spec 7.7: `kg pr status` shows the tightened status and the model's, and whether the verdict is stale. */
