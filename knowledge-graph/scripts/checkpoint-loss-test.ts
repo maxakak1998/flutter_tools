@@ -819,6 +819,8 @@ async function partE(): Promise<void> {
   const stays = await (mod.finishPending?.(left29, e29, always) ?? left29);
   assert(!stays.ok && /the next open finishes it.*flush refused/.test(stays.reason) && existsSync(`${e29}.swap`) && (await opened(e29)) === tmpl.view, 'E-29: a swap that kg compact cannot finish: it says that the next open finishes it, with the reason', JSON.stringify(stays));
 
+  await throwsAfterMark(mod, tmpl);
+
   // E-7: the mark is there and the new file is not
   for (const withOldLog of [false, true]) {
     const d = copyDb(tmpl.db);
@@ -829,6 +831,51 @@ async function partE(): Promise<void> {
     const v = await opened(d);
     assert(had && v === tmpl.view && !existsSync(`${d}.swap`), `E-7: mark without a new file, ${withOldLog ? 'the old log still beside it' : 'without the old log'}: the open removes log and mark and uses the database`, v.slice(0, 200));
   }
+}
+
+/** E-29: one throw at each step from the writing of the mark on, and `kg compact` on the mark of an earlier run. */
+async function throwsAfterMark(mod: any, tmpl: { db: string; view: string }): Promise<void> {
+  const steps = ORDER.slice(ORDER.indexOf('wrote-mark'), ORDER.indexOf('open'));
+  const once = (at: string): Step => { let done = false; return (n: string) => { if (n === at && !done) { done = true; throw new Error(`refused at ${at}`); } }; };
+  const clean = (db: string): boolean => existsSync(`${db}.before-compact`) && !existsSync(`${db}.swap`);
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const grown = await grownDatabase();
+  for (const at of steps) {
+    const s = new Store(copyDb(grown.db), { deps: { step: once(at) } });
+    await s.initialize();
+    const want = new Map(grown.want);
+    const from = logs.length;
+    s.writesSinceCheckpoint = 99;
+    await changes(s, want, 1, 1);
+    await s.getChunk('c1');
+    const line = logs.slice(from).find((l) => l.includes(REBUILT)) ?? '';
+    const w = await wrong(s, want);
+    assert(line.includes(`refused at ${at}`) && !logged(REFUSED, from) && !w && clean(s.dbPath), `E-29: a throw at ${at} in the store: the rebuild is logged with the reason, never as not rebuilt, the texts are right and the backup is there`, `${w} backup ${existsSync(`${s.dbPath}.before-compact`)} ${logs.slice(from).join(' | ').slice(-300)}`);
+    await s.close();
+  }
+  delete process.env.KG_KUZU_BUFFER_MB;
+  // the path of kg compact: the rebuild, then the swap finished
+  const compacted = async (db: string, step: Step): Promise<any> => {
+    const res = await mod.compactDatabase(db, { step });
+    return (await mod.finishPending?.(res, db, step)) ?? res;
+  };
+  for (const at of steps) {
+    const db = copyDb(tmpl.db);
+    const res = await compacted(db, once(at));
+    assert(res.ok && (res.afterFailure ?? '').includes(`refused at ${at}`) && clean(db) && (await opened(db)) === tmpl.view, `E-29: a throw at ${at} under kg compact: the swap is finished, the answer is a success and the backup is there`, JSON.stringify(res));
+  }
+  // the mark of an earlier run, whose swap the first try of this one cannot finish
+  const earlier = async (): Promise<string> => {
+    const db = copyDb(tmpl.db);
+    await mod.compactDatabase(db, { step: (n: string) => { if (n === 'flushed-mark') throw new Error('stopped'); } });
+    return db;
+  };
+  const one = await earlier();
+  const res = await compacted(one, once('removed-log'));
+  assert(res.ok && res.tables === undefined && !existsSync(`${one}.swap`) && (await opened(one)) === tmpl.view, 'E-29: kg compact on an earlier mark whose first try fails: the second finishes the swap, with no table count', JSON.stringify(res));
+  const two = await earlier();
+  const still = await compacted(two, (n: string) => { if (n === 'removed-log') throw new Error('flush refused'); });
+  assert(!still.ok && /the next open finishes it.*flush refused/.test(still.reason) && existsSync(`${two}.swap`) && (await opened(two)) === tmpl.view, 'E-29: kg compact on an earlier mark whose second try fails too says that the next open finishes it', JSON.stringify(still));
 }
 
 /** The child of part E: rebuild `db` and die at `step`, as a crash or a power cut would end it. */
@@ -1442,15 +1489,25 @@ async function partK(): Promise<void> {
   kgEnv();
   const grown = await grownDatabase();
   const { proj, db } = project('k');
-  copyDb(grown.db, db);
+  // a bead the database holds already, so that kg issue show has one to ask for during the repair
+  const seeded = new Store(copyDb(grown.db));
+  await seeded.initialize();
+  seeded.writesSinceCheckpoint = -1e9;
+  await seeded.createChunk({ ...note('bead', 'E27 bead held\n\nstart', 900), category: 'issue', issue_ref: 'k-e27bead', issue_status: 'open', issue_priority: 'p2' });
+  await idle(seeded);
+  copyDb(seeded.dbPath, db);
+  await seeded.close();
   const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
   const d = await startTempDaemon(proj, {}, { client: true });
-  const hold = holdRepair(db, 7000);
+  const hold = holdRepair(db, 12_000);
   try {
     d.rpc('issue_create', { title: 'E27 bead', description: 'start' }).catch(() => undefined);   // the first change: the save fails
     for (let i = 0; i < 6000 && !hold.held(); i++) await sleep(5);
-    const r = await kg(proj, ['list', '--limit', '1000']).done;
-    assert(hold.held() && r.code === 0 && shownNotes(r.out) === 200 && r.ms >= 6000, 'E-27: kg list during a repair held for 7 s prints the notes and exits 0', `held ${hold.held()}, code ${r.code}, ${r.ms} ms, ${shownNotes(r.out)} notes, ${r.out.slice(-300)}`);
+    const [r, shown, found] = await Promise.all([kg(proj, ['list', '--limit', '1000']).done, kg(proj, ['issue', 'show', 'k-e27bead']).done, kg(proj, ['query', 'summary c7']).done]);
+    for (const [what, x] of [['kg issue show', shown], ['kg query', found]] as const) {
+      assert(hold.held() && x.code === 0 && x.ms >= 11_000 && /E27 bead|summary bead|summary c\d/.test(x.out), `R-3: ${what} during a repair held for 12 s prints its answer and exits 0`, `code ${x.code}, ${x.ms} ms, ${x.out.slice(-300)}`);
+    }
+    assert(hold.held() && r.code === 0 && shownNotes(r.out) === 200 && r.ms >= 11_000, 'E-27: kg list during a repair held for 12 s prints the notes and exits 0', `held ${hold.held()}, code ${r.code}, ${r.ms} ms, ${shownNotes(r.out)} notes, ${r.out.slice(-300)}`);
   } finally { hold.off(); await kg(proj, ['stop']).done; await d.stop().catch(() => {}); }
 
   // a stand-in daemon: it answers /health and nothing else
