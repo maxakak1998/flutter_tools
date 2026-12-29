@@ -301,6 +301,21 @@ console.error('\n== R-3, E-5: not green with another exit code; E-17: an older r
     const listed = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
     assert(listed.status === 0 && `${listed.out}\n`.includes('-- gh run view <run id> --exit-status --json headSha,conclusion\n'), 'E-5: success with exit code 1: rerun prints the CI line with the recorded command', text(listed));
 
+    // E-18: lint asks for a problem line that names each failed run; that is no red-first test for a CI proof
+    retireCi(g);
+    const namedCi = exitRecord('X main kg-ci - 123', 1, cmd(123, ''));
+    const namedTest = record(g, '', ['node', '-e', 'process.exit(1)']);
+    const todo = join(g.dir, 'TODO.md');
+    const before = readFileSync(todo, 'utf-8');
+    const after = before.replace(/(## Problems\n)None\./, `$1- [PB-1] run ${namedCi.rec.id} was red, and run ${namedTest.rec.id} failed, because of a broken test`);
+    assert(after !== before, 'setup: the problem line is written (both)', before);
+    writeFileSync(todo, after);
+    const rrNamed = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
+    assert(rrNamed.status === 0 && rrNamed.out.includes(`then kg change evidence retire ${namedCi.rec.id} --reason TEXT`), 'E-18: a red CI proof a problem line names: rerun prints its CI line', `${rrNamed.status} ${text(rrNamed)}`);
+    assert(!rrNamed.out.includes('rerun EV-2: node'), 'E-18: a failed test run named there is left alone (both)', text(rrNamed));
+    writeFileSync(todo, before);
+    retire(g, namedTest.rec.id);
+
     // a record without the field: the released kg wrote none
     retireCi(g);
     const seed = record(g, one('success', h), ['gh', '-R', 'o/r', 'run', 'view', '1', ...FLAGS]).rec;
