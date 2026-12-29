@@ -5,13 +5,13 @@
  *   A  the lost texts and the repair          R-1, R-4, E-1
  *   B  the engine settings and the close      R-2, E-2, E-11
  *   C  waiting statements                     R-3, R-11, E-3, E-4, E-5, E-12, E-13, E-15
- *   D  a differing or failing rebuild         R-5, E-6
- *   E  killed at each step                    R-6, E-7
+ *   D  a differing or failing rebuild         R-5, E-6, E-21
+ *   E  killed at each step                    R-6, E-7, E-22
  *   F  kg compact and kg reset-db             R-7, E-8, E-9, E-14
  *   G  the shared file                        R-8, E-10
  *   H  the open that fails                    R-9
  *   I  the docs                               R-10
- *   J  one process at a time                  R-12, E-16, E-17, E-18, E-19
+ *   J  one process at a time                  R-12, E-16, E-17, E-18, E-19, E-20
  * Run: npx tsx scripts/checkpoint-loss-test.ts            (every part, 3 at a time)
  *      npx tsx scripts/checkpoint-loss-test.ts A C        (these parts)
  */
@@ -538,6 +538,32 @@ async function partD(): Promise<void> {
     await s.close();
   }
   await cleaningThrows();
+  await failedAtStart();
+}
+
+/** E-21: the daemon's startup purge deletes more than 100 learnings, so its save fails before the daemon answers a call. */
+async function failedAtStart(): Promise<void> {
+  if (!existsSync(join(REPO, 'dist', 'daemon.js'))) { assert(false, 'E-21: dist/ is built (npm run build)'); return; }
+  const { proj, db } = project('d-start');
+  process.env.HOME = join(root, 'home');
+  process.env.KG_SESSIONS_DIR = join(root, 'sessions');
+  delete process.env.CLAUDE_PROJECT_DIR;
+  mkdirSync(process.env.HOME, { recursive: true });
+  const grown = await grownDatabase();
+  const s = new Store(copyDb(grown.db));
+  await s.initialize();
+  s.writesSinceCheckpoint = -1e9;
+  for (let i = 0; i < 110; i++) await s.createChunk({ ...note(`old${i}`, `old learning ${i}`, 1000 + i), layer: 'operational', lifecycle: 'refuted', last_validated_at: '2020-01-01T00:00:00Z' });
+  await idle(s);
+  copyDb(s.dbPath, db);
+  s.writesSinceCheckpoint = -1e9;
+  await s.close();
+  const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
+  const d = await startTempDaemon(proj, {}, { client: true });
+  try {
+    const daemonLog = readFileSync(join(proj, '.knowledge-graph', 'logs', 'daemon.log'), 'utf-8');
+    assert(daemonLog.includes('checkpoint failed') && daemonLog.includes('database rebuilt after a failed checkpoint'), 'E-21: a save that fails while the daemon starts leaves the lines for the failed save and the rebuild in the daemon log', daemonLog.slice(-400));
+  } finally { await d.stop(); }
 }
 
 /** R-5: the rebuild is refused and its own cleaning throws: a folder of the attempt that cannot be emptied. */
@@ -559,7 +585,7 @@ async function cleaningThrows(): Promise<void> {
   let w = '';
   try { w = await wrong(s, want); } catch (e) { w = msg(e); }
   const line = logs.slice(from).find((l) => l.includes(REFUSED)) ?? '';
-  assert(/refused here/.test(line), 'R-5: the log line keeps the reason of the refusal when the cleaning throws as well', line);
+  assert(/refused here; its clean-up failed: \S/.test(line), 'R-5: the log line gives both reasons, of the refusal and of the cleaning that throws', line);
   assert(logged(REFUSED, from) && existsSync(stuck) && !w, 'R-5: when the cleaning of a refused attempt throws as well, the old file is in use again with every note', `${w} ${logs.slice(from).join(' | ')}`);
   act = false;
   chmodSync(stuck, mode);
@@ -641,6 +667,14 @@ async function partE(): Promise<void> {
   const steps: string[] = [];
   const view = await opened(db, (n) => { steps.push(n); });
   assert(view === tmpl.view && !existsSync(`${db}.swap`) && JSON.stringify(steps) === JSON.stringify(ORDER.slice(6)), 'R-6: each open finishes the swap first, with all its steps', `${steps.join(' ')} ${view === tmpl.view}`);
+
+  // E-22: a throw right after the swap mark was removed
+  const late = copyDb(tmpl.db);
+  const cut = await mod.compactDatabase(late, { step: (n: string) => { if (n === 'removed-mark') throw new Error('stopped'); } });
+  const back = !cut.ok && existsSync(`${late}.swap`);
+  const done: string[] = [];
+  const shown = await opened(late, (n) => { done.push(n); });
+  assert(back && shown === tmpl.view && !existsSync(`${late}.swap`) && JSON.stringify(done) === JSON.stringify(ORDER.slice(6)), 'E-22: a throw right after the swap mark was removed puts the mark back, and the next open finishes the swap and shows every note', `${JSON.stringify(cut)} back ${back} ${done.join(' ')} ${shown === tmpl.view}`);
 
   // E-7: the mark is there and the new file is not
   for (const withOldLog of [false, true]) {
@@ -999,9 +1033,19 @@ async function resetBehindDaemon(): Promise<void> {
   const file = () => `${size(db)}:${existsSync(db) ? statSync(db).mtimeMs : 0}`;
   const before = file();
   const r = await child([CLI, 'reset-db'], {}, proj);
-  assert(LINE.test(r.out) && r.code !== 0 && file() === before, 'R-12: kg reset-db waits for the daemon to end and asks again before it removes anything', `code ${r.code} ${before} -> ${file()} ${r.out.slice(-300)}`);
+  assert(LINE.test(r.out) && r.code !== 0 && file() === before, 'E-20: kg reset-db waits for the daemon to end and asks again before it removes anything', `code ${r.code} ${before} -> ${file()} ${r.out.slice(-300)}`);
   daemon.kill('SIGKILL');
   other.kill('SIGKILL');
+
+  // E-20: the daemon is still there when the 15 seconds end
+  rmSync(`${db}.repair`, { force: true });
+  const stays = spawn(process.execPath, ['-e', `process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); process.stdout.write('up')`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  await new Promise((r) => stays.stdout!.once('data', r));
+  writeFileSync(join(proj, '.knowledge-graph', 'daemon.pid'), String(stays.pid));
+  const kept = snapshot(db);
+  const s = await child([CLI, 'reset-db'], {}, proj);
+  assert(s.out.includes('not removed: the daemon did not stop') && s.code === 1 && snapshot(db) === kept, 'E-20: kg reset-db removes nothing and ends with code 1 when the daemon is still alive after 15 s', `code ${s.code} ${s.out.slice(-300)}`);
+  stays.kill('SIGKILL');
 }
 
 /** E-17: a shutdown during a repair of the real daemon, its files removed, a new command at once. */
