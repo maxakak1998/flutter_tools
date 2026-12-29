@@ -323,6 +323,8 @@ const MORE_LINES: [string, string, string[]][] = [
   ['E-13', "grep 'x$' f; git push", ['push']],
   ['E-13', 'echo "cost $"; git push', ['push']],
   ['E-14', 'git push; cat <<E\nhello', ['push']],
+  ['E-2', "x=$(git commit -F - <<''\n)", ['commit']],
+  ['E-2', "x=$(git commit -F - <<''\nabc\n)\ngit push", ['commit', 'push']],
   ['E-2', "x=$(cat <<''\n)\ngit push", ['push']],
   ['E-2', 'echo "$(cat <<\'\'\n)"\ngit push', ['push']],
 ];
@@ -353,7 +355,7 @@ const JOINED: string[] = JOINS.flatMap(j => ['git push', 'git commit -m a', 'gh 
 const REFUSED: [string, string][] = [
   ['E-12', 'cat <<A\ngit push\nA\necho $[1<<2]\ngit push'],
   ['E-14', 'git push; git commit <<X -m a'],
-  ['E-2', "cat <<E'F'\ngit push"],
+  ['E-2', "cat <<E'F'\ngit push"], ['E-2', 'git commit -F - <<E\nx'],
   ['E-17', 'echo "$(cat <<$\'E\\tF\'\n:)\nE\tF\ngit push\n)"'], ['E-17', 'git commit -m "$(cat <<$\'E\\tF\'\ntext\nE\tF\n)"'], ['E-17', 'echo $(git push) $(cat <<X'],
   ['E-17', 'echo $[1<<$(git push)]'], ['E-17', 'echo $[1<<`git push`]'],
   ['E-17', "bash -c 'cat <<X\ngit push'"], ['E-17', 'echo $(echo $[1<<2]\ngit push\n)'],
