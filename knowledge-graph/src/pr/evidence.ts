@@ -265,9 +265,16 @@ export function proofRunNumber(p: Pick<RunRecord, 'command' | 'ci_run'>): string
   return ciRunNumber(p.command) ?? p.ci_run ?? '?';
 }
 
-/** What rerun tells the person to run for an out-of-date CI proof (a marker proof's command holds no run number); null for any other record. */
-export function proofTemplate(p: Pick<RunRecord, 'command' | 'ci_run'>): string | null {
-  return ciCommandTemplate(p.command) ?? (p.ci_run ? p.command ?? null : null);
+/**
+ * The one rule for the command to run again for an out-of-date or failed CI proof, asked by rerun and `validate`; null for any
+ * other record. `asks`: the recorded command cannot prove the row (its answer named no result, or it names a job or an
+ * attempt), so the command that asks for the result stands in its place. A marker proof's command holds no run number.
+ */
+export function ciAgain(p: RunRecord): { command: string; asks: boolean } | null {
+  const recorded = ciCommandTemplate(p.command) ?? (p.ci_run ? p.command ?? null : null);
+  if (!recorded) return null;
+  const asks = p.ci_conclusion === null || (p.ci_conclusion !== undefined && ciNamesPart(p.command));
+  return { command: asks ? ciAskTemplate(p.command) as string : recorded, asks };
 }
 
 /** `evidence run|manual|attach --row`: null when every id is an evidence row of the packet, else one line naming the first fault. */

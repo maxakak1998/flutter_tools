@@ -192,6 +192,35 @@ async function partA(): Promise<void> {
     } finally { b.cleanup(); }
   }
 
+  console.error('\n== R-7: validate names the command rerun names ==');
+  for (const [name, json, command] of [
+    ['an answer with no result', '{"headSha":"$GH_SHA"}', ['gh', 'run', 'view', '42', '--json', 'headSha']],
+    ['a command of a job', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '--job', '7', '--exit-status', '--json', 'headSha,conclusion']],
+  ] as [string, string, string[]][]) {
+    const g = await packet();
+    try {
+      const bin = join(g.repo.tmp, 'ghbin');
+      writeExe(join(bin, 'gh'), `#!/bin/sh\necho "${json.replace(/"/g, '\\"')}"\n`);
+      g.env.PATH = `${bin}:${process.env.PATH}`;
+      g.env.GH_SHA = head(g);
+      g.kg(['change', 'evidence', 'run', '--row', 'EV-2', '--packet', g.id, '--', ...command]);
+      newCommit(g);
+      const ask = 'kg change evidence run --row EV-2 -- gh run view <run id> --exit-status --json headSha,conclusion';
+      const v = await validate(g);
+      const r = rerun(g);
+      assert(v.exitCode === 2 && v.lines.some(x => x.includes(`${ask},`)) && text(r).includes(ask), `R-7: ${name}: validate and rerun name the command that asks for the result`, `${v.lines.join('; ')} | ${text(r)}`);
+    } finally { g.cleanup(); }
+  }
+  {
+    const g = await packet();
+    try {
+      capture(g, `${marker(head(g))}\n`);
+      newCommit(g);
+      await g.resync();
+      assert(faults(g).some(l => l.includes('not proven')) && text(rerun(g)).includes(`EV-2 CI run: needs a CI run of ${head(g).slice(0, 7)}`), 'R-7: after a sync lint says not proven and rerun names the commit', faults(g).join('\n'));
+    } finally { g.cleanup(); }
+  }
+
   console.error('\n== R-8: two rows, and a marker in the middle ==');
   {
     const g = await packet(['EV-2', 'EV-5']);

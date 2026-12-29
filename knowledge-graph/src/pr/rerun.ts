@@ -3,7 +3,7 @@
  * out-of-date recorded test command once, and list what only a person can redo (a manual check, an attached file).
  * A red-first run (a failing run a problem line of the task file names, kept on purpose) is left alone.
  */
-import { captureRun, ciAskTemplate, loadLedger, latestProofs, proofState, ciNotGreen, ciNamesPart, proofTemplate, splitCommand, syncEvidence, fileLabel, unfitFolder, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
+import { captureRun, loadLedger, latestProofs, proofState, ciNotGreen, ciAgain, splitCommand, syncEvidence, fileLabel, unfitFolder, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
 import { packetDiffHash, proofHead, isDirty } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { Opened } from './packet-store.js';
@@ -49,10 +49,11 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
       lines.push(`${ev.id} has no proof yet`); left++; continue;
     }
     for (const p of proofs) {
-      const template = p.kind === 'run' ? proofTemplate(p) : null;
-      if (template && !redFirst(p) && (outOfDate(p) || ciFailed(p))) {
-        // an answer with no result, or a command of a job or attempt: the recorded command cannot prove the row, and the new proof does not replace this one
-        ciLines.add(p.ci_conclusion === null || (p.ci_conclusion !== undefined && ciNamesPart(p.command)) ? `${ciLine(ev.id, ciAskTemplate(p.command) as string)}, then kg change evidence retire ${p.id} --reason TEXT` : ciLine(ev.id, template, p));
+      const again = p.kind === 'run' ? ciAgain(p) : null;
+      if (again && !redFirst(p) && (outOfDate(p) || ciFailed(p))) {
+        // where the command asks instead, the new proof does not replace this one, so it is retired
+        const line = ciLine(ev.id, again.command, p);
+        ciLines.add(again.asks ? `${line}, then kg change evidence retire ${p.id} --reason TEXT` : line);
         continue;
       }
       if (!outOfDate(p) || redFirst(p)) continue;
