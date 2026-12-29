@@ -182,6 +182,9 @@ const FORMS: [string, string[]][] = [
   ['-vR o/r', ['gh', 'run', 'view', '-vR', 'o/r', '123', ...FLAGS]],
   ['-vRo/r', ['gh', 'run', 'view', '-vRo/r', '123', ...FLAGS]],
   ['env GH_REPO=o/r in front', ['env', 'GH_REPO=o/r', 'gh', 'run', 'view', '123', ...FLAGS]],
+  ['env -u GH_TOKEN in front', ['env', '-u', 'GH_TOKEN', 'gh', 'run', 'view', '123', ...FLAGS]],
+  ['env -u gh in front', ['env', '-u', 'gh', 'gh', 'run', 'view', '123', ...FLAGS]],
+  ['nice -n 5 in front', ['nice', '-n', '5', 'gh', 'run', 'view', '123', ...FLAGS]],
   ['--job and no run number', ['gh', 'run', 'view', '--job', '77', ...FLAGS]],
 ];
 
@@ -200,8 +203,9 @@ console.error('\n== E-13, E-14, E-16: the form of the command and of the answer 
       const red = record(g, one('failure', h), command);
       const run = name.startsWith('--job') ? '?' : '123';
       assert(red.r.status === 1 && lastLine(red.r).endsWith(`${NO_PROOF}: CI run ${run} ended failure`) && !rowPasses(g), `E-13: ${name}: a red answer proves nothing`, `${red.r.status} ${lastLine(red.r)} ${show(g)}`);
-      const green = record(g, one('success', h), command);
-      assert(green.r.status === 0 && green.rec.ci_conclusion === 'success' && rowPasses(g), `E-13: ${name}: a green answer proves the row`, `${text(green.r)} ${show(g)}`);
+      const wrapped = command[0] !== 'gh'; // words in front of gh: the green run has another number, and replaces the red one with no retire
+      const green = record(g, one('success', h), wrapped ? command.map(w => (w === '123' ? '456' : w)) : command);
+      assert(green.r.status === 0 && green.rec.ci_conclusion === 'success' && rowPasses(g) && !(wrapped && lineOfRecord(g, red.rec.id)), `E-13: ${name}: a green answer proves the row`, `${text(green.r)} ${show(g)}`);
     }
     for (const [name, shape] of SHAPES) {
       retireCi(g);
@@ -231,6 +235,7 @@ console.error('\n== E-15: the line of rerun, word for word ==');
       ['a plain command', cmd(123, 'headSha')],
       ['-R o/r', ['gh', 'run', 'view', '123', '-R', 'o/r', '--exit-status', '--json', 'headSha']],
       ['env GH_REPO=o/r', ['env', 'GH_REPO=o/r', 'gh', 'run', 'view', '123', '--exit-status', '--json', 'headSha']],
+      ['env -u GH_TOKEN', ['env', '-u', 'GH_TOKEN', 'gh', 'run', 'view', '123', '--exit-status', '--json', 'headSha']],
       ['-vRo/r', ['gh', 'run', 'view', '123', '-vRo/r', '--exit-status', '--json', 'headSha']],
       ['--repo=o/r', ['gh', 'run', 'view', '123', '--repo=o/r', '--exit-status', '--json', 'headSha']],
       ['--job and no run number', ['gh', 'run', 'view', '--job', '77', '--exit-status', '--json', 'headSha']],
@@ -242,7 +247,7 @@ console.error('\n== E-15: the line of rerun, word for word ==');
       assert(rr.status === 0 && !!m && m[2] === bare.rec.id && m[1].includes('gh run view <run id> --exit-status --json headSha,conclusion'), `E-15: ${name}: the line names the recommended command and the retire`, `${rr.status} ${text(rr)}`);
       if (!m) continue;
       const said = splitCommand(m[1].replace('<run id>', '456'));
-      const kept = [...command.filter(w => w === 'env' || w === 'GH_REPO=o/r'), ...(command.some(w => w.endsWith('o/r') && !w.startsWith('GH_REPO')) ? ['-R o/r'] : [])];
+      const kept = [...command.slice(0, command.indexOf('gh')), ...(command.some(w => w.endsWith('o/r') && !w.startsWith('GH_REPO')) ? ['-R o/r'] : [])];
       assert(kept.every(w => m[1].includes(w)), `E-15: ${name}: env is kept and the repository is written -R <repository>`, m[1]);
       record(g, one('success', h), said);
       retire(g, m[2]);
