@@ -21,7 +21,7 @@ import { execSync, spawnSync } from 'child_process';
 import { discoverProject, worktreeFormatRefusal, worktreeWriteRefusal, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
 import { ensureDaemon } from './daemon-manager.js';
-import { CompactionRunningError, compactDatabase, compactMarkLine, databaseCheck, rebuildPaths, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
+import { CompactionRunningError, RepairRunningError, checkRepairMark, compactDatabase, compactMarkLine, databaseCheck, rebuildPaths, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireHooksInProject, forgetHookTargets, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
@@ -804,6 +804,10 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
   }
   console.log(`  Database: ${dbPath}`);
 
+  // Nothing is removed or stopped while another kg process repairs the database
+  try { checkRepairMark(dbPath); }
+  catch (e) { if (e instanceof RepairRunningError) { console.error(e.message); process.exit(1); } throw e; }
+
   // Stop daemon / servers that hold the DB lock
   if (project) {
     await stopProjectDaemon(project);
@@ -1506,8 +1510,8 @@ async function stopDaemonForCompact(project: ProjectInfo): Promise<string | null
 async function compactProject(project: ProjectInfo, parsed: ParsedArgs): Promise<number> {
   const config = resolveConfig(parsed);
   if (config.storage.backend !== 'kuzu') { console.error('kg compact supports the kuzu backend only'); return 1; }
-  try { writeCompactMark(project.kgDir); }
-  catch (e) { if (e instanceof CompactionRunningError) { console.error(e.message); return 1; } throw e; }
+  try { checkRepairMark(project.dbPath); writeCompactMark(project.kgDir); }
+  catch (e) { if (e instanceof CompactionRunningError || e instanceof RepairRunningError) { console.error(e.message); return 1; } throw e; }
   try {
     if (!existsSync(project.dbPath)) { console.log('nothing to compact: no database file'); return 0; }
     const stopLine = await stopDaemonForCompact(project);
@@ -1518,6 +1522,10 @@ async function compactProject(project: ProjectInfo, parsed: ParsedArgs): Promise
     const mb = (n: number): string => (n / 1048576).toFixed(1);
     console.log(`${mb(result.oldBytes)} MB -> ${mb(result.newBytes)} MB, backup ${basename(result.backup)} (${result.tables} tables, every row count equal)`);
     return 0;
+  } catch (e) {
+    // a repair that began after the first question
+    if (e instanceof RepairRunningError) { console.error(e.message); return 1; }
+    throw e;
   } finally {
     removeCompactMark(project.kgDir);
   }

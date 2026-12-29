@@ -12,6 +12,7 @@
  * `writeCompactMark`), the rebuild (`compactDatabase`), the swap and its mark (`finishSwap`) and the two limits the
  * doctor's Database line uses.
  */
+import { spawnSync } from 'child_process';
 import { closeSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { dirname, join } from 'path';
@@ -131,6 +132,59 @@ export async function closeDatabase(h: KuzuHandle | null): Promise<void> {
   try { await h.db.close(); } catch { /* closing a failed database */ }
 }
 
+/** Thrown when the mark of another process's repair is there: nothing of the database may be touched. */
+export class RepairRunningError extends Error {}
+
+const repairMarkPath = (dbPath: string): string => `${dbPath}.repair`;
+/** The databases this process is repairing: their mark is its own and stays. */
+const repairing = new Set<string>();
+
+/** When the process `pid` started, as text that is the same for each caller; null when it can not be asked. */
+function startTime(pid: number): string | null {
+  const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf-8', env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' } });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+}
+
+/**
+ * The one question for the repair mark, asked before the database is opened, a swap finished or leftovers removed, and
+ * once more after an open: the engine's lock is free while a repair has the file closed. It throws while another living
+ * process repairs. A mark that does not count (its process is dead or is another one by now, or an earlier mark of this
+ * process) is removed; one that is no readable file or holds no number does not count either.
+ */
+export function checkRepairMark(dbPath: string): void {
+  const path = repairMarkPath(dbPath);
+  let text: string;
+  try { text = readFileSync(path, 'utf-8'); } catch { return; }
+  const [number, started] = text.split('\n');
+  const pid = Number(number);
+  if (pid === process.pid && repairing.has(dbPath)) return;
+  if (pid > 0 && pid !== process.pid && pidAlive(pid)) {
+    const now = startTime(pid);
+    if (now === null || !started || now === started) {
+      throw new RepairRunningError(`the database is being repaired by another kg process (${pid}); call again when it ends (mark: ${path})`);
+    }
+  }
+  rmSync(path, { force: true });
+}
+
+/**
+ * Writes the mark of a repair by this process: the file is there in full or not at all. Returns what removes it.
+ * Throws when it can not be written.
+ */
+export function writeRepairMark(dbPath: string): () => void {
+  const path = repairMarkPath(dbPath);
+  const whole = `${path}.${process.pid}`;
+  try {
+    writeFileSync(whole, `${process.pid}\n${startTime(process.pid) ?? ''}\n`);
+    renameSync(whole, path);
+  } catch (e) {
+    rmSync(whole, { force: true });
+    throw e;
+  }
+  repairing.add(dbPath);
+  return () => { repairing.delete(dbPath); rmSync(path, { force: true }); };
+}
+
 /**
  * The one way kg opens a kuzu database. Only kg's own `CHECKPOINT` statement saves: a failed one leaves the open
  * `Database` with an emptied column (kuzu 0.11.3), so the engine must not save by itself, neither inside a commit nor
@@ -148,6 +202,8 @@ export async function openDatabase(path: string): Promise<KuzuHandle> {
     await run(conn, 'CALL auto_checkpoint=false');
     try { await run(conn, 'INSTALL vector'); } catch { /* already installed, or offline: LOAD decides */ }
     await run(conn, 'LOAD EXTENSION vector');
+    // asked again: a repair may have begun between the first question and the open, which took the file's lock
+    checkRepairMark(path);
   } catch (e) {
     await closeDatabase(h);
     throw e;
@@ -195,13 +251,14 @@ const attemptPaths = (dbPath: string): string[] => {
 
 /** What `kg reset-db` removes beside the database and its log, so nothing of it comes back into the new one. */
 export const rebuildPaths = (dbPath: string): string[] =>
-  [swapMarkPath(dbPath), ...attemptPaths(dbPath), backupPath(dbPath), `${backupPath(dbPath)}.wal`, `${dbPath}.shadow`];
+  [repairMarkPath(dbPath), swapMarkPath(dbPath), ...attemptPaths(dbPath), backupPath(dbPath), `${backupPath(dbPath)}.wal`, `${dbPath}.shadow`];
 
 /**
  * Deletes what an earlier run or this one leaves behind: the new file, its wal and the export folder. Not while the swap
  * mark is there: the new file is then the database.
  */
 export function removeCompactLeftovers(dbPath: string): void {
+  checkRepairMark(dbPath);
   if (existsSync(swapMarkPath(dbPath))) return;
   for (const p of attemptPaths(dbPath)) rmSync(p, { recursive: true, force: true });
 }
@@ -211,6 +268,7 @@ export function removeCompactLeftovers(dbPath: string): void {
  * database calls it first. It throws when a step fails, and the mark stays, so nothing is opened on a half-done swap.
  */
 export async function finishSwap(dbPath: string, step: CompactDeps['step'] = () => {}): Promise<void> {
+  checkRepairMark(dbPath);
   const mark = swapMarkPath(dbPath);
   if (!existsSync(mark)) return;
   const dir = dirname(dbPath);
@@ -258,6 +316,7 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
     }
     return { ok: false, reason: reason.startsWith('not compacted') ? reason : `not compacted: ${reason}` };
   };
+  checkRepairMark(dbPath);   // outside the try: the clean-up of a refusal removes files
   let handle: KuzuHandle | null = null;
   try {
     await finishSwap(dbPath, step);

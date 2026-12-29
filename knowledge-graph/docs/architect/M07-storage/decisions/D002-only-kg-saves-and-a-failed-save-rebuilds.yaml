@@ -11,7 +11,7 @@ options:
   - {id: C, summary: "Clean the file in place with ALTER (add, drop, rename the column)", pros: ["no second file"], cons: ["the engine crashes (segmentation fault)"]}
   - {id: D, summary: "Turn the engine's own saves off; after a failed save close without a save, rebuild from the file and its log, swap under a mark, open again", pros: ["no text is lost and the file shrinks"], cons: ["statements wait for the rebuild","disk space for a second file and a backup"]}
 chosen: D
-consequences: ["One function opens a Kuzu database, with force_checkpoint_on_close and auto_checkpoint off","A save runs alone","The rebuild imports with one thread and compares every row","A link row is a link whose two notes exist; the engine's counter is not used","A note is replaced in one transaction, alone like a save"]
+consequences: ["One function opens a Kuzu database, with force_checkpoint_on_close and auto_checkpoint off","A save runs alone","The rebuild imports with one thread and compares every row","A link row is a link whose two notes exist; the engine's counter is not used","A note is replaced in one transaction, alone like a save","A repair mark keeps every other kg process off the database while the engine lock is free"]
 evidence: ["scripts/checkpoint-loss-test.ts"]
 supersedes: null
 superseded_by: null

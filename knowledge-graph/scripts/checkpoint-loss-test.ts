@@ -951,8 +951,10 @@ async function partJ(): Promise<void> {
   // E-16: the mark appears between the question for it and the open
   const e16 = new Store(e18, { deps: { step: (name: string) => { if (name === 'open') writeFileSync(`${e18}.repair`, `${other.pid}\n${started(other.pid!)}\n`); } } });
   let thrown = '';
+  const file = () => `${size(e18)}:${statSync(e18).mtimeMs}`;
+  const untouched = file();
   try { await e16.initialize(); } catch (e) { thrown = msg(e); }
-  assert(LINE.test(thrown) && !e16.conn && size(`${e18}.wal`) <= 0, 'E-16: the question after the open finds the mark: the database is closed again without a save and the line is thrown', thrown);
+  assert(LINE.test(thrown) && !e16.conn && file() === untouched, 'E-16: the question after the open finds the mark: the database is closed again without a save and the line is thrown', thrown);
   other.kill('SIGKILL');
   rmSync(`${e18}.repair`, { force: true });
 
@@ -989,7 +991,7 @@ async function e17(grown: { db: string; want: Map<string, string> }): Promise<vo
   const pid = Number(readFileSync(join(kgDir, 'daemon.pid'), 'utf-8').trim());
   const logFile = join(kgDir, 'logs', 'daemon.log');
   const list = () => new Promise<{ code: number | null; out: string }>((resolve) => {
-    const c = spawn(process.execPath, [join(REPO, 'dist', 'cli.js'), 'list'], { cwd: proj, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-cli' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn(process.execPath, [join(REPO, 'dist', 'cli.js'), 'list', '--limit', '1000'], { cwd: proj, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-cli' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     c.stdout.on('data', (x) => { out += x; });
     c.stderr.on('data', (x) => { out += x; });

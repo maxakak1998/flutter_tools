@@ -4,7 +4,7 @@ import { mkdirSync } from 'fs';
 import { dirname } from 'path';
 import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log } from '../types.js';
 import { IStorage } from './interface.js';
-import { CompactDeps, KuzuHandle, closeDatabase, compactDatabase, finishSwap, openDatabase } from './compact.js';
+import { CompactDeps, KuzuHandle, RepairRunningError, closeDatabase, compactDatabase, finishSwap, openDatabase, writeRepairMark } from './compact.js';
 
 const STMT_CACHE_MAX = 256;
 const CHECKPOINT_EVERY_WRITES = 100;
@@ -33,6 +33,11 @@ async function readAndClose(out: QueryOutput): Promise<Record<string, unknown>[]
 
 /** The database did not open again after a failed save. A caller that answers empty on an error passes this one on. */
 class NotOpenError extends Error {}
+
+/** No `catch` of the store hides these two from its caller. */
+function passOn(e: unknown): void {
+  if (e instanceof NotOpenError || e instanceof RepairRunningError) throw e;
+}
 
 interface SavedRelation {
   relType: string;
@@ -192,14 +197,26 @@ export class KuzuStorage implements IStorage {
    * (no save, see openDatabase), the file is rebuilt from what the disk holds, and opened again.
    */
   private async repair(): Promise<void> {
-    await this.closeHandle();
-    // also a rebuild whose own clean-up throws is followed by the open
-    const res = await compactDatabase(this.dbPath, this.opts.deps)
-      .catch((e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : String(e) }));
-    const mb = (n: number): string => (n / 1048576).toFixed(1);
-    if (res.ok) log(`KuzuStorage: database rebuilt after a failed checkpoint: ${mb(res.oldBytes)} MB -> ${mb(res.newBytes)} MB`);
-    else log(`KuzuStorage: database not rebuilt: ${res.reason.replace(/^not compacted: /, '')}`);
-    await this.reopen();
+    const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+    const notRebuilt = (why: string): void => log(`KuzuStorage: database not rebuilt: ${why.replace(/^not compacted: /, '')}`);
+    // written while this process still holds the file's lock; without it no rebuild, another process could open the file
+    let release = (): void => {};
+    let marked = true;
+    try { release = writeRepairMark(this.dbPath); }
+    catch (e: unknown) { marked = false; notRebuilt(reason(e)); }
+    try {
+      await this.closeHandle();
+      if (marked) {
+        // also a rebuild whose own clean-up throws is followed by the open
+        const res = await compactDatabase(this.dbPath, this.opts.deps).catch((e: unknown) => ({ ok: false as const, reason: reason(e) }));
+        const mb = (n: number): string => (n / 1048576).toFixed(1);
+        if (res.ok) log(`KuzuStorage: database rebuilt after a failed checkpoint: ${mb(res.oldBytes)} MB -> ${mb(res.newBytes)} MB`);
+        else notRebuilt(res.reason);
+      }
+      await this.reopen();
+    } finally {
+      release();
+    }
   }
 
   private async reopen(): Promise<void> {
@@ -413,7 +430,8 @@ export class KuzuStorage implements IStorage {
       await this.run(
         "CALL CREATE_VECTOR_INDEX('Chunk', 'chunk_embedding_idx', 'embedding', metric := 'cosine')",
       );
-    } catch {
+    } catch (e) {
+      passOn(e);
       // Index may already exist
     }
   }
@@ -820,7 +838,7 @@ export class KuzuStorage implements IStorage {
         { id: chunkId },
       );
     } catch (e) {
-      if (e instanceof NotOpenError) throw e;
+      passOn(e);
       log('deleteAutoRelations outgoing failed:', e);
     }
     try {
@@ -831,7 +849,7 @@ export class KuzuStorage implements IStorage {
         { id: chunkId },
       );
     } catch (e) {
-      if (e instanceof NotOpenError) throw e;
+      passOn(e);
       log('deleteAutoRelations incoming failed:', e);
     }
   }
@@ -1089,7 +1107,7 @@ export class KuzuStorage implements IStorage {
           });
         }
       } catch (e) {
-        if (e instanceof NotOpenError) throw e;
+        passOn(e);
         // Table may not have edges yet
       }
     }
@@ -1108,7 +1126,7 @@ export class KuzuStorage implements IStorage {
         const [row] = await this.query(`MATCH (a:Chunk)-[r:${type}]->(b:Chunk) RETURN count(r) AS cnt`);
         totalEdges += Number(row?.['cnt'] ?? 0);
       } catch (e) {
-        if (e instanceof NotOpenError) throw e;
+        passOn(e);
         // Table may be empty
       }
     }

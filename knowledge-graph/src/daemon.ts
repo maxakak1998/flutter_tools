@@ -24,7 +24,7 @@ import { handleStore } from './tools/store.js';
 import { guardRefusal } from './tools/guards.js';
 import { applyLocalhostCors, isHttpRequestError, readRequestBody } from './http-utils.js';
 import { AsyncMutex } from './async-mutex.js';
-import { compactMarkLine } from './storage/compact.js';
+import { RepairRunningError, compactMarkLine } from './storage/compact.js';
 
 import { handleLink } from './tools/link.js';
 import { handleList } from './tools/list.js';
@@ -117,6 +117,8 @@ async function daemonMain(): Promise<void> {
     core = await createCore(config, process.env.KG_CONFIG_PATH);
   } catch (e) {
     log('Daemon: failed to initialize core:', e);
+    // stderr of a daemon goes nowhere: the line of a repair mark is for the person who started it
+    if (e instanceof RepairRunningError) { try { const l = new FileLogger(join(kgDir, 'logs')); l.init(); l.info('daemon', e.message); } catch { /* the exit below still says it */ } }
     process.exit(1);
   }
 
