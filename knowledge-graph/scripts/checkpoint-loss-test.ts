@@ -1,0 +1,713 @@
+#!/usr/bin/env npx tsx
+/**
+ * A failed save of the Kuzu database loses no text and kg repairs the database by itself (bead knowle-t4zyibo). Real kuzu, temp
+ * folders; a save is made to fail with a small memory pool (KG_KUZU_BUFFER_MB) and real data. Part C's daemon needs `npm run build`.
+ *   A  the lost texts and the repair          R-1, R-4, E-1
+ *   B  the engine settings and the close      R-2, E-2, E-11
+ *   C  waiting statements                     R-3, E-3, E-4, E-5, E-12, E-13
+ *   D  a differing or failing rebuild         R-5, E-6
+ *   E  killed at each step                    R-6, E-7
+ *   F  kg compact and kg reset-db             R-7, E-8, E-9
+ *   G  the shared file                        R-8, E-10
+ *   H  the open that fails                    R-9
+ *   I  the docs                               R-10
+ * Run: npx tsx scripts/checkpoint-loss-test.ts            (every part, 3 at a time)
+ *      npx tsx scripts/checkpoint-loss-test.ts A C        (these parts)
+ */
+import { spawn, spawnSync } from 'child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { tmpdir } from 'os';
+import { fileURLToPath } from 'url';
+import { KuzuStorage } from '../src/storage/kuzu.js';
+import { EMBEDDING_DIMENSIONS } from '../src/types.js';
+
+const SELF = fileURLToPath(import.meta.url);
+const REPO = join(dirname(SELF), '..');
+const PARTS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+const POOL_MB = 64;
+const NOTES = 200;
+const TEXT = 10_000;
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  process.stderr.write(condition ? `  ✅ ${name}\n` : `  ❌ ${name}${detail ? ` — ${detail.slice(0, 500)}` : ''}\n`);
+  if (condition) passed++; else failed++;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// The store's log lines (log() writes them to console.error).
+const logs: string[] = [];
+console.error = (...a: unknown[]) => { logs.push(a.map(String).join(' ')); };
+const logged = (text: string, from = 0): boolean => logs.slice(from).some((l) => l.includes(text));
+const FAILED = 'KuzuStorage: checkpoint failed:';
+const REBUILT = 'KuzuStorage: database rebuilt after a failed checkpoint:';
+const REFUSED = 'KuzuStorage: database not rebuilt:';
+
+// New in this change, so loaded at run time: on the old code a part ends with failed lines, not a crash.
+const compactMod = (): Promise<any> => import('../src/storage/compact.js');
+type Step = (name: string, conn?: any) => void | Promise<void>;
+const Store = KuzuStorage as unknown as new (p: string, opts?: { drainTimeoutMs?: number; deps?: { step?: Step } }) => any;
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-ckpt-')));
+let folders = 0;
+const dbIn = (name = 'db'): string => { const d = join(root, `${name}-${folders++}`, 'data'); mkdirSync(d, { recursive: true }); return join(d, 'knowledge'); };
+const size = (p: string): number => (existsSync(p) ? statSync(p).size : -1);
+const SIDE = ['', '.wal'];
+/** The database file and its log as they are on the disk now, in a folder of their own (what a killed process leaves). */
+function copyDb(from: string, to = dbIn('copy')): string {
+  for (const s of SIDE) if (existsSync(from + s)) copyFileSync(from + s, to + s);
+  return to;
+}
+
+const vec = (i: number): number[] => Array.from({ length: EMBEDDING_DIMENSIONS }, (_, k) => Math.sin(i * 31 + k) + 0.01);
+const text = (i: number, v: number, len = TEXT): string => `${i}:${v} ` + String.fromCharCode(97 + (i % 26)).repeat(len);
+const note = (id: string, content: string, i: number): any => ({
+  id, sync_id: `s-${id}`, content, summary: `summary ${id}`, embedding: vec(i), source: '', category: 'fact', domain: 'd', importance: 'medium',
+  layer: 'core-knowledge', keywords: [], entities: [], tags: [], version: 1, confidence: 0.5, validation_count: 0, refutation_count: 0,
+  last_validated_at: '', lifecycle: 'active', access_count: 0,
+});
+
+async function seed(s: any, want: Map<string, string>, n = NOTES, len = TEXT): Promise<void> {
+  for (let i = 0; i < n; i++) { await s.createChunk(note(`c${i}`, text(i, 0, len), i)); want.set(`c${i}`, text(i, 0, len)); }
+}
+/** The texts that differ from `want`; '' when each of them is there. */
+async function wrong(s: any, want: Map<string, string>): Promise<string> {
+  const got = new Map<string, string>((await s.listChunks({}, 100_000)).map((c: any) => [c.id, c.content]));
+  let empty = 0, other = 0;
+  for (const [id, t] of want) if (got.get(id) !== t) { if (got.get(id) === '') empty++; else other++; }
+  return empty + other + Math.max(0, got.size - want.size) === 0 ? '' : `emptied ${empty}, other ${other}, notes ${got.size} of ${want.size}`;
+}
+/** One text changed again and again until a save fails. Returns false when none failed. */
+async function failASave(s: any, want: Map<string, string>, max = 3000): Promise<boolean> {
+  const from = logs.length;
+  for (let w = 1; w <= max; w++) {
+    const t = text(0, w);
+    await s.updateChunk('c0', { content: t });
+    want.set('c0', t);
+    // a save starts every 100 changes; the old code runs it beside the next statement, so give it time and read once
+    if (w % 100 === 0) { await sleep(150); await s.getChunk('c1'); if (logged(FAILED, from)) return true; }
+  }
+  return false;
+}
+async function changes(s: any, want: Map<string, string>, n: number, v: number): Promise<void> {
+  for (let i = 0; i < n; i++) { const t = text(1, v + i); await s.updateChunk('c1', { content: t }); want.set('c1', t); }
+}
+const setting = async (conn: any, name: string): Promise<string> => {
+  const r = await conn.query(`CALL current_setting('${name}') RETURN *`);
+  try { return String(Object.values((await r.getAll())[0])[0]); } finally { r.close(); }
+};
+const settingsOff = async (conn: any): Promise<string> => `${await setting(conn, 'force_checkpoint_on_close')}/${await setting(conn, 'auto_checkpoint')}`;
+const run = async (conn: any, q: string): Promise<void> => { const r = await conn.query(q); for (const x of Array.isArray(r) ? r : [r]) x.close(); };
+
+// ------------------------------------------------------------------ A
+async function partA(): Promise<void> {
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const db = dbIn('a');
+  let grown = 0;
+  let before: string[] = [];
+  let unsaved = false;
+  const want = new Map<string, string>();
+  const s = new Store(db, { deps: { step: (name: string) => { if (name === 'exported') grown = size(db); } } });
+  await s.initialize();
+  await seed(s, want);
+  const first10 = async (): Promise<string[]> => (await s.vectorSearchUnfiltered(vec(7), 10)).map((r: any) => r.chunk.id);
+  before = await first10();
+  // E-1: notes and a link that no save has moved into the file yet, made just before the failing save
+  s.writesSinceCheckpoint = 0;
+  await s.createChunk(note('late1', 'a late note', 901)); want.set('late1', 'a late note');
+  await s.createChunk(note('late2', 'another late note', 902)); want.set('late2', 'another late note');
+  await s.createRelation('late1', 'late2', 'DEPENDS_ON');
+  unsaved = size(`${db}.wal`) > 0;
+  const from = logs.length;
+  assert(await failASave(s, want), 'R-1: a save fails with a pool of 64 MB');
+  let w = await wrong(s, want);
+  assert(!w, 'R-1: every text is right just after the failed save', w);
+  const edges = await s.getAllEdges();
+  assert(logged(REBUILT, from) && unsaved && edges.some((e: any) => e.from === 'late1' && e.to === 'late2') && !w, 'E-1: the notes and the link that no save had moved are there after the repair', JSON.stringify(edges));
+  assert(logged(REBUILT, from), 'R-4: the log line of the rebuild is there', logs.slice(-3).join(' | '));
+  assert(grown > 0 && size(db) < grown, 'R-4: the file is rebuilt with no command given and is smaller than before', `${grown} -> ${size(db)}`);
+  const after = await first10();
+  assert(logged(REBUILT, from) && JSON.stringify(after) === JSON.stringify(before), 'R-4: the vector search gives the same first ten notes', `${before} | ${after}`);
+  const backup = `${db}.before-compact`;
+  let opened = 'no backup';
+  if (existsSync(backup) && existsSync(`${backup}.wal`)) {
+    const b = new Store(copyDb(backup));
+    try { await b.initialize(); opened = await wrong(b, want); await b.close(); } catch (e) { opened = msg(e); }
+  }
+  assert(opened === '', 'R-4: the backup and its log open as a complete database', opened);
+  const mark = logs.length;
+  s.writesSinceCheckpoint = 99;
+  await changes(s, want, 1, 1);
+  await s.getChunk('c1');
+  assert(logged(REBUILT, from) && !logged(FAILED, mark) && s.writesSinceCheckpoint === 0, 'R-4: the next save works', logs.slice(mark).join(' | '));
+  await changes(s, want, 200, 10);
+  w = await wrong(s, want);
+  assert(!w, 'R-1: every text is right after 200 more changes', w);
+  await s.close();
+  const again = new Store(db);
+  await again.initialize();
+  w = await wrong(again, want);
+  assert(!w, 'R-1: every text is right after close() and a new open', w);
+  await again.close();
+}
+
+// ------------------------------------------------------------------ B
+async function partB(): Promise<void> {
+  // E-11: a brand new database
+  const fresh = dbIn('b-new');
+  const n = new Store(fresh);
+  await n.initialize();
+  assert((await settingsOff(n.conn)) === 'False/False', 'R-2: both engine settings are off in a database the store opens', await settingsOff(n.conn));
+  n.writesSinceCheckpoint = 99;
+  await n.createChunk(note('c0', 'first', 0));
+  await n.getChunk('c0');
+  assert(!logged(FAILED) && size(`${fresh}.wal`) <= 0 && (await n.vectorSearchUnfiltered(vec(0), 1)).length === 1, 'E-11: a new database gets its tables and index, and the first save works', `wal ${size(`${fresh}.wal`)}`);
+  await n.close();
+
+  // E-2: a log over the engine's own limit of 16 MB
+  const big = dbIn('b-big');
+  const s = new Store(big);
+  await s.initialize();
+  const want = new Map<string, string>();
+  await seed(s, want, 20);
+  s.writesSinceCheckpoint = -1e9;   // no save of kg in this part
+  for (let i = 0; i < 1900; i++) { const t = text(0, i); await s.updateChunk('c0', { content: t }); want.set('c0', t); }
+  const copy = copyDb(big);
+  const sizes = () => `${size(copy)}/${size(`${copy}.wal`)}`;
+  const atStart = sizes();
+  const o = new Store(copy);
+  await o.initialize();
+  const w = await wrong(o, want);
+  // no save of the engine: the file and the log are as they were, apart from the statements of the open itself
+  assert(size(`${copy}.wal`) >= 16 * 1024 * 1024 && size(copy) === Number(atStart.split('/')[0]) && !w, 'E-2: a log over 16 MB is opened with no save of the engine and every change is there', `${atStart} -> ${sizes()} ${w}`);
+  o.writesSinceCheckpoint = -1e9;
+  await o.close();
+  await s.close();
+
+  // R-2: the save in close() fails
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const db = dbIn('b-close');
+  const f = new Store(db);
+  await f.initialize();
+  const texts = new Map<string, string>();
+  await seed(f, texts);
+  f.writesSinceCheckpoint = 0;
+  // grow the file with saves that work, then stop before the save that would fail: the rebuild is refused, so the file stays grown
+  const g = new Store(copyDb(db, dbIn('b-probe')));
+  await g.initialize();
+  const probe = new Map(texts);
+  await failASave(g, probe);
+  await g.close();
+  let failAt = 0;
+  for (const [, t] of probe) if (t.startsWith('0:')) failAt = Number(t.slice(2, t.indexOf(' ')));
+  for (let i = 1; i <= failAt - 100; i++) { const t = text(0, i); await f.updateChunk('c0', { content: t }); texts.set('c0', t); }
+  await f.getChunk('c1');
+  f.writesSinceCheckpoint = -1e9;
+  for (let i = failAt - 99; i <= failAt; i++) { const t = text(0, i); await f.updateChunk('c0', { content: t }); texts.set('c0', t); }
+  const from = logs.length;
+  await f.close();
+  assert(logged(FAILED, from), 'R-2: the save in close() fails and is logged', logs.slice(from).join(' | '));
+  const h = new Store(db);
+  await h.initialize();
+  const lost = await wrong(h, texts);
+  assert(logged(FAILED, from) && !lost, 'R-2: after a failed save in close() the next open shows every change', lost);
+  h.writesSinceCheckpoint = -1e9;
+  await h.close();
+
+  // R-2: the database opened after a failed save has the settings too
+  let rebuilt = 'no rebuild';
+  const k = new Store(db, { deps: { step: async (name: string, conn?: any) => { if (name === 'imported') rebuilt = await settingsOff(conn); } } });
+  await k.initialize();
+  k.writesSinceCheckpoint = 99;
+  await changes(k, texts, 1, 1);
+  const after = await settingsOff(k.conn);
+  assert(rebuilt === 'False/False', 'R-2: both settings are off in a database the rebuild opens', rebuilt);
+  assert(logged(REBUILT, from) && after === 'False/False', 'R-2: both settings are off in the database opened after a failed save', after);
+  await k.close();
+}
+
+// ------------------------------------------------------------------ C
+/** 200 notes on a store whose next save is made to run by `save()`, with `during` called inside the rebuild of a failed one. */
+async function partC(): Promise<void> {
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const db = dbIn('c');
+  let during: () => Promise<void> = async () => {};
+  const s = new Store(db, { deps: { step: async (name: string) => { if (name === 'exported') await during(); } } });
+  await s.initialize();
+  const want = new Map<string, string>();
+  await seed(s, want);
+  await s.createRelation('c0', 'c3', 'DEPENDS_ON');
+
+  // R-3: 20 calls that arrive while the repair runs
+  let calls: Promise<string>[] = [];
+  let answeredInside = -1;
+  during = async () => {
+    let answered = 0;
+    calls = Array.from({ length: 20 }, (_, i) => (async () => {
+      if (i % 2 === 0) { const c = await s.getChunk(`c${i + 2}`); answered++; return c.content === text(i + 2, 0) ? '' : `read ${i} wrong`; }
+      await s.updateChunk(`c${i + 2}`, { summary: `during ${i}` }); answered++; return '';
+    })().catch((e) => msg(e)));
+    await sleep(300);
+    answeredInside = answered;
+    during = async () => {};
+  };
+  await failASave(s, want);
+  const answers = await Promise.all(calls);
+  const written = await Promise.all(Array.from({ length: 10 }, (_, k) => s.getChunk(`c${2 * k + 3}`)));
+  assert(answeredInside === 0 && answers.length === 20 && answers.every((a) => a === '') && written.every((c: any, k: number) => c.summary === `during ${2 * k + 1}`),
+    'R-3: 20 reads and writes that arrive during the repair wait and give the right answer', `inside ${answeredInside}, ${answers.filter(Boolean).join(';')}`);
+
+  // R-3: outside a save, statements run as today (side by side)
+  let most = 0;
+  const reads = Array.from({ length: 5 }, () => s.getChunk('c5'));
+  most = s.inflight;
+  await Promise.all(reads);
+  assert(most === 5, 'R-3: outside a save, statements run as today', String(most));
+
+  // E-5: a statement that throws for its own reason
+  const from = logs.length;
+  let thrown = '';
+  try { await s.createChunk(note('c5', 'twice', 5)); } catch (e) { thrown = msg(e); }
+  assert(!!thrown && !logged(FAILED, from) && !logged(REBUILT, from), 'E-5: a statement that throws reaches its caller and starts no repair', thrown);
+
+  // E-4: a save between two statements of an updateChunk with a new vector
+  s.writesSinceCheckpoint = 99;
+  const t = text(0, 7777);
+  await s.updateChunk('c0', { content: t, embedding: vec(1234) });
+  want.set('c0', t);
+  const c0 = await s.getChunk('c0');
+  const linked = (await s.getAllEdges()).some((e: any) => e.from === 'c0' && e.to === 'c3');
+  assert(c0?.content === t && linked, 'E-4: the note, its links and its text are complete after an updateChunk with a save inside', `${c0?.content.slice(0, 12)} linked ${linked}`);
+
+  // E-3: close() while a repair runs
+  let closing: Promise<void> | null = null;
+  let late: Promise<string> | null = null;
+  let closedInside = false;
+  let rebuilding = false;
+  during = async () => {
+    during = async () => {};
+    rebuilding = true;
+    late = s.getChunk('c3').then(() => 'answered', (e: unknown) => msg(e));
+    closing = s.close();
+    void closing!.then(() => { closedInside = rebuilding; });
+    await sleep(300);
+    rebuilding = false;
+  };
+  const before = logs.length;
+  try { await failASave(s, want); } catch { /* the loop's next statement meets the closing store */ }
+  await closing;
+  assert(!!closing && !closedInside && logged(REBUILT, before), 'E-3: close() waits for the end of the repair', `closing ${!!closing}, inside ${closedInside}`);
+  assert(late !== null && (await late) === 'Storage is closing', 'E-3: a statement that still waits then gets Storage is closing', String(late && await late));
+
+  // E-12: a statement longer than the wait
+  delete process.env.KG_KUZU_BUFFER_MB;
+  const slow = new Store(dbIn('c-slow'), { drainTimeoutMs: 100 });
+  await slow.initialize();
+  await seed(slow, new Map(), 5, 20);
+  slow.writesSinceCheckpoint = 99;
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const long = slow.guarded(async (conn: any) => { await held; await run(conn, 'MATCH (c:Chunk) RETURN c.id'); return 'ended right'; });
+  const wal = () => size(`${slow.dbPath}.wal`);
+  await slow.updateChunk('c0', { summary: 'the hundredth change' });
+  const t0 = Date.now();
+  let waited = '';
+  try { await slow.getChunk('c1'); } catch (e) { waited = msg(e); }
+  const ms = Date.now() - t0;
+  const unsaved = wal() > 0;
+  release();
+  const ended = await long;
+  assert(!waited && ms >= 80 && ms < 5000 && unsaved && ended === 'ended right', 'E-12: no save starts, the waiting statements go on without an error, the long one ends right', `${waited} ${ms} ms, wal ${wal()}, ${ended}`);
+  slow.writesSinceCheckpoint = 99;
+  await slow.updateChunk('c0', { summary: 'another hundred' });
+  await slow.getChunk('c1');
+  assert(unsaved && wal() <= 0, 'E-12: the save after 100 more changes works', `wal ${wal()}`);
+  await slow.close();
+
+  await e13();
+}
+
+/** E-13: a caller that breaks its connection while its change waits for the repair of the daemon's database. */
+async function e13(): Promise<void> {
+  if (!existsSync(join(REPO, 'dist', 'daemon.js'))) { assert(false, 'E-13: dist/ is built (npm run build)'); return; }
+  const proj = join(root, 'e13');
+  const kgDir = join(proj, '.knowledge-graph');
+  mkdirSync(join(kgDir, 'sync', 'chunks'), { recursive: true });
+  writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ version: 2, project_id: 'e13', project_name: 'e13', created_at: '2026-12-29T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 600_000 }, overrides: {} }) + '\n');
+  process.env.HOME = join(root, 'home');
+  process.env.KG_SESSIONS_DIR = join(root, 'sessions');
+  delete process.env.CLAUDE_PROJECT_DIR;
+  mkdirSync(process.env.HOME, { recursive: true });
+  // the database, before the daemon opens it: 200 long notes
+  delete process.env.KG_KUZU_BUFFER_MB;
+  const s = new Store(join(kgDir, 'data', 'knowledge'));
+  await s.initialize();
+  await seed(s, new Map());
+  await s.close();
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
+  const d = await startTempDaemon(proj, {}, { client: true });
+  const logFile = join(kgDir, 'logs', 'daemon.log');
+  const daemonLog = (): string => (existsSync(logFile) ? readFileSync(logFile, 'utf-8') : '');
+  try {
+    const ref = ((await d.rpc('issue_create', { title: 'E13 bead', description: 'start' })) as any).issue_ref as string;
+    // each rewrite of a bead stores its note again, so the file grows until a save fails
+    let v = 0;
+    while (v < 600 && !daemonLog().includes('checkpoint failed')) { v++; await d.rpc('issue_update', { issue_ref: ref, description: text(0, v) }); }
+    const abort = new AbortController();
+    const broken = fetch(`${d.url}/rpc`, { method: 'POST', signal: abort.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'issue_update', params: { client_session_id: d.sessionId, session_id: d.sessionId, issue_ref: ref, description: 'the change of the caller that left' } }) }).then(() => 'answered', () => 'broken');
+    const others = Array.from({ length: 5 }, () => d.rpc('issue_show', { issue_ref: ref }).then((r: any) => String(r.issue.description), (e: unknown) => `error ${msg(e)}`));
+    await sleep(50);
+    abort.abort();
+    await broken;
+    const seen = await Promise.all(others);
+    const last = String(((await d.rpc('issue_show', { issue_ref: ref })) as any).issue.description);
+    const full = [text(0, v), 'the change of the caller that left'];
+    assert(daemonLog().includes('database rebuilt after a failed checkpoint'), 'E-13: the daemon repairs its database', daemonLog().slice(-300));
+    assert(daemonLog().includes('database rebuilt') && seen.every((x) => full.includes(x)), 'E-13: the other callers are answered', seen.map((x) => x.slice(0, 20)).join(';'));
+    assert(daemonLog().includes('database rebuilt') && full.includes(last), 'E-13: the change of the caller that left is there in full or not at all', last.slice(0, 60));
+  } finally { await d.stop(); }
+}
+
+// ------------------------------------------------------------------ D
+async function partD(): Promise<void> {
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const cases: Array<[string, Step, RegExp]> = [
+    ['one row less', async (name, conn) => { if (name === 'imported') await run(conn, "MATCH (c:Chunk {id:'c9'}) DETACH DELETE c"); }, /Chunk/],
+    ['one value of one row', async (name, conn) => { if (name === 'imported') await run(conn, "MATCH (c:Chunk {id:'c9'}) SET c.summary = 'other'"); }, /Chunk/],
+    ['a step before the mark throws', (name) => { if (name === 'flushed-backup') throw new Error('disk is full'); }, /disk is full/],
+  ];
+  for (const [what, hook, reason] of cases) {
+    const db = dbIn('d');
+    let act = true;
+    const s = new Store(db, { deps: { step: async (name: string, conn?: any) => { if (act) await hook(name, conn); } } });
+    await s.initialize();
+    const want = new Map<string, string>();
+    await seed(s, want);
+    // E-6: a note with an empty text
+    await s.createChunk(note('empty', '', 903)); want.set('empty', '');
+    const from = logs.length;
+    await failASave(s, want);
+    const line = logs.slice(from).find((l) => l.includes(REFUSED)) ?? '';
+    assert(reason.test(line), `R-5: ${what}: the log line gives the reason`, line || logs.slice(-2).join(' | '));
+    const left = readdirSync(dirname(db)).filter((f) => !['knowledge', 'knowledge.wal', 'knowledge.shadow'].includes(f));
+    assert(!!line && left.length === 0, `R-5: ${what}: no part of the attempt is left on the disk`, left.join(', '));
+    let w = await wrong(s, want);
+    assert(!!line && !w, `R-5: ${what}: the old file with its log is in use again with every note`, w);
+    const mark = logs.length;
+    await changes(s, want, 98, 100);
+    await s.getChunk('c1');
+    assert(!!line && !logged(FAILED, mark) && !logged(REFUSED, mark), `R-5: ${what}: no save and no repair before 100 more changes`, logs.slice(mark).join(' | '));
+    act = false;
+    await changes(s, want, 3, 300);
+    await s.getChunk('c1');
+    w = await wrong(s, want);
+    assert(!!line && logged(FAILED, mark) && logged(REBUILT, mark) && !w, `R-5: ${what}: the next failed save tries again`, logs.slice(mark).join(' | ') + w);
+    assert(!!line && logged(REBUILT, mark) && (await s.getChunk('empty'))?.content === '', 'E-6: a note with an empty text is copied as it is and is no difference');
+    await s.close();
+  }
+}
+
+// ------------------------------------------------------------------ E
+/** A database with saved notes, and changes and a link that only its log holds; returned as the two files a killed process leaves. */
+async function withLog(): Promise<{ db: string; view: string }> {
+  const db = dbIn('tmpl');
+  const s = new Store(db);
+  await s.initialize();
+  const want = new Map<string, string>();
+  await seed(s, want, 12, 200);
+  await s.close();
+  const t = new Store(db);
+  await t.initialize();
+  t.writesSinceCheckpoint = -1e9;
+  await t.updateChunk('c1', { content: 'changed, only in the log' });
+  await t.createChunk(note('new', 'new, only in the log', 500));
+  await t.createRelation('new', 'c1', 'DEPENDS_ON');
+  const view = await viewOf(t);
+  const copy = copyDb(db);
+  await t.close();
+  return { db: copy, view };
+}
+async function viewOf(s: any): Promise<string> {
+  const notes = (await s.listChunks({}, 1000)).map((c: any) => [c.id, c.content, c.summary]).sort();
+  const edges = (await s.getAllEdges()).map((e: any) => `${e.from}>${e.to}:${e.relation}`).sort();
+  return JSON.stringify([notes, edges]);
+}
+const ORDER = ['closed-new', 'flushed-new', 'linked-backup', 'flushed-backup', 'wrote-mark', 'flushed-mark', 'removed-log', 'flushed-removed-log', 'renamed', 'flushed-rename', 'removed-mark', 'flushed-removed-mark', 'open'];
+const attemptFiles = (db: string): string[] => readdirSync(dirname(db)).filter((f) => /compact-new|compact-export|\.swap/.test(f));
+
+async function opened(db: string, step?: Step): Promise<string> {
+  const s = new Store(db, step ? { deps: { step } } : {});
+  try { await s.initialize(); } catch (e) { return `open failed: ${msg(e)}`; }
+  try { return await viewOf(s); } finally { await s.close(); }
+}
+
+async function partE(): Promise<void> {
+  const mod = await compactMod();
+  const tmpl = await withLog();
+  // the steps up to the open, through a repair inside the store
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const seen: string[] = [];
+  const r = new Store(dbIn('e-order'), { deps: { step: (n: string) => { seen.push(n); } } });
+  await r.initialize();
+  const want = new Map<string, string>();
+  await seed(r, want);
+  seen.length = 0;
+  await failASave(r, want);
+  await r.getChunk('c1');
+  const order = seen.filter((n) => n !== 'exported' && n !== 'imported');
+  assert(JSON.stringify(order) === JSON.stringify(ORDER), 'R-6: the steps, the flushes included, run in the order of the contract, up to the open', order.join(' '));
+  await r.close();
+  delete process.env.KG_KUZU_BUFFER_MB;
+
+  for (const step of ['exported', 'imported', ...ORDER.slice(0, -1)]) {
+    const db = copyDb(tmpl.db);
+    const child = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), SELF, 'killed-at', step, db], { encoding: 'utf-8', timeout: 120_000 });
+    const view = await opened(db);
+    assert(child.signal === 'SIGKILL' && view === tmpl.view, `R-6: killed at ${step}: the next open shows every note and every change of the old log`, `${child.signal ?? child.status} ${child.stderr.slice(-200)} ${view === tmpl.view ? '' : view.slice(0, 200)}`);
+    const again = await mod.compactDatabase(db);
+    assert(child.signal === 'SIGKILL' && again.ok && attemptFiles(db).length === 0 && (await opened(db)) === tmpl.view, `R-6: killed at ${step}: the leftovers go with the next rebuild`, `${JSON.stringify(again)} ${attemptFiles(db)}`);
+  }
+
+  // a step after the mark that throws
+  const db = copyDb(tmpl.db);
+  const res = await mod.compactDatabase(db, { step: (n: string) => { if (n === 'removed-log') throw new Error('flush refused'); } });
+  assert(!res.ok && existsSync(`${db}.swap`), 'R-6: a step after the mark that throws leaves the mark', JSON.stringify(res));
+  const blocked = await opened(db, (n) => { if (n === 'renamed') throw new Error('still refused'); });
+  assert(/^open failed: .*still refused/.test(blocked), 'R-6: the open that cannot finish the swap throws and opens nothing', blocked.slice(0, 200));
+  const steps: string[] = [];
+  const view = await opened(db, (n) => { steps.push(n); });
+  assert(view === tmpl.view && !existsSync(`${db}.swap`) && JSON.stringify(steps) === JSON.stringify(ORDER.slice(6)), 'R-6: each open finishes the swap first, with all its steps', `${steps.join(' ')} ${view === tmpl.view}`);
+
+  // E-7: the mark is there and the new file is not
+  for (const withOldLog of [false, true]) {
+    const d = copyDb(tmpl.db);
+    const c = await mod.compactDatabase(d, { step: (n: string) => { if (n === 'flushed-rename') throw new Error('stopped'); } });
+    const had = !c.ok && existsSync(`${d}.swap`) && !existsSync(`${d}.compact-new`);
+    // only beside the new file: an old log on the old file of a rebuild that never swapped is another case
+    if (had && withOldLog) copyFileSync(`${tmpl.db}.wal`, `${d}.wal`);
+    const v = await opened(d);
+    assert(had && v === tmpl.view && !existsSync(`${d}.swap`), `E-7: mark without a new file, ${withOldLog ? 'the old log still beside it' : 'without the old log'}: the open removes log and mark and uses the database`, v.slice(0, 200));
+  }
+}
+
+/** The child of part E: rebuild `db` and die at `step`, as a crash or a power cut would end it. */
+async function killedAt(step: string, db: string): Promise<void> {
+  const mod = await compactMod();
+  const res = await mod.compactDatabase(db, { step: (n: string) => { if (n === step) process.kill(process.pid, 'SIGKILL'); } });
+  process.stderr.write(`not killed: ${JSON.stringify(res)}\n`);
+}
+
+// ------------------------------------------------------------------ F
+const CLI = join(REPO, 'src', 'cli.ts');
+function cli(cwd: string, args: string[]): Promise<{ code: number | null; out: string }> {
+  return new Promise((resolve) => {
+    const c = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), CLI, ...args], { cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { out += d; });
+    c.on('close', (code) => resolve({ code, out }));
+  });
+}
+function project(name: string): { proj: string; db: string } {
+  const proj = join(root, name);
+  mkdirSync(join(proj, '.knowledge-graph', 'data'), { recursive: true });
+  writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 2, project_id: name, project_name: name, created_at: '2026-12-29T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 600_000 }, overrides: {} }) + '\n');
+  return { proj, db: join(proj, '.knowledge-graph', 'data', 'knowledge') };
+}
+
+async function partF(): Promise<void> {
+  process.env.HOME = join(root, 'home');
+  process.env.KG_SESSIONS_DIR = join(root, 'sessions');
+  delete process.env.CLAUDE_PROJECT_DIR;
+  mkdirSync(process.env.HOME, { recursive: true });
+  // a database on which a save fails: grown, with changes that only the log holds
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const src = dbIn('f-src');
+  const s = new Store(src, { deps: { step: (n: string) => { if (n === 'exported') throw new Error('keep the grown file'); } } });
+  await s.initialize();
+  const want = new Map<string, string>();
+  await seed(s, want);
+  assert(await failASave(s, want), 'R-7: the database of this part is one on which a save fails');
+  const { proj, db } = project('f');
+  copyDb(src, db);
+  s.writesSinceCheckpoint = -1e9;
+  await s.close();
+  const bytes = readFileSync(db);
+  const r = await cli(proj, ['compact']);
+  assert(r.code === 0 && /MB -> .* MB, backup knowledge\.before-compact \(\d+ tables, every row count equal\)/.test(r.out), 'R-7: kg compact cleans it with the pool of the store, with today\'s output', `${r.code} ${r.out}`);
+  assert(size(db) > 0 && size(db) < bytes.length, 'R-7: the file is smaller', `${bytes.length} -> ${size(db)}`);
+  assert(existsSync(`${db}.before-compact.wal`) && readFileSync(`${db}.before-compact`).equals(bytes), 'R-7: no save is made on the old file: the backup is that file and its log', String(size(`${db}.before-compact.wal`)));
+  const o = new Store(db);
+  await o.initialize();
+  const w = await wrong(o, want);
+  assert(!w, 'R-7: every text is there', w);
+  await o.close();
+
+  // R-7: a step in it fails
+  const p2 = project('f-fail');
+  copyDb(src, p2.db);
+  const mod = await compactMod();
+  const res = await mod.compactDatabase(p2.db, { step: (n: string) => { if (n === 'closed-new') throw new Error('refused here'); } });
+  const k = new Store(p2.db);
+  await k.initialize();
+  const lost = await wrong(k, want);
+  k.writesSinceCheckpoint = -1e9;
+  await k.close();
+  assert(!res.ok && /^not compacted: refused here/.test(res.reason) && !lost && attemptFiles(p2.db).length === 0, 'R-7: when a step fails, the old database keeps every text', `${JSON.stringify(res)} ${lost}`);
+  delete process.env.KG_KUZU_BUFFER_MB;
+
+  // E-9: a database without a log
+  const p3 = project('f-plain');
+  const q = new Store(p3.db);
+  await q.initialize();
+  await seed(q, new Map(), 3, 20);
+  await q.close();
+  const r3 = await cli(p3.proj, ['compact']);
+  assert(r3.code === 0 && /MB -> .* MB, backup/.test(r3.out) && size(`${p3.db}.wal`) <= 0, 'E-9: a database without a log file is compacted as today', `${r3.code} ${r3.out}`);
+  // E-8: reset-db with a mark, a new file and a backup log left
+  for (const f of ['.swap', '.compact-new', '.compact-new.wal', '.before-compact', '.before-compact.wal']) writeFileSync(p3.db + f, 'left');
+  const r4 = await cli(p3.proj, ['reset-db']);
+  const left = readdirSync(dirname(p3.db));
+  assert(r4.code === 0 && left.length === 0, 'E-8: kg reset-db leaves no mark, new file or backup log', `${r4.code} ${left.join(', ')}`);
+  const n = new Store(p3.db);
+  await n.initialize();
+  assert(left.length === 0 && (await n.listChunks({}, 10)).length === 0, 'E-8: none of them comes back into the new database');
+  await n.close();
+}
+
+// ------------------------------------------------------------------ G
+async function partG(): Promise<void> {
+  const { exportChunkToFile } = await import('../src/sync/export.js');
+  const syncDir = join(root, 'g-sync');
+  const file = join(syncDir, 'chunks', 's-n1.json');
+  const full = { ...note('n1', 'the text of the note', 1), created_at: 'a', updated_at: 'a' };
+  await exportChunkToFile(full, syncDir);
+  const bytes = readFileSync(file, 'utf-8');
+  let set = 0;
+  const base = { setFrom: () => { set++; } } as any;
+  const from = logs.length;
+  const out = await exportChunkToFile({ ...full, content: '', summary: 'changed' }, syncDir, { base });
+  assert(readFileSync(file, 'utf-8') === bytes, 'R-8: an empty text writes nothing: the shared file stays as it is');
+  assert(set === 0, 'R-8: the sync base stays as it is', String(set));
+  assert(logs.slice(from).filter((l) => l.includes('n1') && /empty/.test(l)).length === 1, 'R-8: one line is logged with the id of the note', logs.slice(from).join(' | '));
+  assert(out !== 'written', 'R-8: the caller is told that nothing was written', out);
+  // the auto-exporter does not queue the note again for that
+  const { createAutoExporter } = await import('../src/sync/auto-export.js');
+  const s = new Store(dbIn('g'));
+  await s.initialize();
+  await s.createChunk(note('n1', '', 1));
+  const auto = createAutoExporter(s, syncDir) as any;
+  const mark = logs.length;
+  auto.queueChunkExport('n1');
+  await auto.flush();
+  const first = logs.slice(mark).filter((l) => /empty/.test(l)).length;
+  await auto.flush();
+  const second = logs.slice(mark).filter((l) => /empty/.test(l)).length;
+  assert(first === 1 && second === 1 && auto.pendingChunkIds().length === 0 && readFileSync(file, 'utf-8') === bytes, 'R-8: the note is not queued again and the auto-exporter takes the answer without an error', `${first} ${second} ${logs.slice(mark).join(' | ')}`);
+  auto.destroy();
+  const { exportAll } = await import('../src/sync/export.js');
+  let error = '';
+  try { await exportAll(s, syncDir); } catch (e) { error = msg(e); }
+  assert(!error && readFileSync(file, 'utf-8') === bytes, 'R-8: kg\'s full export takes the answer without an error and leaves the file', error);
+  await s.close();
+  // E-10
+  const empty = { ...note('n2', '', 2), created_at: 'a', updated_at: 'a' };
+  assert((await exportChunkToFile(empty, syncDir)) === 'written', 'E-10: an empty text and no shared file is written as today');
+  assert((await exportChunkToFile({ ...empty, summary: 'other' }, syncDir)) === 'written', 'E-10: an empty text over a shared file with an empty text is written as today');
+}
+
+// ------------------------------------------------------------------ H
+async function partH(): Promise<void> {
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const { isDaemonGoneMessage } = await import('../src/client.js');
+  const db = dbIn('h');
+  let cause = true;
+  let waiting: Promise<string>[] = [];
+  let s: any;
+  const files = () => SIDE.map((x) => (existsSync(db + x) ? readFileSync(db + x).length + ':' + statSync(db + x).mtimeMs : 'none')).join(' ');
+  let atFailure = '';
+  s = new Store(db, { deps: { step: (n: string) => {
+    if (n !== 'open' || !cause) return;
+    if (waiting.length === 0) waiting = Array.from({ length: 3 }, (_, i) => s.getChunk(`c${i + 2}`).then(() => 'answered', (e: unknown) => msg(e)));
+    atFailure = files();
+    throw new Error('no memory for the database');
+  } } });
+  cause = false;
+  await s.initialize();
+  const want = new Map<string, string>();
+  await seed(s, want);
+  cause = true;
+  s.writesSinceCheckpoint = 0;
+  let callError = '';
+  let w = 0;
+  const from = logs.length;
+  // the change that sets off the failing save keeps its normal answer
+  while (w < 3000 && !logged(FAILED, from)) {
+    const t = text(0, ++w);
+    try { await s.updateChunk('c0', { content: t }); want.set('c0', t); } catch (e) { callError = msg(e); break; }
+    if (w % 100 === 0) await sleep(150);
+  }
+  for (let i = 0; i < 100 && waiting.length === 0; i++) await sleep(100);
+  const answers = await Promise.all(waiting);
+  assert(answers.length === 3 && answers.every((a) => a.includes('no memory for the database') && !isDaemonGoneMessage(a)), 'R-9: each waiting statement ends with an error that holds the reason', answers.join(' ; ') || logs.slice(-2).join(' | '));
+  assert(answers.length === 3 && !callError, 'R-9: the call whose change set off the save has its normal answer', callError);
+  assert(answers.length === 3 && files() === atFailure, 'R-9: nothing on the disk is changed', `${atFailure} -> ${files()}`);
+  let again = '';
+  try { await s.getChunk('c1'); } catch (e) { again = msg(e); }
+  assert(again.includes('no memory for the database'), 'R-9: the next statement tries to open again and gets the reason while the cause is there', again);
+  cause = false;
+  let lost = 'no answer';
+  try { lost = await wrong(s, want); } catch (e) { lost = msg(e); }
+  assert(answers.length === 3 && !lost, 'R-9: once the cause is gone a later call works and the change is there', lost);
+  await s.close();
+}
+
+// ------------------------------------------------------------------ I
+async function partI(): Promise<void> {
+  const doc = (f: string) => readFileSync(join(REPO, f), 'utf-8');
+  const storage = doc('docs/storage.md');
+  assert(/checkpoint/i.test(storage) && /\.swap/.test(storage) && /force_checkpoint_on_close/.test(storage), 'R-10: docs/storage.md has a part on saves, the repair and the swap mark');
+  const row = doc('docs/cli.md').split('\n').filter((l) => l.startsWith('|') && /`(kg )?compact/.test(l)).join(' ');
+  assert(/\.before-compact\.wal|backup and its log|\.swap/.test(row), 'R-10: the compact row of docs/cli.md fits the code', row.slice(0, 200));
+  assert(/checkpoint-loss-test/.test(doc('docs/testing.md')), 'R-10: docs/testing.md names this test');
+  assert(/openDatabase/.test(doc('docs/key-files.md')), 'R-10: docs/key-files.md names the one open function');
+}
+
+const BY_NAME: Record<string, () => Promise<void>> = { A: partA, B: partB, C: partC, D: partD, E: partE, F: partF, G: partG, H: partH, I: partI };
+
+/** Runs each part in a process of its own, 3 at a time. */
+async function all(parts: string[]): Promise<number> {
+  const queue = [...parts];
+  let bad = 0;
+  const one = (part: string) => new Promise<void>((resolve) => {
+    const c = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), SELF, part], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { out += d; });
+    c.on('close', (code) => { process.stderr.write(out); if (code !== 0) { bad++; process.stderr.write(`  part ${part} ended with ${code}\n`); } resolve(); });
+  });
+  await Promise.all(Array.from({ length: 3 }, async () => { while (queue.length) await one(queue.shift()!); }));
+  return bad;
+}
+
+const args = process.argv.slice(2);
+let code = 0;
+if (args[0] === 'killed-at') await killedAt(args[1], args[2]);
+else if (args.length === 1 && BY_NAME[args[0]]) {
+  process.stderr.write(`\n📋 Part ${args[0]}\n`);
+  try { await BY_NAME[args[0]](); }
+  catch (e) { assert(false, `Part ${args[0]} ran to its end`, e instanceof Error ? e.stack : String(e)); }
+  process.stderr.write(`📊 Part ${args[0]}: ${passed} passed, ${failed} failed\n`);
+  code = failed > 0 ? 1 : 0;
+} else {
+  const t0 = Date.now();
+  const bad = await all(args.length ? args : PARTS);
+  process.stderr.write(`\n📊 ${bad} part(s) failed, ${Math.round((Date.now() - t0) / 1000)} s\n`);
+  code = bad > 0 ? 1 : 0;
+}
+rmSync(root, { recursive: true, force: true });
+process.exit(code);
