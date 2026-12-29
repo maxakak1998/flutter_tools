@@ -8,7 +8,7 @@ import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { flatten, loadSettings, type LoadOptions } from '../src/pr/settings.js';
-import { setSetting } from '../src/pr/settings-write.js';
+import { setSetting, unsetSetting } from '../src/pr/settings-write.js';
 import { PR_DEFAULTS } from '../src/pr/config.js';
 import { LINKS_DEFAULTS } from '../src/links/config.js';
 import { getSetting } from '../src/pr/settings.js';
@@ -252,6 +252,34 @@ try {
     const proto = set('pr.__proto__.x', 2);
     assert(proto.startsWith(`F7 ${F}: pr.__proto__ is not a setting this kg knows`) && !existsSync(shared) && ({} as Record<string, unknown>).x === undefined, 'E-24: set pr.__proto__.x is refused and writes no file', proto);
     assert(set('pr.constructor.x', 2).startsWith(`F7 ${F}: pr.constructor is not`) && !existsSync(shared), 'R-8: a name the object holds by itself is judged like any other', set('pr.constructor.x', 2));
+  }
+  console.error('\n📋 one test of what is shown, and a key judged by its full name (E-25, E-26)');
+  {
+    writeFileSync(userFile, '{}');
+    for (const [o, want] of [
+      [{ 'password.hunter2': 1 }, `F7 ${F}: <hidden> is not a group of settings`],
+      [{ pr: { 'password.hunter2': {} } }, `F7 ${F}: pr.<hidden> is not a setting this kg knows`],
+    ] as Array<[unknown, string]>) {
+      const found = load(o).findings;
+      assert(found.some(f => f.message.startsWith(want)) && !JSON.stringify(found).includes('hunter2'), `E-25: ${want.replace(/^F7 [^:]*: /, '')}, no line and no key holds the rest`, JSON.stringify(found));
+    }
+    rmSync(shared, { force: true });
+    const unset = (key: string): string => { try { unsetSetting({ projectRoot: join(tmp, 'p'), userFile, env: {}, layer: 'shared', key }); return ''; } catch (e) { return (e as Error).message; } };
+    const behind = set('pr.sk-live-1234.__proto__', 2);
+    assert(behind.startsWith(`F7 ${F}: pr.<hidden> is not a setting this kg knows`) && !behind.includes('sk-live') && !existsSync(shared), 'E-25: set shows nothing behind a hidden name', behind);
+    for (const [verb, said] of [['set', set('sk-live-1234.x', 1)], ['unset', unset('sk-live-1234.x')]]) {
+      assert(said.startsWith('<hidden> is not a setting') && !said.includes('sk-live'), `E-25: ${verb} of a key outside the four groups shows no secret`, said);
+    }
+    let inTree = '';
+    try { setSetting({ projectRoot: join(tmp, 'p'), fullPaths: true, userFile, env: {}, layer: 'user', key: 'pr.__proto__.x' }, 2); } catch (e) { inTree = (e as Error).message; }
+    assert(inTree.startsWith('F7 ~/.knowledge-graph/knowledge.json: pr.__proto__ '), 'R-8: the __proto__ line names the user file as the other F lines do, in a linked worktree too', inTree);
+
+    writeFileSync(userFile, JSON.stringify({ agents: { 'launchers.codex': ['x'] } }));
+    const below = lines({ pr: { 'runners.own.x': 1, 'hotfix.y': 1 } }).filter(l => /^F[78] /.test(l));
+    assert(below.length === 0, 'E-26: a dotted name below a group that is not looked into or a retired entry gives nothing', below.join(' / '));
+    writeFileSync(userFile, '{}');
+    assert(lines({ pr: { 'runners.claude.model': 5 } }).every(l => l.startsWith('F5 ')), 'E-6: a dotted old name below pr.runners is not judged', lines({ pr: { 'runners.claude.model': 5 } }).join(' / '));
+    for (const o of [{ pr: { 'remote.x': 1 } }, { pr: { 'gate.requird': 1 } }]) assert(lines(o).length === 1 && lines(o)[0].startsWith(`F7 ${F}: `), `E-26: ${JSON.stringify(o)} is F7`, lines(o).join(' / '));
   }
   {
     const h = await makeGoodPacketCopy({ prefix: 'kg-known-dots-' });
