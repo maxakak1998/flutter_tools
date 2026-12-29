@@ -20,19 +20,29 @@ export interface BareRuleMatch { file: string; line: number; text: string }
 export const OUTPUT_NAMES = ['out', 'err', 'errOut', 'stdout', 'stderr', 'output', 'all', 'text', 'prev'];
 
 const CODE = '[A-Z]\\d+';
+const CHARS = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'];
 /** The six random characters of a temporary folder, printed with something behind the folder and as the last thing of a line. */
 const lines = (names: string[]): string => names.flatMap(n => [`/tmp/kg-x-${n}/work`, `/tmp/kg-x-${n}`]).join('\n');
-const WITHOUT_CODE = lines(['zzzzzz', 'QQQQQQ', '555555', 'zQzQzQ']);
-/** Every code of one or two digits (a rule code has no more) first, in the middle and last, between small letters, capitals and digits. */
-const WITH_CODE = lines(Array.from({ length: 26 * 100 }, (_, i) => String.fromCharCode(65 + Math.floor(i / 100)) + (i % 100))
-  .flatMap(code => ['z', 'Q', '5'].flatMap(c => [0, 2, 6 - code.length].map(at => (c.repeat(at) + code).padEnd(6, c)))));
+/** Folder names that hold no code: one character six times. */
+const WITHOUT_CODE = lines(CHARS.map(c => c.repeat(6)));
+/** Each code first, in the middle and last: one with one digit between each character a name can hold, one with two between one of each kind. */
+const CODES = [...CHARS.slice(26, 52)].flatMap(letter => Array.from({ length: 110 }, (_, i) => [letter, i < 10 ? `${i}` : `${i - 10}`.padStart(2, '0')]));
+/** One text for each code: in a single long one a pattern such as `^[^"]*"` reads to the end from each line. */
+const withCode = (cut: boolean): string[] => CODES.map(([letter, digits]) => lines((digits.length === 1 ? CHARS : ['z', 'Q', '5'])
+  .flatMap(c => [0, 2, 5 - digits.length].flatMap(at => {
+    const [first, last] = [c.repeat(at) + letter, digits + c.repeat(5 - digits.length - at)];
+    return cut ? [first, last] : [first + last];
+  }))));
+const WITH_CODE = withCode(false);
+/** The same names cut in two between the letter and the digit, each part a folder name of its own: what is found here is no code. */
+const CUT_CODE = withCode(true);
 
-/** True when the pattern is a code itself, or finds a code in the random folder names and nothing in those without one. */
+/** True when the pattern is a code itself, or finds something in a line with a random folder name only when the name holds a code. */
 function luckCanAnswer(literal: string): boolean {
   const end = literal.lastIndexOf('/');
   const [source, flags] = [literal.slice(1, end), literal.slice(end + 1)];
-  const re = new RegExp(source, flags.replace(/[gy]/g, ''));
-  return new RegExp(`^${CODE}$`).test(source) || (/[A-Z]\d/i.test(re.exec(WITH_CODE)?.[0] ?? '') && !re.test(WITHOUT_CODE));
+  const re = new RegExp(source, `${flags.replace(/[gym]/g, '')}m`); // m: each line is judged as a text of its own
+  return new RegExp(`^${CODE}$`).test(source) || (!re.test(WITHOUT_CODE) && WITH_CODE.some(t => re.test(t)) && !CUT_CODE.some(t => re.test(t)));
 }
 
 const SEARCH = new RegExp(`\\.(?:includes|indexOf|toContain)\\((['"\`])${CODE}\\1\\)`, 'g');
