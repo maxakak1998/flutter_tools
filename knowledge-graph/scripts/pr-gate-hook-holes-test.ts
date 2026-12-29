@@ -292,8 +292,9 @@ function table(): { line: string; join: string }[] {
   for (const [, line] of MORE_LINES) if (!line.includes('$$(') && !line.includes('echo "a\n') && !line.includes("don't\nEOF)")) rows.push({ join: ';', line });
   for (const [line] of LONE_LINES) rows.push({ join: ';', line: BEHIND + line });
   for (const join of JOINS) for (const line of JOINED.filter(l => l.startsWith(`cat <<< x ${join} `))) rows.push({ join, line });
-  // `git -C "a b"` has no row: the stand-in git writes its first word down
-  for (const [line] of ALONE_LINES) if (!line.startsWith('git -C')) rows.push({ join: ';', line: BEHIND + line });
+  // `git -C "a b"` has no row: the stand-in git writes its first word down; `< <(git push)` has none: bash does not wait for that
+  // process, so the stand-in may write after the row is read
+  for (const [line] of ALONE_LINES) if (!line.startsWith('git -C') && !line.includes('< <(git push) "c"')) rows.push({ join: /&&|\|\|/.test(line) ? '&&' : ';', line: BEHIND + line });
   return rows;
 }
 
@@ -357,6 +358,9 @@ const ALONE_LINES: [string, string[]][] = [
   ['git commit -m "a\n\nCo-Authored-By: C <n@a.com>" && git push', ['commit', 'push']],
   ['git -C "a b" push', ['push']], ['(cd x; git push)', ['push']], ['> log git push', ['push']], ['cat <<X && git push', ['push']], ['# note \\\ngit push', ['push']],
   ['echo "git push"', []], ['# git push', []],
+  ...JOINS.map((j): [string, string[]] => [`git commit -m "a\nb"${j} git push origin "main"`, ['commit', 'push']]),
+  ['git commit -m \'a\nb\' $(git push) \'c\'', ['commit', 'push']], ['git commit -m \'a\nb\' `git push` \'c\'', ['commit', 'push']],
+  ['git commit -m "a\nb" < <(git push) "c"', ['commit', 'push']], ['git commit -m "a\nb #12" && git \\\npush', ['commit', 'push']],
 ];
 
 const count = (l: string[], k: string) => l.filter(x => x === k).length;
@@ -402,6 +406,7 @@ function partG(): void {
   for (const [line, want] of LONE_LINES) is('E-16', BEHIND + line, [want]);
   for (const line of JOINED) is('R-1', line, [line.endsWith('git push') ? 'push' : line.endsWith('1') ? 'merge' : 'commit']);
   for (const [line, want] of ALONE_LINES) is('E-17', BEHIND + line, want);
+  is('E-17', 'x=$(echo $[1<<2]\ngit push\n)', ['push']);
   // R-5 past one line: a `<<` in arithmetic or in a comment opens no text, so the next line is judged
   is('R-5', 'echo $((1 << 2))\ngit push', ['push']);
   is('R-5', '((x = 1 << 2))\ngit push', ['push']);
