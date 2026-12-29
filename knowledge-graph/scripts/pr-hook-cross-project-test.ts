@@ -887,6 +887,17 @@ async function namedFromElsewhere(): Promise<void> {
   r = await run(`cd ${other} && glab mr merge -R acme/app`);
   assert(r.code === 0 && r.lines.length === 0, 'AG R-2, R-4: a merge with -R and no number is judged for the branch checked out there and passes', show(r));
 
+  const unready = (): void => { const x = readPacket(g.dir); x.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' }; writePacket(g.dir, x); };
+  unready();
+  await run(`gh pr ready ${U(1)}`);
+  const want = ready().diff_hash;
+  assert(!!want, 'AG R-2: the project folder writes a ready record with a hash', JSON.stringify(ready()));
+  for (const [dir, label] of away) {
+    unready();
+    r = await run(`cd ${dir} && gh pr ready ${U(1)}`);
+    assert(r.code === 0 && !!ready().at && ready().diff_hash === want, `AG R-2: complete work passes from ${label}, the ready record holds the hash of the branch`, `${show(r)} ${JSON.stringify(ready())} want ${want}`);
+  }
+
   console.error('\n📋 R-3: the address counts before -R');
   r = await run(`gh pr merge ${U(99)} -R acme/other`);
   assert(r.code === 2, "AG R-3: this project's address with -R of another repository is judged", show(r));
@@ -953,6 +964,8 @@ async function namedFromElsewhere(): Promise<void> {
   }
   r = await run(`cd ${b.root} && gh pr merge 99 ; gh pr merge ${U(99)}`);
   assert(r.code === 2 && r.lines.length === 3 && r.lines[0].startsWith('change #99: ') && r.lines[1] === HEAD(b.root) && r.lines[2].startsWith('change #99: '), 'AG E-4: one line with a merge for each project: two answers, B\'s under its head line', show(r));
+  r = await run(`cd ${b.root} && gh pr merge ${U(99, 'other')} -R acme/app`);
+  assert(judgedByB(r) && r.code === 0 && r.lines.length === 2 && r.lines[1].startsWith('kg-pr-gate: not gated: '), "AG R-3: in B's folder another repository's address with -R of this one is B's to judge", show(r));
   editShared(b.root, s => { s.pr.remote = 'up'; });
   gitc(b.root, 'remote', 'add', 'up', 'git@github.com:acme/app.git');
   r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
@@ -960,6 +973,12 @@ async function namedFromElsewhere(): Promise<void> {
   editShared(b.root, s => { s.pr.remote = 'origin'; });
   r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
   assert(r.code === 2 && !judgedByB(r), "AG E-6: another remote of B that is not its pr.remote does not count: this project judges", show(r));
+  editShared(b.root, s => { s.pr.remote = 'nowhere'; });
+  gitc(b.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  r = await run(`cd ${b.root} && gh pr merge ${U(99)}`);
+  assert(same(r, await run(`gh pr merge ${U(99)}`)) && r.code === 2, 'AG R-7, E-6: a copy whose pr.remote does not exist is no second clone: this project judges and refuses', show(r));
+  editShared(b.root, s => { s.pr.remote = 'origin'; });
+  gitc(b.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/b.git');
   {
     const c = await makeGoodPacketCopy({ prefix: 'kg-nm3-' });
     cleanups.push(() => c.cleanup());
@@ -1011,6 +1030,23 @@ async function namedFromElsewhere(): Promise<void> {
   assert(r.code === 2 && r.lines.some(l => l.startsWith('S2 ')), 'AG R-6: a push in another repository does not stand for a push of this branch', show(r));
   r = await run(`cd ${other} && glab mr create -R acme/app -s ${g.branch} --fill`);
   assert(r.code === 2 && r.lines.some(l => l.startsWith('S2 ')), 'AG R-6: nor does a command that pushes by itself from there', show(r));
+  const plain = realpathSync(mkdtempSync(join(tmpdir(), 'kg-nm-copy-'))); trash(plain);
+  spawnSync('git', ['clone', '-q', g.root, plain]);
+  rmSync(join(plain, '.knowledge-graph'), { recursive: true, force: true });
+  gitc(plain, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  const twin = await makeGoodPacketCopy({ prefix: 'kg-nm5-' });
+  cleanups.push(() => twin.cleanup());
+  gitc(twin.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  const merge = `cd ${g.root} && gh pr merge ${U(1)}`;
+  const unpushed = (x: { code: number; lines: string[] }): boolean => x.code === 2 && x.lines.some(l => l.startsWith('S2 '));
+  for (const [dir, label] of [[plain, 'a copy that is no kg project'], [twin.root, 'a copy that is a kg project']] as const) {
+    r = await run(`cd ${dir} && git push origin ${g.branch} ; ${merge}`);
+    assert(unpushed(r), `AG R-6: a push in ${label} with the same remote does not stand for a push of this branch`, show(r));
+  }
+  r = await run(`cd ${plain} && glab mr create -R acme/app -s ${g.branch} --fill`);
+  assert(unpushed(r), 'AG R-6: nor does a command that pushes by itself from a copy that is no kg project', show(r));
+  r = await run(`git push origin ${g.branch} ; ${merge}`);
+  assert(!unpushed(r), "AG R-6: a push in this project's folder on the same line does count", show(r));
 }
 
 async function main(): Promise<void> {
