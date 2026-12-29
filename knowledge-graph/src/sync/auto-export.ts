@@ -224,7 +224,7 @@ export function createAutoExporter(
         if (held.has(sid)) { pendingExports.add(chunkId); continue; }
         const out = await exportChunkToFile(chunk, syncDir, { base, stamps });
         if (out === 'written') { touched.push(chunkRelPath(sid)); exportedCount++; failures.delete(sid); }
-        else if (out === 'unchanged') failures.delete(sid);
+        else if (out === 'unchanged' || out === 'refused_empty') failures.delete(sid);
         else if (out === 'refused_marker') { pendingExports.add(chunkId); markers.push(chunkRelPath(sid)); }
       } catch (e) {
         // Spec 6: never dropped; kept queued (and so protected from the import's delete pass) and reported.

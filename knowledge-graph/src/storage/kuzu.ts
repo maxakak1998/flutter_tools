@@ -1,19 +1,15 @@
-import { Database, Connection, PreparedStatement, QueryResult } from 'kuzu';
-import { mkdirSync } from 'fs';
+import type { Connection, PreparedStatement, QueryResult } from 'kuzu';
+import { AsyncLocalStorage } from 'async_hooks';
+import { existsSync, mkdirSync, statSync } from 'fs';
 import { dirname } from 'path';
-import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log } from '../types.js';
+import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log, logError } from '../types.js';
 import { IStorage } from './interface.js';
+import { CompactDeps, CompactResult, KuzuHandle, RepairRunningError, closeDatabase, compactDatabase, finishSwap, openDatabase, writeRepairMark } from './compact.js';
 
 const STMT_CACHE_MAX = 256;
 const CHECKPOINT_EVERY_WRITES = 100;
 const CLOSE_DRAIN_TIMEOUT_MS = 10_000;
 const WRITE_CYPHER = /\b(CREATE|SET|DELETE|MERGE|COPY)\b/;
-const DEFAULT_BUFFER_POOL_MB = 1024;
-
-function bufferPoolBytes(): number {
-  const mb = parseInt(process.env.KG_KUZU_BUFFER_MB || '', 10);
-  return (Number.isFinite(mb) && mb > 0 ? mb : DEFAULT_BUFFER_POOL_MB) * 1024 * 1024;
-}
 
 // Connection.query/execute resolve to an array when the cypher holds several statements.
 type QueryOutput = QueryResult | QueryResult[];
@@ -33,6 +29,14 @@ async function readAndClose(out: QueryOutput): Promise<Record<string, unknown>[]
   } finally {
     closeResults(out);
   }
+}
+
+/** The database did not open again after a failed save. A caller that answers empty on an error passes this one on. */
+class NotOpenError extends Error {}
+
+/** No `catch` of the store hides these two from its caller. */
+function passOn(e: unknown): void {
+  if (e instanceof NotOpenError || e instanceof RepairRunningError) throw e;
 }
 
 interface SavedRelation {
@@ -58,16 +62,21 @@ export function asDoubleList(v: number[]): number[] {
 }
 
 export class KuzuStorage implements IStorage {
-  private db: Database | null = null;
+  private handle: KuzuHandle | null = null;
   private conn: Connection | null = null;
   private stmtCache = new Map<string, PreparedStatement>();
   private writesSinceCheckpoint = 0;
-  private checkpointing = false;
+  /** A save, the repair after a failed one, a new open or a transaction: other statements wait for it. */
+  private gate: Promise<void> | null = null;
+  /** The open after a failed save threw: the next statement tries again. */
+  private broken = false;
+  /** Set for the statements of the running transaction: they do not wait at its own gate. */
+  private readonly inTransaction = new AsyncLocalStorage<true>();
   private inflight = 0;
   private closing = false;
   readonly dbPath: string;
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, private readonly opts: { drainTimeoutMs?: number; deps?: CompactDeps } = {}) {
     this.dbPath = dbPath;
   }
 
@@ -75,34 +84,162 @@ export class KuzuStorage implements IStorage {
     // Create parent directory (KuzuDB manages the DB directory itself)
     const parentDir = dirname(this.dbPath);
     mkdirSync(parentDir, { recursive: true });
-    // Kuzu's default buffer pool is 80% of physical RAM, which a long-lived daemon
-    // will happily fill. Cap it; the DB itself is a few hundred MB.
-    this.db = new Database(this.dbPath, bufferPoolBytes());
-    await this.db.init();
-    this.conn = new Connection(this.db);
-    await this.conn.init();
-
-    // Load vector extension
-    await this.run('INSTALL vector');
-    await this.run('LOAD EXTENSION vector');
+    await this.open();
+    // A log that is here at the start may belong to a save that failed in close(), which no rebuild followed: the first
+    // change saves, and a failure there is repaired. Not in open(): a repair uses that one.
+    const wal = `${this.dbPath}.wal`;
+    if (existsSync(wal) && statSync(wal).size > 0) this.writesSinceCheckpoint = CHECKPOINT_EVERY_WRITES - 1;
 
     await this.createSchema();
     await this.createIndices();
     log('KuzuStorage initialized at', this.dbPath);
   }
 
+  private async open(): Promise<void> {
+    await finishSwap(this.dbPath, this.opts.deps?.step);
+    await this.opts.deps?.step?.('open');
+    this.handle = await openDatabase(this.dbPath);
+    this.conn = this.handle.conn;
+  }
+
+  private async closeHandle(): Promise<void> {
+    this.stmtCache.clear();
+    const handle = this.handle;
+    this.handle = null;
+    this.conn = null;
+    await closeDatabase(handle);
+  }
+
   /**
    * Every native call goes through here. Closing the Database while a query is still
    * running on the libuv pool segfaults inside TransactionManager, so close() refuses
-   * new work and waits for this counter to drain.
+   * new work and waits for this counter to drain. A save runs alone: while `gate` is
+   * set no statement starts.
    */
   private async guarded<T>(fn: (conn: Connection) => Promise<T>): Promise<T> {
-    if (!this.conn || this.closing) throw new Error(this.closing ? 'Storage is closing' : 'Connection not initialized');
+    // no await between the last check and the count: a save must not start in between
+    while (!this.inTransaction.getStore() && !this.free()) await this.turn();
     this.inflight++;
     try {
-      return await fn(this.conn);
+      return await fn(this.conn!);
     } finally {
       this.inflight--;
+    }
+  }
+
+  /** A statement may start: no gate, not closing, the database open. */
+  private free(): boolean {
+    return !this.gate && !this.closing && this.conn !== null;
+  }
+
+  /** Waits for what keeps a statement from starting, or throws; the caller then looks again. */
+  private async turn(): Promise<void> {
+    if (this.gate) return this.gate;
+    if (this.closing) throw new Error('Storage is closing');
+    if (!this.broken) throw new Error('Connection not initialized');
+    return this.alone(() => this.reopen());
+  }
+
+  /**
+   * Runs the statements of `job` in one transaction, alone like a save: all of them take effect or none does, also when
+   * the process dies between two of them. A save that comes due meanwhile starts after the end.
+   */
+  private async transaction(job: () => Promise<void>): Promise<void> {
+    while (!this.free()) await this.turn();
+    let failed: { error: unknown } | undefined;
+    await this.alone(async () => {
+      // a statement that still runs on this connection would be part of the transaction: it ends first
+      while (!(await this.drain())) log(`KuzuStorage: a transaction waits for ${this.inflight} running queries`);
+      const statement = async (cypher: string): Promise<void> => closeResults(await this.conn!.query(cypher));
+      try {
+        await statement('BEGIN TRANSACTION');
+        await this.inTransaction.run(true, job);
+        await statement('COMMIT');
+      } catch (error) {
+        failed = { error };
+        try { await statement('ROLLBACK'); }
+        catch {
+          // the engine gave the transaction up, or can not end it: a new open holds only what was committed
+          await this.closeHandle();
+          await this.reopen();
+        }
+      }
+    });
+    this.saveWhenDue();
+    if (failed) throw failed.error;
+  }
+
+  /** Runs `job` with the gate closed; the statements that wait get its error. */
+  private alone(job: () => Promise<void>): Promise<void> {
+    const done = job().finally(() => { this.gate = null; });
+    this.gate = done;
+    return done;
+  }
+
+  /** Waits until no statement runs; false when some still do after the wait. */
+  private async drain(): Promise<boolean> {
+    const deadline = Date.now() + (this.opts.drainTimeoutMs ?? CLOSE_DRAIN_TIMEOUT_MS);
+    while (this.inflight > 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return this.inflight === 0;
+  }
+
+  private async save(): Promise<void> {
+    this.writesSinceCheckpoint = 0;
+    if (!(await this.drain()) || !this.conn) return;   // left out: the next one comes after as many changes again
+    try {
+      closeResults(await this.conn.query('CHECKPOINT'));
+    } catch (e: unknown) {
+      logError('KuzuStorage: checkpoint failed:', e instanceof Error ? e.message : String(e));
+      await this.repair();
+    }
+  }
+
+  /**
+   * After a failed save the open Database holds an emptied column, and nothing more is asked of it: it is closed
+   * (no save, see openDatabase), the file is rebuilt from what the disk holds, and opened again.
+   */
+  private async repair(): Promise<void> {
+    const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+    const notRebuilt = (why: string): void => logError(`KuzuStorage: database not rebuilt: ${why.replace(/^not compacted: /, '')}`);
+    // written while this process still holds the file's lock; without it no rebuild, another process could open the file
+    let release = (): void => {};
+    let marked = true;
+    try { release = writeRepairMark(this.dbPath); }
+    catch (e: unknown) { marked = false; notRebuilt(reason(e)); }
+    try {
+      await this.closeHandle();
+      const mb = (n: number): string => (n / 1048576).toFixed(1);
+      const rebuilt = (from: number, to: number): string => `KuzuStorage: database rebuilt after a failed checkpoint: ${mb(from)} MB -> ${mb(to)} MB`;
+      /** A rebuild that failed behind its swap mark: the open below finishes the swap. */
+      let swap: { oldBytes: number; reason: string } | null = null;
+      if (marked) {
+        // also a rebuild whose own clean-up throws is followed by the open
+        const res = await compactDatabase(this.dbPath, this.opts.deps).catch((e: unknown): CompactResult => ({ ok: false, reason: reason(e) }));
+        if (res.ok) logError(rebuilt(res.oldBytes, res.newBytes));
+        else if (res.pending) swap = { oldBytes: res.pending.oldBytes, reason: res.reason.replace(/^not compacted: /, '') };
+        else notRebuilt(res.reason);
+      }
+      try {
+        await this.reopen();
+      } catch (e: unknown) {
+        if (swap) notRebuilt(`the swap is not finished, the next open finishes it: ${swap.reason}`);
+        throw e;
+      }
+      if (swap) logError(`${rebuilt(swap.oldBytes, statSync(this.dbPath).size)} (a step after the swap mark failed, the open finished the swap: ${swap.reason})`);
+    } finally {
+      release();
+    }
+  }
+
+  private async reopen(): Promise<void> {
+    try {
+      await this.open();
+      this.broken = false;
+    } catch (e: unknown) {
+      this.broken = true;
+      throw new NotOpenError(`the database could not be opened again after a failed save: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -138,17 +275,19 @@ export class KuzuStorage implements IStorage {
 
   /**
    * Each committed write transaction keeps ~40 KB of native memory until the next
-   * checkpoint, and the WAL-size auto-checkpoint rarely fires for small writes, so a
-   * long-lived daemon grows by tens of GB. Checkpoint explicitly every N writes.
+   * checkpoint, and the engine saves only when kg says so (openDatabase), so a
+   * long-lived daemon grows by tens of GB without this. Checkpoint explicitly every N writes.
    */
   private noteWrite(cypher: string): void {
     if (!WRITE_CYPHER.test(cypher)) return;
-    if (++this.writesSinceCheckpoint < CHECKPOINT_EVERY_WRITES || this.checkpointing || this.closing) return;
-    this.checkpointing = true;
-    this.writesSinceCheckpoint = 0;
-    this.guarded(async (conn) => closeResults(await conn.query('CHECKPOINT')))
-      .catch((e: unknown) => log('KuzuStorage: checkpoint failed:', e instanceof Error ? e.message : String(e)))
-      .finally(() => { this.checkpointing = false; });
+    this.writesSinceCheckpoint++;
+    this.saveWhenDue();
+  }
+
+  private saveWhenDue(): void {
+    if (this.writesSinceCheckpoint < CHECKPOINT_EVERY_WRITES || this.gate || this.closing) return;
+    // a failed open is reported to the statements that wait; the call that set the save off has its answer already
+    this.alone(() => this.save()).catch((e: unknown) => logError('KuzuStorage:', e instanceof Error ? e.message : String(e)));
   }
 
   /** Prepare once per distinct cypher string; LRU-bounded so interpolated queries cannot grow it forever. */
@@ -305,7 +444,8 @@ export class KuzuStorage implements IStorage {
       await this.run(
         "CALL CREATE_VECTOR_INDEX('Chunk', 'chunk_embedding_idx', 'embedding', metric := 'cosine')",
       );
-    } catch {
+    } catch (e) {
+      passOn(e);
       // Index may already exist
     }
   }
@@ -400,61 +540,8 @@ export class KuzuStorage implements IStorage {
     const hasEmbeddingUpdate = updates.embedding !== undefined;
 
     if (hasEmbeddingUpdate) {
-      // KuzuDB does not allow SET on vector-indexed columns.
-      // Workaround: save relations, delete node, re-insert, restore relations.
-      const existing = await this.getChunk(id);
-      if (!existing) throw new Error(`Chunk not found: ${id}`);
-
-      const merged: StoredChunk = {
-        ...existing,
-        ...updates,
-        id, // preserve original ID
-        updated_at: new Date().toISOString(),
-      };
-
-      // Save all relationships before deleting the node
-      const savedRelations = await this.saveChunkRelations(id);
-
-      // Delete the old node (DETACH removes relationships too)
-      await this.deleteChunk(id);
-
-      // Re-insert with merged data
-      await this.createChunk({
-        id: merged.id,
-        sync_id: merged.sync_id,
-        content: merged.content,
-        summary: merged.summary,
-        embedding: merged.embedding,
-        source: merged.source,
-        category: merged.category,
-        domain: merged.domain,
-        importance: merged.importance,
-        layer: merged.layer,
-        keywords: merged.keywords,
-        entities: merged.entities,
-        tags: merged.tags,
-        issue_ref: merged.issue_ref,
-        issue_status: merged.issue_status,
-        issue_priority: merged.issue_priority,
-        blocked_by: merged.blocked_by,
-        attachment_refs: merged.attachment_refs,
-        issue_approval: merged.issue_approval,
-        bead_links: merged.bead_links,
-        verdicts: merged.verdicts,
-        sync_extra: merged.sync_extra,
-        created_at: existing.created_at,
-        updated_at: merged.updated_at,
-        version: merged.version,
-        confidence: merged.confidence,
-        validation_count: merged.validation_count,
-        refutation_count: merged.refutation_count,
-        last_validated_at: merged.last_validated_at,
-        lifecycle: merged.lifecycle,
-        access_count: merged.access_count,
-      });
-
-      // Restore saved relationships
-      await this.restoreChunkRelations(id, savedRelations);
+      // the note is removed and stored again in several statements
+      await this.transaction(() => this.replaceChunk(id, updates));
     } else {
       // No embedding update — safe to use SET directly
       const setClauses: string[] = ['c.updated_at = $updated_at'];
@@ -576,6 +663,64 @@ export class KuzuStorage implements IStorage {
         params,
       );
     }
+  }
+
+  private async replaceChunk(id: string, updates: Partial<StoredChunk>): Promise<void> {
+    // KuzuDB does not allow SET on vector-indexed columns.
+    // Workaround: save relations, delete node, re-insert, restore relations.
+    const existing = await this.getChunk(id);
+    if (!existing) throw new Error(`Chunk not found: ${id}`);
+
+    const merged: StoredChunk = {
+      ...existing,
+      ...updates,
+      id, // preserve original ID
+      updated_at: new Date().toISOString(),
+    };
+
+    // Save all relationships before deleting the node
+    const savedRelations = await this.saveChunkRelations(id);
+
+    // Delete the old node (DETACH removes relationships too)
+    await this.deleteChunk(id);
+
+    // Re-insert with merged data
+    await this.createChunk({
+      id: merged.id,
+      sync_id: merged.sync_id,
+      content: merged.content,
+      summary: merged.summary,
+      embedding: merged.embedding,
+      source: merged.source,
+      category: merged.category,
+      domain: merged.domain,
+      importance: merged.importance,
+      layer: merged.layer,
+      keywords: merged.keywords,
+      entities: merged.entities,
+      tags: merged.tags,
+      issue_ref: merged.issue_ref,
+      issue_status: merged.issue_status,
+      issue_priority: merged.issue_priority,
+      blocked_by: merged.blocked_by,
+      attachment_refs: merged.attachment_refs,
+      issue_approval: merged.issue_approval,
+      bead_links: merged.bead_links,
+      verdicts: merged.verdicts,
+      sync_extra: merged.sync_extra,
+      created_at: existing.created_at,
+      updated_at: merged.updated_at,
+      version: merged.version,
+      confidence: merged.confidence,
+      validation_count: merged.validation_count,
+      refutation_count: merged.refutation_count,
+      last_validated_at: merged.last_validated_at,
+      lifecycle: merged.lifecycle,
+      access_count: merged.access_count,
+    });
+
+    // Restore saved relationships
+    await this.restoreChunkRelations(id, savedRelations);
   }
 
   async deleteChunk(id: string): Promise<void> {
@@ -707,6 +852,7 @@ export class KuzuStorage implements IStorage {
         { id: chunkId },
       );
     } catch (e) {
+      passOn(e);
       log('deleteAutoRelations outgoing failed:', e);
     }
     try {
@@ -717,6 +863,7 @@ export class KuzuStorage implements IStorage {
         { id: chunkId },
       );
     } catch (e) {
+      passOn(e);
       log('deleteAutoRelations incoming failed:', e);
     }
   }
@@ -746,62 +893,54 @@ export class KuzuStorage implements IStorage {
 
     for (const { type, propCols } of chunkRelTypes) {
       const returnCols = ['t.id AS target_id', ...propCols].join(', ');
-      try {
-        const rows = await this.queryParams(
-          `MATCH (c:Chunk)-[r:${type}]->(t:Chunk) WHERE c.id = $id RETURN ${returnCols}`,
-          { id: chunkId },
-        );
-        for (const row of rows) {
-          const props: Record<string, string> = {};
-          if (row['auto_created']) {
-            props['auto_created'] = row['auto_created'] as string;
-          }
-          if (row['reason']) {
-            props['reason'] = row['reason'] as string;
-          }
-          if (row['description']) {
-            props['description'] = row['description'] as string;
-          }
-          saved.push({
-            relType: type,
-            direction: 'outgoing',
-            otherId: row['target_id'] as string,
-            props: Object.keys(props).length > 0 ? props : undefined,
-          });
+      const rows = await this.queryParams(
+        `MATCH (c:Chunk)-[r:${type}]->(t:Chunk) WHERE c.id = $id RETURN ${returnCols}`,
+        { id: chunkId },
+      );
+      for (const row of rows) {
+        const props: Record<string, string> = {};
+        if (row['auto_created']) {
+          props['auto_created'] = row['auto_created'] as string;
         }
-      } catch {
-        // Relation type may not exist yet
+        if (row['reason']) {
+          props['reason'] = row['reason'] as string;
+        }
+        if (row['description']) {
+          props['description'] = row['description'] as string;
+        }
+        saved.push({
+          relType: type,
+          direction: 'outgoing',
+          otherId: row['target_id'] as string,
+          props: Object.keys(props).length > 0 ? props : undefined,
+        });
       }
     }
 
     // Chunk → Chunk (incoming)
     for (const { type, propCols } of chunkRelTypes) {
       const returnCols = ['s.id AS source_id', ...propCols].join(', ');
-      try {
-        const rows = await this.queryParams(
-          `MATCH (s:Chunk)-[r:${type}]->(c:Chunk) WHERE c.id = $id RETURN ${returnCols}`,
-          { id: chunkId },
-        );
-        for (const row of rows) {
-          const props: Record<string, string> = {};
-          if (row['auto_created']) {
-            props['auto_created'] = row['auto_created'] as string;
-          }
-          if (row['reason']) {
-            props['reason'] = row['reason'] as string;
-          }
-          if (row['description']) {
-            props['description'] = row['description'] as string;
-          }
-          saved.push({
-            relType: type,
-            direction: 'incoming',
-            otherId: row['source_id'] as string,
-            props: Object.keys(props).length > 0 ? props : undefined,
-          });
+      const rows = await this.queryParams(
+        `MATCH (s:Chunk)-[r:${type}]->(c:Chunk) WHERE c.id = $id RETURN ${returnCols}`,
+        { id: chunkId },
+      );
+      for (const row of rows) {
+        const props: Record<string, string> = {};
+        if (row['auto_created']) {
+          props['auto_created'] = row['auto_created'] as string;
         }
-      } catch {
-        // Relation type may not exist yet
+        if (row['reason']) {
+          props['reason'] = row['reason'] as string;
+        }
+        if (row['description']) {
+          props['description'] = row['description'] as string;
+        }
+        saved.push({
+          relType: type,
+          direction: 'incoming',
+          otherId: row['source_id'] as string,
+          props: Object.keys(props).length > 0 ? props : undefined,
+        });
       }
     }
 
@@ -811,14 +950,10 @@ export class KuzuStorage implements IStorage {
   /** Restore previously saved relations after re-creating a chunk node. */
   private async restoreChunkRelations(chunkId: string, relations: SavedRelation[]): Promise<void> {
     for (const rel of relations) {
-      try {
-        if (rel.direction === 'outgoing') {
-          await this.createRelation(chunkId, rel.otherId, rel.relType, rel.props);
-        } else {
-          await this.createRelation(rel.otherId, chunkId, rel.relType, rel.props);
-        }
-      } catch (e) {
-        log('Restore relation failed:', rel.relType, rel.direction, rel.otherId, ':', e);
+      if (rel.direction === 'outgoing') {
+        await this.createRelation(chunkId, rel.otherId, rel.relType, rel.props);
+      } else {
+        await this.createRelation(rel.otherId, chunkId, rel.relType, rel.props);
       }
     }
   }
@@ -985,7 +1120,8 @@ export class KuzuStorage implements IStorage {
             auto_created: hasAutoProp ? (row['auto_created'] as string) === 'true' : undefined,
           });
         }
-      } catch {
+      } catch (e) {
+        passOn(e);
         // Table may not have edges yet
       }
     }
@@ -1003,7 +1139,8 @@ export class KuzuStorage implements IStorage {
       try {
         const [row] = await this.query(`MATCH (a:Chunk)-[r:${type}]->(b:Chunk) RETURN count(r) AS cnt`);
         totalEdges += Number(row?.['cnt'] ?? 0);
-      } catch {
+      } catch (e) {
+        passOn(e);
         // Table may be empty
       }
     }
@@ -1035,20 +1172,17 @@ export class KuzuStorage implements IStorage {
 
   async close(): Promise<void> {
     this.closing = true;
-    const deadline = Date.now() + CLOSE_DRAIN_TIMEOUT_MS;
-    while (this.inflight > 0 && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 25));
+    // a save or a repair ends first; its error went to the statements that waited for it
+    while (this.gate) await this.gate.catch(() => {});
+    const idle = await this.drain();
+    if (!idle) log(`KuzuStorage: closing with ${this.inflight} queries still running`);
+    if (idle && this.conn) {
+      // the engine saves nothing in close(); a save that fails here leaves the file and its log for the next open
+      try { closeResults(await this.conn.query('CHECKPOINT')); }
+      catch (e: unknown) { logError('KuzuStorage: checkpoint failed:', e instanceof Error ? e.message : String(e)); }
     }
-    if (this.inflight > 0) log(`KuzuStorage: closing with ${this.inflight} queries still running`);
-    this.stmtCache.clear();
-    if (this.conn) {
-      await this.conn.close();
-      this.conn = null;
-    }
-    if (this.db) {
-      await this.db.close();
-      this.db = null;
-    }
+    this.broken = false;
+    await this.closeHandle();
     log('KuzuStorage closed');
   }
 

@@ -594,12 +594,21 @@ export function setFileLogger(logger: typeof _fileLogger): void {
   _fileLogger = logger;
 }
 
-export function log(...args: unknown[]): void {
+function write(level: number, args: unknown[]): void {
   console.error('[knowledge-graph]', ...args);
   if (_fileLogger) {
     const msg = args.map(a =>
       typeof a === 'string' ? a : (a instanceof Error ? a.stack ?? a.message : JSON.stringify(a))
     ).join(' ');
-    _fileLogger.write(1, 'general', msg);
+    _fileLogger.write(level, 'general', msg);
   }
+}
+
+export function log(...args: unknown[]): void {
+  write(1, args);   // info
+}
+
+/** A line each value of `logging.level` keeps in the log file. */
+export function logError(...args: unknown[]): void {
+  write(3, args);   // error
 }

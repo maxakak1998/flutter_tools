@@ -1,0 +1,17 @@
+id: D002
+title: "Only kg saves the database, and a failed save rebuilds it"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "KuzuDB 0.11.3 (archived upstream): a CHECKPOINT that throws leaves the open Database with an emptied column, which the next save or close() writes. It throws because each save after a changed text writes the text column of all rows again and gives nothing back, until the column does not fit in the buffer pool."
+options:
+  - {id: A, summary: "A larger buffer pool", pros: ["one number"], cons: ["the file keeps growing, the save fails later"]}
+  - {id: B, summary: "Check the texts after a save", pros: ["small"], cons: ["the loss is on the disk already"]}
+  - {id: C, summary: "Clean the file in place with ALTER (add, drop, rename the column)", pros: ["no second file"], cons: ["the engine crashes (segmentation fault)"]}
+  - {id: D, summary: "Turn the engine's own saves off; after a failed save close without a save, rebuild from the file and its log, swap under a mark, open again", pros: ["no text is lost and the file shrinks"], cons: ["statements wait for the rebuild","disk space for a second file and a backup"]}
+chosen: D
+consequences: ["One function opens a Kuzu database, with force_checkpoint_on_close and auto_checkpoint off","A save runs alone","A log that is there at the start makes the first change start a save","The rebuild imports with one thread and compares every row","A link row is a link whose two notes exist; the engine's counter is not used","A note is replaced in one transaction, alone like a save","A repair mark keeps every other kg process off the database while the engine lock is free"]
+evidence: ["scripts/checkpoint-loss-test.ts"]
+supersedes: null
+superseded_by: null

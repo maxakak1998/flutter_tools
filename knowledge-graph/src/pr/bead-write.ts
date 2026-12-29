@@ -11,6 +11,7 @@ import { ensureDaemon } from '../daemon-manager.js';
 import { ISSUE_DESCRIPTION_MAX, descriptionCapLine } from '../issue-cap.js';
 import { splitEpicTitle, titleForm, missingTitle } from './agent-review.js';
 import type { RolesFile } from './templates.js';
+import { daemonLimit } from '../links/daemon-limit.js';
 
 export const BEAD_WRITE_USAGE = 'usage: kg change bead write <ref> --file F --version N | kg change bead write --new --file F [--priority p0|p1|p2|p3] [--session ID] (the file starts with its title line, as the Epic template says; a write to an existing bead names the version its text is based on with --version N)';
 const PRIORITIES = ['p0', 'p1', 'p2', 'p3'];
@@ -70,7 +71,7 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method, params: { ...params, client_session_id: o.sessionId }, id: 1 }),
-      signal: AbortSignal.timeout(60_000),
+      signal: daemonLimit(o.project, 60_000),
     });
     const reply = await res.json() as { result?: T; error?: { message?: string } };
     if (reply.error) throw new DaemonRefusal(reply.error.message ?? `${method} failed`);

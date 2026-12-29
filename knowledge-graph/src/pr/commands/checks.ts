@@ -9,6 +9,7 @@ import { currentBranch } from '../packet-store.js';
 import { getSetting } from '../settings.js';
 import { errorResult } from '../validation-rules.js';
 import { EXIT, out, err, startDir, UsageError, parseFlags, stepsAfter, type Handler } from './shared.js';
+import { keepPlainLimits } from '../../links/daemon-limit.js';
 
 /** The hook entry's fallback when its input holds no `cwd`: the session's project dir, else the cwd. */
 function hookStartDir(): string {
@@ -41,6 +42,7 @@ export const commands: Record<string, Handler> = {
   gate: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', branch: 'string', hook: 'bool', json: 'bool', 'no-handoff': 'bool' });
     if (flags.hook) {
+      keepPlainLimits();   // the commit check is judged now, from the shared folder when the daemon repairs its database
       // Hook mode (spec 9.4): JSON on stdin; only exit 0 (run) or 2 (block); lines on stderr.
       try {
         let raw = '';

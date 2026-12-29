@@ -65,6 +65,7 @@ Does not:
 | id | title | status | global |
 |---|---|---|---|
 | [D001](decisions/D001-one-storage-interface-two-engines.yaml) | One storage interface, two engines | PROPOSED |  |
+| [D002](decisions/D002-only-kg-saves-the-database-and-a-failed-save-rebuilds-it.yaml) | Only kg saves the database, and a failed save rebuilds it | PROPOSED |  |
 
 ## Diagrams
 

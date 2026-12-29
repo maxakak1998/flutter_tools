@@ -9,6 +9,7 @@ import { discoverProject, type ProjectInfo } from '../project.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
 import { EXIT, UsageError, err, out, parseFlags, startDir } from '../pr/cli.js';
 import { healthyDaemonUrl } from '../pr/bead.js';
+import { daemonLimit } from './daemon-limit.js';
 import { git } from '../pr/diff-hash.js';
 import { BEAD_RELATIONS, briefsFromSync } from './bead-links.js';
 import { computeRelated, type RelatedBase, type RelatedResult } from './related.js';
@@ -46,11 +47,11 @@ export function parseLinksArgs(args: string[]): LinksArgs {
   return a;
 }
 
-export async function daemonRpc(url: string, method: string, params: Record<string, unknown>, sessionId: string): Promise<unknown> {
+export async function daemonRpc(url: string, method: string, params: Record<string, unknown>, sessionId: string, project: ProjectInfo): Promise<unknown> {
   const res = await fetch(`${url}/rpc`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', method, params: { ...params, client_session_id: sessionId }, id: 1 }),
-    signal: AbortSignal.timeout(15000),
+    signal: daemonLimit(project, 15000),
   });
   const body = await res.json() as { result?: unknown; error?: { message?: string } };
   if (body.error) throw new Error(body.error.message ?? `${method} failed`);
@@ -65,7 +66,7 @@ export async function relatedBase(project: ProjectInfo, ref: string | undefined,
       let root = sessionId;
       try { root = resolveRoot(sessionId); } catch { /* the id itself */ }
       try {
-        return await daemonRpc(url, 'issue_related', { issue_ref: ref ?? '', text: more.text ?? '', chunk_id: more.chunkId ?? '', with_meaning: true, session_id: root }, sessionId) as RelatedBase;
+        return await daemonRpc(url, 'issue_related', { issue_ref: ref ?? '', text: more.text ?? '', chunk_id: more.chunkId ?? '', with_meaning: true, session_id: root }, sessionId, project) as RelatedBase;
       } catch (e) {
         if (/not found/i.test((e as Error).message)) throw new UsageError((e as Error).message);
         // any other daemon failure: fall back to the sync folder
@@ -129,7 +130,7 @@ export async function runConfirm(o: ConfirmOptions): Promise<string> {
   if (o.relation === 'rejected' && !o.note.trim()) throw new UsageError('a rejected link needs --note (the reason)');
   const url = await healthyDaemonUrl(project);
   if (!url) throw new UsageError('no running daemon for this project (kg links confirm never starts one) | fix: open a Claude Code session in this project, then run the command again');
-  const r = await daemonRpc(url, 'issue_relate', { issue_ref: o.ref, other_ref: o.other, relation: o.relation, note: o.note, by: o.by, session_id: o.sessionId }, o.sessionId) as { stored_on: string };
+  const r = await daemonRpc(url, 'issue_relate', { issue_ref: o.ref, other_ref: o.other, relation: o.relation, note: o.note, by: o.by, session_id: o.sessionId }, o.sessionId, project) as { stored_on: string };
   return `recorded: ${o.ref} ${o.relation} ${o.other}, confirmed by ${o.by} (stored on ${r.stored_on}; its sync file is written within seconds)`;
 }
 

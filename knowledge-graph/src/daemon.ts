@@ -14,7 +14,7 @@ import { createCore, CoreComponents } from './core.js';
 import { parseRpcRequest, formatResult, formatError } from './rpc.js';
 import { startupAnswer, IMPORTING_ERROR_CODE, type ImportProgress } from './import-progress.js';
 import { KnowledgeConfig } from './config.js';
-import { log, setFileLogger, DAEMON_SHUTTING_DOWN_MESSAGE, type DomainStatsCache } from './types.js';
+import { log, logError, setFileLogger, DAEMON_SHUTTING_DOWN_MESSAGE, type DomainStatsCache } from './types.js';
 import { FileLogger, parseLogLevel } from './logger.js';
 import { randomUUID } from 'crypto';
 import { createCacheManager } from './cache.js';
@@ -96,15 +96,24 @@ async function daemonMain(): Promise<void> {
     process.exit(1);
   }
 
-  // A `kg compact` rebuild holds the database file: start nothing that would open it (item 56). The line goes to the log too.
+  const config: KnowledgeConfig = JSON.parse(configJson);
+
+  // The log file is open before anything opens the database: a daemon's stderr goes nowhere, so a failed save and its
+  // repair during the start are seen here only.
+  const fileLogger = new FileLogger(join(kgDir, 'logs'), {
+    maxBytes: config.logging.maxFileSize,
+    maxFiles: config.logging.maxFiles,
+    minLevel: parseLogLevel(config.logging.level),
+  });
+  fileLogger.init();
+  setFileLogger(fileLogger);
+
+  // A `kg compact` rebuild holds the database file: start nothing that would open it (item 56).
   const compacting = compactMarkLine(kgDir);
   if (compacting) {
-    log(compacting);
-    try { const l = new FileLogger(join(kgDir, 'logs')); l.init(); l.info('daemon', compacting); } catch { /* the exit below still says it */ }
+    logError(compacting);
     process.exit(1);
   }
-
-  const config: KnowledgeConfig = JSON.parse(configJson);
   // Project name = basename of the dir containing .knowledge-graph — used as the
   // kg beads issue-ref prefix (e.g. "upcoz-mobile" → "upcozm-a3f9").
   const projectName = basename(dirname(kgDir));
@@ -112,11 +121,13 @@ async function daemonMain(): Promise<void> {
   const pidFile = join(kgDir, 'daemon.pid');
   const idleTimeoutMs = parseInt(process.env.KG_IDLE_TIMEOUT_MS || '300000', 10);
 
+  fileLogger.info('daemon', `Starting — project=${projectId}, port_range=${process.env.KG_PORT_RANGE_START || '0'}, idle=${idleTimeoutMs}ms`);
+
   let core: CoreComponents;
   try {
     core = await createCore(config, process.env.KG_CONFIG_PATH);
   } catch (e) {
-    log('Daemon: failed to initialize core:', e);
+    logError('Daemon: failed to initialize core:', e);
     process.exit(1);
   }
 
@@ -154,16 +165,6 @@ async function daemonMain(): Promise<void> {
   } catch (e) {
     log('Startup purge failed (non-fatal):', e);
   }
-
-  // Initialize file logger
-  const fileLogger = new FileLogger(join(kgDir, 'logs'), {
-    maxBytes: config.logging.maxFileSize,
-    maxFiles: config.logging.maxFiles,
-    minLevel: parseLogLevel(config.logging.level),
-  });
-  fileLogger.init();
-  setFileLogger(fileLogger);
-  fileLogger.info('daemon', `Starting — project=${projectId}, port_range=${process.env.KG_PORT_RANGE_START || '0'}, idle=${idleTimeoutMs}ms`);
 
   // ============================================================
   // Sync: migration + delta import + auto-exporter

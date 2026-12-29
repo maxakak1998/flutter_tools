@@ -45,6 +45,7 @@ Does not:
 - `src/links/format.ts`
 - `src/links/bead-links.ts`
 - `src/links/config.ts`
+- `src/links/daemon-limit.ts`
 - `src/links/git-history.ts`
 - `src/links/related.ts`
 - `src/links/cli.ts`
