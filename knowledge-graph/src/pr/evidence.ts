@@ -138,16 +138,23 @@ function ghOption(word: string): { name: string; value?: string } | null {
 }
 
 /**
- * The one rule for what a CI proof is: behind `env` and its assignments, the program is `gh` (or a path ending in `/gh`), and
- * without the options the words are `run`, `view` and at most the run number. Null for any other command.
+ * The one rule for what a CI proof is: some word is the program `gh` (or a path ending in `/gh`) and what follows it is,
+ * without the options, `run`, `view` and at most the run number. The words in front of it are not judged (`env`, `nice`,
+ * `time`); each `gh` word is tried. Null for any other command.
  */
 function ciCommand(command: string | undefined): CiCommand | null {
   if (!command) return null;
   let words: string[];
   try { words = splitCommand(command); } catch { return null; }
-  let gh = 0;
-  if (/(^|\/)env$/.test(words[0] ?? '')) { gh = 1; while (/^[A-Za-z_]\w*=/.test(words[gh] ?? '')) gh++; }
-  if (!/(^|\/)gh$/.test(words[gh] ?? '')) return null;
+  for (let gh = 0; gh < words.length; gh++) {
+    const found = /(^|\/)gh$/.test(words[gh]) ? runView(words, gh) : null;
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The CI proof command whose program stands at `gh`, or null when what follows it is no `run view [number]`. */
+function runView(words: string[], gh: number): CiCommand | null {
   const left: number[] = [];
   let repo: string | undefined;
   for (let i = gh + 1; i < words.length; i++) {
@@ -233,7 +240,7 @@ export function ciCommandTemplate(command: string | undefined): string | null {
   return c ? c.words.map((x, i) => (i === c.at ? '<run id>' : quoteArg(x))).join(' ') : null;
 }
 
-/** The command that asks for the result, for a proof whose answer named none: its `env` words, program path kept, the repository as `-R`. */
+/** The command that asks for the result, for a proof whose answer named none: the words in front of `gh` and the program path kept, the repository as `-R`. */
 export function ciAskTemplate(command: string | undefined): string | null {
   const c = ciCommand(command);
   return c ? [...c.words.slice(0, c.gh + 1).map(quoteArg), 'run view <run id> --exit-status --json headSha,conclusion', ...(c.repo ? ['-R', quoteArg(c.repo)] : [])].join(' ') : null;
