@@ -359,6 +359,9 @@ npx tsx scripts/mcp-relay-docs-test.ts
 
 # The gate starts the required validator (Epic knowle-u1n678b): validator-start-test (A when `kg change gate` starts it and when not, B the next line, C the one diff rule, D the retired key, E the skill text and the stand-in `claude` of `scripts/fixtures/no-model/`; fake runner, temp repos).
 npx tsx scripts/validator-start-test.ts
+
+# Repeat notice (Epic knowle-28ctmpl): repeat-fail-test (A the rule over the history, B the line, C validate, gate and status; fake runner, temp repos):
+npx tsx scripts/repeat-fail-test.ts
 # Settings (bead knowle-eq0modt): settings-known-test (F7 and F8, what `set` refuses, the commands in a fixture project, the docs; no daemon, no model) and settings-effect-test (each setting names the check that shows its effect; the effects no other file shows).
 npx tsx scripts/settings-known-test.ts
 npx tsx scripts/settings-effect-test.ts

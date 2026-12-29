@@ -22,6 +22,7 @@ import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, typ
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
 import { answerHeadings, checkPlaces, parseValidation, tighten, type ParsedValidation, type Places } from './verdict.js';
 import { effectsQuestion, holdBack, readEffects, readEffectTable, type Effect } from './effects.js';
+import { fileDeclaring } from './templates.js';
 import { getRuntimeVersion } from '../version.js';
 import { reviewBuildCommit } from './agent-review.js';
 import { defaultOwnPackageDir } from '../build-stamp.js';
@@ -153,8 +154,7 @@ function contractBlocks(o: Opened): string[] {
 
 /** The question of the first run: the two names are the Epic and the file that declares the requirements. */
 function firstQuestion(o: Opened): string {
-  const contract = o.modeFiles.find(n => (o.set.roles[n]?.sections ?? []).some(s => s.role === 'requirements'));
-  return effectsQuestion(`${o.set.set.bead}.md`, `${contract}.md`, `${contractBlocks(o).join('\n').trimEnd()}\n`);
+  return effectsQuestion(`${o.set.set.bead}.md`, `${fileDeclaring(o.set, 'requirements')}.md`, `${contractBlocks(o).join('\n').trimEnd()}\n`);
 }
 
 /**
@@ -404,7 +404,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     };
     // a stale text never sits beside a new verdict (index deviation 12)
     if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
-    // every verdict is kept: one line per finished check, with the full answer; nothing reads it as a verdict (knowle-nj1tn3i)
+    // every verdict is kept: one line per finished check, with the full answer; repeatNotice counts its fails, and no command reads it as a verdict (knowle-nj1tn3i, knowle-28ctmpl)
     appendFileSync(join(o.dir, 'verdicts.jsonl'), `${JSON.stringify({ ...verdict, answer, effects, kg_commit: reviewBuildCommit(defaultOwnPackageDir()) })}\n`);
     writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
     if (parsed) {
@@ -412,8 +412,9 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
       writePacket(o.dir, o.packet);
     }
     const head = `validation ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened, 7.7)` : ''}: runner ${run.resolved.name} via ${run.resolved.launcher_program}, model ${run.resolved.model}, ${Math.round(run.durationMs / 1000)} s`;
+    const again = repeatNotice(o);
     const lines = [head, ...(listed?.value ? [`effect list: ${effects.length} effects in ${listSeconds} s`] : []), parsed ? `wrote ${vPath} and verdict.json` : `no ${vName}.md: ${error?.code} (${error?.message}); verdict.json records it`,
-      ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`)];
+      ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`), ...(again ? [again] : [])];
     return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, info: [...info, ...lint.info] };
   } catch (e) {
     if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info };
@@ -421,6 +422,33 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   } finally {
     for (const sig of SIGNALS) process.off(sig, onSignal);
   }
+}
+
+/**
+ * The requirements among `ids` that failed two checks or more and failed the newest one (knowle-28ctmpl). `history`
+ * is the text of verdicts.jsonl; a line without requirement results is no answered check and is passed over.
+ */
+export function repeatFails(history: string, ids: string[]): { id: string; checks: number }[] {
+  const answered = history.split('\n').flatMap(line => {
+    try {
+      const rows: unknown = JSON.parse(line)?.requirements;
+      return Array.isArray(rows) && rows.length ? [new Set(rows.filter(r => r?.result === 'fail').map(r => r.id))] : [];
+    } catch { return []; }
+  });
+  const newest = answered.at(-1);
+  return ids.filter(id => newest?.has(id))
+    .map(id => ({ id, checks: answered.filter(failed => failed.has(id)).length }))
+    .filter(r => r.checks > 1);
+}
+
+/** The one line that says which requirements of the contract failed again, and what to do; null when none did. */
+export function repeatNotice(o: Opened): string | null {
+  const path = join(o.dir, 'verdicts.jsonl');
+  if (!existsSync(path)) return null;
+  const again = repeatFails(readFileSync(path, 'utf-8'), (o.model?.byRole.requirements ?? []).map(x => x.id));
+  if (!again.length) return null;
+  const which = again.map(r => `${r.id} failed ${r.checks} checks`).join(', ');
+  return `failed again: ${which} | fix: rewrite each in ${fileDeclaring(o.set, 'requirements')}.md as one rule or a closed list of cases, not for one more case, then kg change output review, then change the code; where it is one already, try the code on each case it covers | reasons of all checks: ${path}`;
 }
 
 /** Spec 7.7: `kg pr status` shows the tightened status and the model's, and whether the verdict is stale. */
