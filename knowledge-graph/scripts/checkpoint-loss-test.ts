@@ -24,6 +24,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
+import { endInput } from './fixtures/child-input.js';
 import { KuzuStorage } from '../src/storage/kuzu.js';
 import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 
@@ -1412,7 +1413,7 @@ function kgEnv(): void {
 function kg(cwd: string, args: string[], input = ''): { pid: number; done: Promise<{ code: number | null; out: string; ms: number }> } {
   const t0 = Date.now();
   const c = spawn(process.execPath, [DIST_CLI, ...args], { cwd, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-cli' }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 });
-  c.stdin.end(input);
+  endInput(c, input);
   let out = '';
   c.stdout.on('data', (x) => { out += x; });
   c.stderr.on('data', (x) => { out += x; });
@@ -1603,7 +1604,7 @@ async function partN(): Promise<void> {
   const run = (args: string[], input = ''): Promise<{ code: number | null; out: string; ms: number }> => {
     const t0 = Date.now();
     const c = spawn(process.execPath, [DIST_CLI, ...args], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-n' }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 90_000 });
-    c.stdin.end(input);
+    endInput(c, input);
     let out = '';
     c.stdout.on('data', (x) => { out += x; });
     c.stderr.on('data', (x) => { out += x; });
