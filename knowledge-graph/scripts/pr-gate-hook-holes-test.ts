@@ -323,6 +323,7 @@ const MORE_LINES: [string, string, string[]][] = [
   ['E-13', "grep 'x$' f; git push", ['push']],
   ['E-13', 'echo "cost $"; git push', ['push']],
   ['E-14', 'git push; cat <<E\nhello', ['push']],
+  ['R-4', 'echo "$(cat <<< "$(git push)")"', ['push']], ['R-4', 'echo "$(cat <<< `git push`)"', ['push']], ['R-4', 'echo "$(cat <<< \'$(git push)\')"', []],
   ['E-2', "x=$(git commit -F - <<''\n)", ['commit']],
   ['E-2', "x=$(git commit -F - <<''\nabc\n)\ngit push", ['commit', 'push']],
   ['E-2', "x=$(cat <<''\n)\ngit push", ['push']],
@@ -356,6 +357,7 @@ const REFUSED: [string, string][] = [
   ['E-12', 'cat <<A\ngit push\nA\necho $[1<<2]\ngit push'],
   ['E-14', 'git push; git commit <<X -m a'],
   ['E-2', "cat <<E'F'\ngit push"], ['E-2', 'git commit -F - <<E\nx'],
+  ['R-8', 'echo `cat <<X\ngit push`'],
   ['E-17', 'echo "$(cat <<$\'E\\tF\'\n:)\nE\tF\ngit push\n)"'], ['E-17', 'git commit -m "$(cat <<$\'E\\tF\'\ntext\nE\tF\n)"'], ['E-17', 'echo $(git push) $(cat <<X'],
   ['E-17', 'echo $[1<<$(git push)]'], ['E-17', 'echo $[1<<`git push`]'],
   ['E-17', "bash -c 'cat <<X\ngit push'"], ['E-17', 'echo $(echo $[1<<2]\ngit push\n)'],
@@ -409,6 +411,9 @@ function partG(): void {
   for (const line of ['git status; git log --oneline', 'echo hi', 'gh pr view 3']) is('E-16', BEHIND + line, []);
   is('E-17', 'echo "$[1<<$(git push)]"', ['push']);
   is('E-17', 'cat <<A', []);
+  is('R-8', 'echo $(cat <<X\nhello', []);
+  is('R-8', 'git push; echo $(cat <<X\nhello', ['push']);
+  is('R-8', 'echo `cat <<X\nhello`', []);
   for (const [name, line] of [['20,000 lines without an end line', `cat <<X\n${'git status\n'.repeat(20000)}`], ['400 open substitutions with a text', '$(cat <<X '.repeat(400)]]) {
     const from = process.cpuUsage(); // processor time: a busy machine does not stretch it
     acts(line);
@@ -455,6 +460,7 @@ async function partGHook(): Promise<void> {
   console.error('\n📋 Part G: the refusal through the hook');
   const g = await makeGoodPacketCopy();
   const o = await makeGoodPacketCopy();
+  const sess = await makeGoodPacketCopy();
   const bare = mkdtempSync(join(tmpdir(), 'kg-noproject-'));
   try {
     const deps = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
@@ -477,21 +483,35 @@ async function partGHook(): Promise<void> {
       const [got, push] = [await run(`${front}; ${line}`, cwd), await run(front, cwd)];
       check(push.code === code && JSON.stringify(got) === JSON.stringify(push), `E-18: ${label}: a push in front of the rest gets the answer of that push alone`, `${JSON.stringify(got)} vs ${JSON.stringify(push)}`);
     };
+    gitc(sess.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    const fromSession = async (cwd: string, label: string): Promise<void> => {
+      const at = (command: string) => hookDecision({ command, cwd, sessionId: '', sessionDir: sess.root }, deps);
+      const rest = `; ${line}`;
+      const named = await at(`gh pr merge 1 -R acme/app${rest}`);
+      check(named.code === 2 && JSON.stringify(named.lines) === JSON.stringify([NO_END_LINE]), `E-18: ${label}, a merge of the session's repository in front: refused with the one line`, `${named.code} ${named.lines.join(' | ')}`);
+      const [got, merge] = [await at(`gh pr merge 1 -R other/repo${rest}`), await at('gh pr merge 1 -R other/repo')];
+      check(JSON.stringify(got) === JSON.stringify(merge), `E-18: ${label}, a merge of another repository in front: the answer of that merge alone`, `${JSON.stringify(got)} vs ${JSON.stringify(merge)}`);
+      const view = await at(`gh pr view 1 -R acme/app${rest}`);
+      check(view.code === 0 && !view.lines.includes(NO_END_LINE), `E-18: ${label}, gh pr view in front: no refusal`, `${view.code} ${view.lines.join(' | ')}`);
+    };
     const same = async (cwd: string, label: string): Promise<void> => {
       const [got, push] = [await run(line, cwd), await run('git push', cwd)];
       check(JSON.stringify(got) === JSON.stringify(push), `E-18: ${label}: the answer a git push has there`, `${JSON.stringify(got)} vs ${JSON.stringify(push)}`);
     };
     await same(bare, 'a folder without a kg project');
     await alone(bare, 'a folder without a kg project', 0);
+    await fromSession(bare, 'a folder without a kg project');
     writeFileSync(join(g.kgDir, 'settings.json'), '{}\n');
     await same(g.root, 'a kg project without the change flow');
     await alone(g.root, 'a kg project without the change flow', 2);
+    await fromSession(g.root, 'a kg project without the change flow');
     writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
     await same(g.root, 'a kg project whose change-flow section is missing');
   } finally {
     rmSync(bare, { recursive: true, force: true });
     g.cleanup();
     o.cleanup();
+    sess.cleanup();
   }
 }
 
