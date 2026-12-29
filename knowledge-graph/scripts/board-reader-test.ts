@@ -642,6 +642,75 @@ async function main(): Promise<void> {
     eq(seen(d, 'back'), ['building', 1, 2, [true, false]], 'R-2: tick taken back: the step is not closed and not counted');
   }
 
+  console.error('small-faults R-3, R-4: the start of a Building card reads the ticks of every packet (Epic knowle-jnl3vog)');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    const tick = (ms: number, t = 'T-1'): Record<string, { at: string }> => ({ [t]: { at: ago(ms) } });
+    /** Two packets of one bead with a step `T-1` each: `<ref>-a` is the one the card shows, `<ref>-b` is not. */
+    const two = (ref: string, shown: Partial<PacketOpts> = {}, hidden: Partial<PacketOpts> = {}, hiddenStep: Parameters<World['step']>[3] = {}): { a: string; b: string } => {
+      w.bead(p, ref);
+      w.step(p, ref, 'T-1', { packet: `${ref}-a` });
+      w.step(p, ref, 'T-1', { ...hiddenStep, packet: `${ref}-b` });
+      return { a: w.packet(p, `${ref}-a`, { bead: ref, updated_at: ago(HOUR), ...shown }), b: w.packet(p, `${ref}-b`, { bead: ref, updated_at: ago(5 * DAY), ...hidden }) };
+    };
+    const runFile = (dir: string, ms: number): void => {
+      mkdirSync(join(dir, 'runs'), { recursive: true });
+      const f = join(dir, 'runs', 'r-1.json');
+      writeFileSync(f, '{}');
+      utimesSync(f, new Date(NOW.getTime() - ms), new Date(NOW.getTime() - ms));
+    };
+    const marker = (name: string, ref: string, ms: number): void => {
+      mkdirSync(join(w.kg(p), 'state', 'steps'), { recursive: true });
+      writeFileSync(join(w.kg(p), 'state', 'steps', `${name}.json`), JSON.stringify({ ref, at: ago(ms) }));
+    };
+    two('ra', {}, { ticks: tick(6 * HOUR) });
+    two('rb1', { ticks: tick(2 * HOUR) }, { ticks: tick(7 * HOUR) });
+    two('rb2', { ticks: tick(8 * HOUR) }, { ticks: tick(3 * HOUR) });
+    runFile(two('rc1', {}, { ticks: tick(9 * HOUR) }).a, 2 * HOUR);
+    runFile(two('rc2', {}, { ticks: tick(2 * HOUR) }).a, 9 * HOUR);
+    two('rd', {}, { ticks: tick(10 * HOUR) }, { closed: true, updated: ago(MIN) });
+    two('re1', {}, { ticks: tick(4 * HOUR) }); marker('s-re1', 're1/re1-a/T-1', 12 * HOUR);
+    two('re2', {}, { ticks: tick(4 * HOUR) }); marker('s-re2', 're2/re2-a/T-1', HOUR);
+    // R-4: parts of a parent: one with a tick only in the packet it does not show (closed since), one Building, one with no known start
+    two('part1', {}, { ticks: tick(20 * HOUR) }, { closed: true });
+    two('part2', { ticks: tick(5 * HOUR) });
+    two('part3', {}, { ticks: { 'T-1': { at: 'not a time' } } });
+    w.bead(p, 'whole', { blocked_by: ['part1', 'part2', 'part3'] });
+    // E-2: a dropped step's tick in the other packet
+    two('drop1', {}, { ticks: tick(6 * HOUR) }, { dropped: true });
+    two('drop2', { ticks: tick(2 * HOUR) }, { ticks: tick(6 * HOUR) }, { dropped: true });
+    // E-3: a tick without a readable time, alone and beside a closed step bead
+    two('bad1', {}, { ticks: { 'T-1': { at: 'not a time' } } });
+    two('bad2', {}, { ticks: { 'T-1': { at: 'not a time' } } }, { closed: true, updated: ago(3 * HOUR) });
+    two('one', {}, { ticks: tick(11 * HOUR) });
+    // E-5: the step's packet is not on this machine
+    w.bead(p, 'gone'); w.step(p, 'gone', 'T-1', { closed: true, updated: ago(13 * HOUR), packet: 'gone-x' });
+    w.packet(p, 'gone-a', { bead: 'gone', updated_at: ago(HOUR) });
+    two('none1', {}, { ticks: { 'T-1': { at: 'not a time' } } });
+    two('none2', {}, { ticks: { 'T-1': { at: 'not a time' } } });
+    w.bead(p, 'nostart', { blocked_by: ['none1', 'none2'] });
+    const both = two('old', {}, { ticks: tick(HOUR) });
+    runFile(both.b, 15 * HOUR); marker('s-old', 'old/old-b/T-1', 16 * HOUR);
+    const d = await read(w);
+    const of = (ref: string): unknown => bead(d, ref).moved;
+    const started = (ms: number, kind = 'started'): unknown => ({ kind, at: ago(ms), day: null });
+    const unknown = { kind: 'unknown', at: null, day: null };
+    eq([bead(d, 'ra').stage, of('ra')], ['building', started(6 * HOUR)], 'R-3 (a): the only tick is in the packet the card does not show: started at its time');
+    eq([of('rb1'), of('rb2')], [started(7 * HOUR), started(8 * HOUR)], 'R-3 (b): ticks in both packets: the earlier one, whichever packet has it');
+    eq([of('rc1'), of('rc2')], [started(9 * HOUR), started(9 * HOUR)], 'R-3 (c): a run file in the shown packet and a tick in the other: the earlier one');
+    eq(of('rd'), started(10 * HOUR), 'R-3 (d): a tick in the other packet and its step bead closed later: the tick, not the save time');
+    eq([of('re1'), of('re2')], [started(4 * HOUR), started(4 * HOUR)], 'R-3 (e): a step marker of the shown packet and a tick in the other: the tick, also when the marker is earlier');
+    eq([bead(d, 'whole').stage, of('whole')], ['building', started(20 * HOUR)], 'R-4: a parent shows the earliest start of its parts, a tick in a hidden packet included, a part with no known start left out');
+    eq([bead(d, 'drop1').stage, (of('drop1') as { kind: string }).kind], ['planned', 'planned'], 'E-2: a dropped step ticked in the other packet gives no start and no Building');
+    eq(of('drop2'), started(2 * HOUR), 'E-2: with a later tick in the shown packet the card shows the later time');
+    eq([bead(d, 'bad1').stage, of('bad1'), of('bad2')], ['building', unknown, started(3 * HOUR, 'started_saved')], 'E-3: a tick without a readable time: the next point decides (unknown, or started_saved)');
+    eq(of('one'), started(11 * HOUR), 'E-4: one task id in both packets, ticked in one: the time of that tick');
+    eq(of('gone'), started(13 * HOUR, 'started_saved'), 'E-5: a step whose packet is not on this machine gives the save time of its closed bead');
+    eq([bead(d, 'nostart').stage, of('nostart')], ['building', unknown], 'E-6: no part has a known start: unknown');
+    eq(of('old'), started(HOUR), 'E-7: a run file and a marker of the hidden packet, both earlier than its tick: the tick');
+  }
+
   console.error('E-7 parts');
   {
     const w = world();

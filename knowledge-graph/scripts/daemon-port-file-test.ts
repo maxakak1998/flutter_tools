@@ -1,17 +1,21 @@
 #!/usr/bin/env npx tsx
 /**
  * knowle-9599g1l: the daemon writes daemon.port and daemon.pid so that a reader never meets an empty file.
+ * knowle-jnl3vog: the number file is there before the address file (R-1), a removal at the stop goes address first (E-1), and each
+ * command answers as today when it finds the number of a live process and no address file (R-2).
  * The daemon runs with scripts/fixtures/slow-write.cjs (a write creates the file empty and waits 400 ms), so a plain
  * write is seen every time. Needs `npm run build`: a temp daemon from dist/, the fake Ollama, temp HOME and KG_SESSIONS_DIR.
  */
-import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, realpathSync } from 'fs';
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, realpathSync, renameSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import dc from 'diagnostics_channel';
-import type { ChildProcess } from 'child_process';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { createServer } from 'http';
 import { startFakeOllama } from './fake-ollama.js';
 import { shutdownAndWait } from './fixtures/pr-daemon.js';
 import { tempDir, track } from './fixtures/test-cleanup.js';
+import { endInput } from './fixtures/child-input.js';
 
 let passed = 0;
 let failed = 0;
@@ -22,13 +26,25 @@ function assert(condition: boolean, name: string, detail?: string): void {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const read = (file: string): string | null => { try { return readFileSync(file, 'utf-8'); } catch { return null; } };
 const PRELOAD = fileURLToPath(new URL('./fixtures/slow-write.cjs', import.meta.url));
+const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+/** The process number of a process that has ended. */
+const deadPid = (): number => spawnSync(process.execPath, ['-e', '0']).pid;
+/** What a reader that reads the address file, then the number file, finds; only looks that find an address count. */
+function record(pairs: Set<string>, portFile: string, pidFile: string): { port: string | null; pid: string | null } {
+  const port = read(portFile);
+  const pid = read(pidFile);
+  if (port !== null) pairs.add(`${port}|${pid}`);
+  return { port, pid };
+}
+/** The numbers seen beside `port`. */
+const beside = (pairs: Set<string>, port: string): string[] => [...pairs].filter((x) => x.startsWith(`${port}|`)).map((x) => x.slice(port.length + 1));
 
 // The processes this test forks: the daemon is stopped by its own process number, also when the address it gave is wrong.
 const forked: ChildProcess[] = [];
 dc.subscribe('child_process', (m) => { forked.push(track((m as { process: ChildProcess }).process)); });
 
 /** One start through `ensureDaemon`, with a watcher that records every content daemon.port and daemon.pid ever show. */
-async function start(name: string, ollamaUrl: string, leftover?: string) {
+async function start(name: string, ollamaUrl: string, leftover?: string, dead?: 'both' | 'number') {
   const { ensureDaemon } = await import('../dist/daemon-manager.js');
   const { loadConfig } = await import('../dist/config.js');
   const proj = join(realpathSync(tempDir(`kg-port-${name}-`)), 'proj');
@@ -39,16 +55,18 @@ async function start(name: string, ollamaUrl: string, leftover?: string) {
   if (leftover) writeFileSync(join(kgDir, leftover), 'left by a killed daemon');
   const portFile = join(kgDir, 'daemon.port');
   const pidFile = join(kgDir, 'daemon.pid');
+  if (dead) writeFileSync(pidFile, String(deadPid()));
+  if (dead === 'both') writeFileSync(portFile, '1');
   const project = { projectId: cfg.project_id, projectName: cfg.project_name, projectDir: proj, kgDir, dbPath: join(kgDir, 'data', 'knowledge'), configPath: join(kgDir, 'config.json'), daemonPortFile: portFile, daemonPidFile: pidFile, config: cfg };
   const config = loadConfig();
   config.ollama.url = ollamaUrl;
   process.env.KG_TEST_SLOW_WRITE_DIR = kgDir;
 
   const seen = { port: new Set<string>(), pid: new Set<string>() };
+  const pairs = new Set<string>();
   let full = false;
   const look = () => {
-    const port = read(portFile);
-    const pid = read(pidFile);
+    const { port, pid } = record(pairs, portFile, pidFile);
     if (port !== null) seen.port.add(port);
     if (pid !== null) seen.pid.add(pid);
     full = Number(port) > 0 && Number(pid) > 0;
@@ -67,7 +85,7 @@ async function start(name: string, ollamaUrl: string, leftover?: string) {
   try { health = await (await fetch(`${url}/health`, { signal: AbortSignal.timeout(5000) })).json() as typeof health; } catch (e) { healthError = (e as Error).message; }
   // What the daemon itself says it listens on: the number the port file must hold.
   const port = /listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(read(join(kgDir, 'logs', 'daemon.log')) ?? '')?.[1] ?? 'no listening line';
-  return { kgDir, portFile, pidFile, projectId: cfg.project_id, url, error, daemon, seen, port, health, healthError };
+  return { kgDir, portFile, pidFile, projectId: cfg.project_id, url, error, daemon, seen, pairs, port, health, healthError };
 }
 
 /** Ends the daemon of one start: the normal shutdown, or SIGTERM by its process number when that cannot be asked. */
@@ -80,12 +98,103 @@ async function stop(s: Awaited<ReturnType<typeof start>>): Promise<void> {
   await exited;
 }
 
+/** R-1: every look that found the address of the new daemon found its number too. */
+function numberFirst(s: Awaited<ReturnType<typeof start>>, folder: string): void {
+  const found = beside(s.pairs, s.port);
+  assert(found.length > 0 && found.every((n) => n === String(s.daemon?.pid)), `R-1: ${folder}: each look that finds the address of the new daemon finds its process number`, `daemon ${s.daemon?.pid}, numbers ${JSON.stringify(found)}, ${s.error}`);
+}
+
+/** A scratch project with no daemon; its session and project are in the temp HOME. */
+function scratch(name: string): { proj: string; kgDir: string; id: string } {
+  const proj = join(realpathSync(tempDir(`kg-port-${name}-`)), 'proj');
+  const kgDir = join(proj, '.knowledge-graph');
+  mkdirSync(join(kgDir, 'sync', 'chunks'), { recursive: true });
+  const id = `port-file-${name}`;
+  writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ version: 2, project_id: id, project_name: id, created_at: '2026-12-29T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {} }) + '\n');
+  return { proj, kgDir, id };
+}
+
+/** One `kg` command; `timeout` only ends a command that hangs, so that the test itself ends. */
+function kg(cwd: string, args: string[], input = ''): { child: ChildProcess; done: Promise<{ code: number | null; out: string }> } {
+  const child = track(spawn(process.execPath, [CLI, ...args], { cwd, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'port-file-test-cli' }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 90_000 }));
+  let out = '';
+  child.stdout!.on('data', (x) => { out += x; });
+  child.stderr!.on('data', (x) => { out += x; });
+  endInput(child as never, input);
+  return { child, done: new Promise((r) => child.on('close', (code) => r({ code, out }))) };
+}
+
+/** A project whose number file names a live `sleep` process, with no address file. */
+function numberOnly(name: string): { proj: string; kgDir: string; id: string; sleeper: ChildProcess } {
+  const s = scratch(name);
+  const sleeper = track(spawn('sleep', ['300'], { stdio: 'ignore' }));
+  writeFileSync(join(s.kgDir, 'daemon.pid'), String(sleeper.pid));
+  return { ...s, sleeper };
+}
+
+/** `kg query` forks a daemon of its own: it is stopped before it writes a file, then `after` runs while the command waits. */
+async function query(proj: string, after: () => Promise<void>): Promise<{ daemon: number; code: number | null; out: string }> {
+  const q = kg(proj, ['query', 'anything']);
+  let daemon = 0;
+  for (let i = 0; i < 2000 && !daemon && q.child.exitCode === null; i++) {
+    daemon = Number(spawnSync('pgrep', ['-P', String(q.child.pid), '-f', 'daemon.js'], { encoding: 'utf-8' }).stdout.trim().split('\n')[0]) || 0;
+    if (!daemon) await sleep(5);
+  }
+  if (daemon) process.kill(daemon, 'SIGSTOP');
+  try {
+    await after();
+    return { daemon, ...(await q.done) };
+  } finally {
+    if (daemon) try { process.kill(daemon, 'SIGKILL'); } catch { /* gone */ }
+  }
+}
+
+/** R-2: the answers of the commands that find the number of a live process and no address file. */
+async function numberWithoutAddress(root: string): Promise<void> {
+  const stopA = numberOnly('stop');
+  const ended = new Promise<string>((r) => stopA.sleeper.once('exit', (_c, signal) => r(String(signal))));
+  const status = numberOnly('status');
+  writeFileSync(join(root, 'home', '.knowledge-graph', 'registry.json'), JSON.stringify({ version: 1, projects: { [status.proj]: { name: status.id, path: status.proj, id: status.id } } }));
+  // status reads the registry as it is now: the other cases add their projects to it only after it has run
+  const b = await kg(status.proj, ['status']).done;
+  const answered = numberOnly('query');
+  const silent = numberOnly('silent');
+  const prime = numberOnly('prime');
+  const server = createServer((req, res) => {
+    if (req.url === '/health') { res.end(JSON.stringify({ status: 'ok', project_id: answered.id })); return; }
+    res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { total: 1, chunks: [{ score: 1, content: '', metadata: { summary: 'the answer of the stand-in', domain: 'd', category: 'fact' } }] } }));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  try {
+    const [a, e, f, g] = await Promise.all([
+      kg(stopA.proj, ['stop']).done,
+      query(answered.proj, async () => {
+        const file = join(answered.kgDir, 'daemon.port');
+        writeFileSync(`${file}.new`, String((server.address() as { port: number }).port));
+        renameSync(`${file}.new`, file);
+      }),
+      query(silent.proj, async () => {}),
+      kg(prime.proj, ['prime'], JSON.stringify({ session_id: 'port-file-test-hook', source: 'startup' })).done,
+    ]);
+    assert(a.code === 0 && await Promise.race([ended, sleep(5000).then(() => 'still running')]) === 'SIGTERM', 'R-2 (a): kg stop ends the process of the number file and exits 0', `code ${a.code}, ${a.out.slice(-200)}`);
+    assert(b.out.includes('running (no port file)'), 'R-2 (b): kg status prints running (no port file)', b.out.slice(-300));
+    assert(e.daemon > 0 && e.code === 0 && e.out.includes('the answer of the stand-in'), 'R-2 (e): kg query prints the answer of the process whose address file appears while it waits', `daemon ${e.daemon}, code ${e.code}, ${e.out.slice(-300)}`);
+    assert(f.daemon > 0 && f.code === 1 && f.out.includes('Daemon startup timed out after 15s'), 'R-2 (f): kg query with no address file ends with Daemon startup timed out after 15s', `daemon ${f.daemon}, code ${f.code}, ${f.out.slice(-300)}`);
+    assert(g.code === 0 && !g.out.includes('Knowledge:'), 'R-2 (g): kg prime exits 0 without the line that begins with Knowledge:', `code ${g.code}, ${g.out.slice(-300)}`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    for (const s of [stopA, status, answered, silent, prime]) s.sleeper.kill('SIGKILL');
+  }
+}
+
 async function main(): Promise<void> {
   console.error('🧪 daemon port and pid files (knowle-9599g1l)');
   const root = realpathSync(tempDir('kg-port-home-'));
   process.env.HOME = join(root, 'home');
   process.env.KG_SESSIONS_DIR = join(root, 'sessions');
   mkdirSync(process.env.HOME, { recursive: true });
+  const plainOptions = process.env.NODE_OPTIONS ?? '';
   process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --require ${JSON.stringify(PRELOAD)}`.trim();
   const fake = await startFakeOllama();
   const starts: Awaited<ReturnType<typeof start>>[] = [];
@@ -99,8 +208,14 @@ async function main(): Promise<void> {
     assert(read(a.portFile) === a.port && read(a.pidFile) === String(a.daemon?.pid), 'R-3: both files hold the right number', `${read(a.portFile)} ${read(a.pidFile)}`);
     const tmp = readdirSync(a.kgDir).filter((f) => /^\.write-.*\.tmp$/.test(f));
     assert(tmp.length === 0, 'R-3: no .write-*.tmp stays in the folder', tmp.join(' '));
+    numberFirst(a, 'a folder with neither file');
+    const stopping = new Set<string>();
+    const watcher = setInterval(() => record(stopping, a.portFile, a.pidFile), 5);
     await stop(a);
+    clearInterval(watcher);
     assert(!existsSync(a.portFile) && !existsSync(a.pidFile), 'E-1: a normal stop removes both files');
+    const atStop = beside(stopping, a.port);
+    assert(atStop.length > 0 && atStop.every((n) => n === String(a.daemon?.pid)), 'E-1: no look during the stop finds the address without the process number', JSON.stringify(atStop));
 
     const left = '.write-99999999.tmp';
     const b = await start('b', fake.url, left);
@@ -108,6 +223,25 @@ async function main(): Promise<void> {
     assert(b.url === `http://127.0.0.1:${b.port}` && b.health.project_id === b.projectId,
       'E-2: with a second file left by a killed daemon the start gives the right address', `${b.error} url ${b.url} listening on ${b.port} ${b.healthError}`);
     assert(read(join(b.kgDir, left)) === 'left by a killed daemon', 'E-2: that file is untouched', String(read(join(b.kgDir, left))));
+    await stop(b);
+
+    const c = await start('c', fake.url, undefined, 'both');
+    starts.push(c);
+    numberFirst(c, 'a folder with both files of a dead process');
+    await stop(c);
+    const d = await start('d', fake.url, undefined, 'number');
+    starts.push(d);
+    numberFirst(d, 'a folder with only the number file of a dead process');
+    await stop(d);
+
+    process.env.NODE_OPTIONS = plainOptions;
+    delete process.env.KG_TEST_SLOW_WRITE_DIR;
+    delete process.env.CLAUDE_PROJECT_DIR;
+    process.env.OLLAMA_URL = fake.url;
+    process.env.TMPDIR = join(root, 'tmp');
+    mkdirSync(process.env.TMPDIR, { recursive: true });
+    mkdirSync(join(root, 'home', '.knowledge-graph'), { recursive: true });
+    await numberWithoutAddress(root);
   } finally {
     for (const s of starts) await stop(s);
     await fake.close();
