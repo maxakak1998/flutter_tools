@@ -12,7 +12,7 @@
  */
 import { git, diffRange, trailerNames } from './diff-hash.js';
 import { findPacket } from './packet-store.js';
-import { analyzeCommand } from './hook-commands.js';
+import { readings } from './hook-commands.js';
 import { resolveFolder, asJudged } from './gate-target.js';
 import { commitIsKgDataOnly } from './lint.js';
 import { loadSettings, getSetting, projectSettingsRoots } from './settings.js';
@@ -88,27 +88,29 @@ export function localTrailerChecks(o: { project: ProjectInfo; command: string; c
     const root = o.project.workDir;
     const dirs = new Set<string>();
     const lines: string[] = [];
-    for (const act of analyzeCommand(o.command).actions) {
+    for (const act of readings(o.command).flatMap(r => r.actions)) { // the commits of both readings, each folder once
       if (act.kind !== 'commit') continue;
       const folder = resolveFolder(root, o.cwd, asJudged(o.cwd, act).dir);
       if (folder.kind !== 'ok' || !folder.branch || dirs.has(folder.dir)) continue;
       dirs.add(folder.dir);
-      const { packet } = findPacket(o.project.kgDir, root, { branch: folder.branch });
-      const settings = loadSettings({ ...projectSettingsRoots(o.project) });
-      if (getSetting(settings, 'pr.gate.require_bead_ref') === false) continue;
-      const ref = packet.bead.ref;
-      if (!ref) continue;
-      const base = diffRange(folder.dir, String(getSetting(settings, 'pr.remote')), packet.target).base;
-      const log = git(folder.dir, ['log', '--no-merges', `--format=${LOG_FORMAT}`, `${base}..HEAD`, '--not', '--remotes'], limit);
-      if (log.status !== 0) continue;
-      const head = git(folder.dir, ['rev-parse', 'HEAD'], limit);
-      if (head.status !== 0) continue;
-      for (const c of parseLog(log.stdout)) {
-        const k = refsCase(c.body, c.refs, ref);
-        if (k.kind === 'ok' || commitIsKgDataOnly(root, c.sha)) continue;
-        const d = describeCase(k, { ref, sha: c.sha, head: head.stdout.trim().startsWith(c.sha), coAuthored: /^Co-Authored-By:/mi.test(c.body), it: 'it' });
-        lines.push(`commit ${c.sha}: ${d.reason} | fix: ${d.fix}`);
-      }
+      try {
+        const { packet } = findPacket(o.project.kgDir, root, { branch: folder.branch });
+        const settings = loadSettings({ ...projectSettingsRoots(o.project) });
+        if (getSetting(settings, 'pr.gate.require_bead_ref') === false) continue;
+        const ref = packet.bead.ref;
+        if (!ref) continue;
+        const base = diffRange(folder.dir, String(getSetting(settings, 'pr.remote')), packet.target).base;
+        const log = git(folder.dir, ['log', '--no-merges', `--format=${LOG_FORMAT}`, `${base}..HEAD`, '--not', '--remotes'], limit);
+        if (log.status !== 0) continue;
+        const head = git(folder.dir, ['rev-parse', 'HEAD'], limit);
+        if (head.status !== 0) continue;
+        for (const c of parseLog(log.stdout)) {
+          const k = refsCase(c.body, c.refs, ref);
+          if (k.kind === 'ok' || commitIsKgDataOnly(root, c.sha)) continue;
+          const d = describeCase(k, { ref, sha: c.sha, head: head.stdout.trim().startsWith(c.sha), coAuthored: /^Co-Authored-By:/mi.test(c.body), it: 'it' });
+          lines.push(`commit ${c.sha}: ${d.reason} | fix: ${d.fix}`);
+        }
+      } catch { /* this folder cannot be judged (no packet, say): the lines of the others stay */ }
     }
     return lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `and ${lines.length - MAX_LINES} more: kg change lint`] : lines;
   } catch { return []; }

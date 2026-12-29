@@ -13,7 +13,7 @@ import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, updat
 import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
-import { analyzeCommand, answerAddressRefusal, type CommitInfo, type HookAction } from './hook-commands.js';
+import { readings, answerAddressRefusal, type Analysis, type CommitInfo, type HookAction } from './hook-commands.js';
 import { repoPath, resolveFolder, folderTold, asJudged, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
@@ -127,6 +127,21 @@ const NO_END_LINE = 'kg-pr-gate: kg cannot tell where the text behind << ends, a
 type RecordEdit =
   | { kind: 'withdraw'; at: number; kgDir: string; dir: string; id: string; command: string }
   | { kind: 'ready'; at: number; kgDir: string; dir: string; id: string; diffHash: string; packetHash: string };
+
+/** One thing a skip stores: a packet's record or a line of the activity log; equal keys are the same thing. */
+interface SkipRecord { key: string; write: () => void }
+
+/**
+ * The ready records of the two readings of a line: per packet those of ONE reading, never a mix. The second reading's; the first's
+ * where the second has none for that packet, or where the first ends with `ready` and the second does not.
+ */
+function editsOfOne([first = [], second = []]: RecordEdit[][]): RecordEdit[] {
+  return [...new Set([...first, ...second].map(e => e.dir))].flatMap(dir => {
+    const of = (list: RecordEdit[]): RecordEdit[] => list.filter(e => e.dir === dir).sort((x, y) => x.at - y.at);
+    const one = of(first), two = of(second);
+    return !two.length || (one.at(-1)?.kind === 'ready' && two.at(-1)!.kind !== 'ready') ? one : two;
+  });
+}
 
 /** The draft route an S3 block line ends with: the mark-draft command for the recorded change, joined to the push by `&&`. */
 function draftRoute(changeUrl: string): string {
@@ -440,49 +455,62 @@ function namedFromOutside(session: ProjectInfo, cwd: string, actions: HookAction
 async function decide(input: HookInput, deps: HookDeps, repoOf: RepoReader): Promise<HookResult> {
   const refusal = answerAddressRefusal(input.command); // board-approvals-ui BR-13: before any project lookup, in every folder
   if (refusal) return { code: 2, lines: [refusal] };
-  const a = analyzeCommand(input.command);
-  if (a.actions.length === 0 && !a.noEnd) return { code: 0, lines: [] };
+  const read = readings(input.command);
+  const all = read.flatMap(r => r.actions);
+  const noEnd = read[0].noEnd;
+  if (all.length === 0 && !noEnd) return { code: 0, lines: [] };
   const session = input.sessionDir ? discoverProject(input.sessionDir, true) : null;
-  if (session && namedFromOutside(session, input.cwd, a.actions, repoOf)) {
+  if (session && namedFromOutside(session, input.cwd, all, repoOf)) {
     // one rule set: the longer line from the session's folder, so routing, head lines and the newer build's answer are that line's
     return decide({ ...input, sessionDir: undefined, cwd: session.workDir, command: `cd ${shellWord(input.cwd)} && ${input.command}` }, deps, repoOf);
   }
   const project = discoverProject(input.cwd);
   if (!project) return { code: 0, lines: [] };
-  if (a.noEnd) { // in place of all other answers, where this project judges a push; elsewhere the commands in front go on as usual
-    const refused = await judgeProject(project, [], null, input, deps, [], repoOf, true);
-    if (refused.code === 2 || !a.actions.length) return refused;
+  if (noEnd) { // in place of all other answers, where this project judges a push; elsewhere the commands in front go on as usual
+    const refused = await judgeProject(project, [], null, input, deps, [], [], repoOf, true);
+    if (refused.code === 2 || !all.length) return refused;
   }
-  const mine: HookAction[] = [];
-  const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
   // only the session's project (the cwd's without a session folder) takes a command back by its name; from another kg project the folder decides
   const byName = !session || session.kgDir === project.kgDir;
-  for (const read of a.actions) {
-    const act = asJudged(input.cwd, read);
-    const other = act.dir ? otherProjectOf(project, input.cwd, act.dir) : null;
-    if (!other || (byName && namesRepoOf(act, project, other, repoOf))) { mine.push(act); continue; }
-    const group = others.get(other.workDir) ?? { project: other, actions: [] };
-    group.actions.push(act);
-    others.set(other.workDir, group);
-  }
-  const judged: Array<{ result: Judged; head: string | null }> = [];
-  const edits: RecordEdit[] = [];
-  if (mine.length) {
-    const result = await judgeProject(project, mine, a.skipReason, input, deps, edits, repoOf);
-    judged.push({ result: { ...result, lines: [...new Set(result.lines)] }, head: null }); // several commands of one line can draw the same line: said once
-  }
-  for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, edits, repoOf), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
-  const blocked = judged.some(j => j.result.code === 2);
-  const lines = judged.filter(j => !blocked || j.result.code === 2).flatMap(j => (j.result.lines.length ? [...(j.head ? [j.head] : []), ...j.result.lines] : []));
-  if (!blocked) lines.push(...applyEdits(edits, input.sessionId));
-  if (blocked && others.size === 0 && deps.handoff !== false) {
-    const lifted = handOff(project, judged[0].result, input, deps);
-    if (lifted) {
-      // the newer build judged the whole line and applied its ready-record changes itself, in command order: applying the installed build's share again could undo them
-      return lifted;
+  // two readings that differ are two lines to this judge, each with its own skip reason: both must pass
+  const passed: RecordEdit[][] = [];
+  const records: SkipRecord[][] = []; // what a skip writes, per reading: stored once both passed
+  const lines: string[] = [];
+  for (const a of read.filter(r => r.actions.length)) {
+    const skips: SkipRecord[] = [];
+    records.push(skips);
+    const mine: HookAction[] = [];
+    const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
+    for (const found of a.actions) {
+      const act = asJudged(input.cwd, found);
+      const other = act.dir ? otherProjectOf(project, input.cwd, act.dir) : null;
+      if (!other || (byName && namesRepoOf(act, project, other, repoOf))) { mine.push(act); continue; }
+      const group = others.get(other.workDir) ?? { project: other, actions: [] };
+      group.actions.push(act);
+      others.set(other.workDir, group);
     }
+    const judged: Array<{ result: Judged; head: string | null }> = [];
+    const edits: RecordEdit[] = [];
+    if (mine.length) {
+      const result = await judgeProject(project, mine, a.skipReason, input, deps, edits, skips, repoOf);
+      judged.push({ result: { ...result, lines: [...new Set(result.lines)] }, head: null }); // several commands of one line can draw the same line: said once
+    }
+    for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, edits, skips, repoOf), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
+    const blocked = judged.some(j => j.result.code === 2);
+    const said = judged.filter(j => !blocked || j.result.code === 2).flatMap(j => (j.result.lines.length ? [...(j.head ? [j.head] : []), ...j.result.lines] : []));
+    if (!blocked) { lines.push(...said); passed.push(edits); continue; }
+    if (read.length === 1) skips.forEach(r => r.write()); // one reading: a skip is recorded though another project blocks
+    if (others.size === 0 && deps.handoff !== false) {
+      const lifted = handOff(project, judged[0].result, input, deps);
+      // the newer build judged the whole line and applied its ready-record changes itself, in command order: applying the installed build's share again could undo them
+      if (lifted) return lifted;
+    }
+    return { code: 2, lines: said };
   }
-  return { code: blocked ? 2 : 0, lines };
+  const skips = records.flat(); // of two readings an equal record is stored once, another one is stored too
+  (read.length > 1 ? [...new Map(skips.map(s => [s.key, s])).values()] : skips).forEach(r => r.write());
+  lines.push(...applyEdits(editsOfOne(passed), input.sessionId));
+  return { code: 0, lines: passed.length > 1 ? [...new Set(lines)] : lines };
 }
 
 /**
@@ -575,7 +603,7 @@ function repoReader(deps: HookDeps): RepoReader {
 }
 
 /** The judgement of `actions` (the ones on one project's repository) by that project's own rules; every project, this one or another, goes through here. */
-async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[], repoOf: RepoReader, noEnd = false): Promise<Judged> {
+async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[], records: SkipRecord[], repoOf: RepoReader, noEnd = false): Promise<Judged> {
   const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }); }
@@ -636,13 +664,13 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         try {
           let hash = '';
           if (h.head) { try { hash = diffHash(root, remote, h.packet.target, { head: h.head }).hash; } catch { /* recorded without a hash */ } } // plain-diff-hash: a gate-skip record: recorded, never judged
-          h.packet = updatePacket(h.dir, p => { p.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash }); });
+          records.push({ key: JSON.stringify([h.dir, skipReason, act.text]), write: () => { try { updatePacket(h.dir, p => { p.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash }); }); } catch { /* an unwritable packet: the activity line still records it */ } } });
           // a skipped mark-ready is still the real mark-ready: the ready record follows it, so S3 guards the pushes after it
           if (hash && (act.kind === 'ready' || (act.kind === 'open' && !act.draft))) edits.push({ kind: 'ready', at: act.index, kgDir: project.kgDir, dir: h.dir, id: h.packet.id, diffHash: hash, packetHash: h.packet.handed_over?.packet_hash ?? '' });
         } catch { /* an unwritable packet: the activity line still records it */ }
       }
     }
-    appendActivity(join(project.kgDir, 'activity.log'), { ts: at, session: input.sessionId || 'unknown', event: 'pr_gate_bypass', reason: skipReason, command: actions.map(x => x.text).join(' ; ') });
+    records.push({ key: JSON.stringify([project.kgDir, skipReason]), write: () => appendActivity(join(project.kgDir, 'activity.log'), { ts: at, session: input.sessionId || 'unknown', event: 'pr_gate_bypass', reason: skipReason, command: actions.map(x => x.text).join(' ; ') }) });
     return { code: 0, lines: [`kg-pr-gate: bypassed (${skipReason}); recorded in the packet and in .knowledge-graph/activity.log`] };
   }
 
