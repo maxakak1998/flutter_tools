@@ -1069,7 +1069,7 @@ async function partH(): Promise<void> {
   while (w < 3000 && !logged(FAILED, from)) {
     const t = text(0, ++w);
     try { await s.updateChunk('c0', { content: t }); want.set('c0', t); } catch (e) { callError = msg(e); break; }
-    if (w % 100 === 0) await sleep(150);
+    while (s.gate) await s.gate.catch(() => {});   // the save this change set off has ended before the next change is sent
   }
   for (let i = 0; i < 100 && waiting.length === 0; i++) await sleep(100);
   const answers = await Promise.all(waiting);
@@ -1408,6 +1408,9 @@ function kgEnv(): void {
   process.env.KG_SESSIONS_DIR = join(root, 'sessions');
   delete process.env.CLAUDE_PROJECT_DIR;
   mkdirSync(process.env.HOME, { recursive: true });
+  // hook processes make their marks folder in TMPDIR: inside this test's folder, which is removed at the end
+  process.env.TMPDIR = join(root, 'tmp');
+  mkdirSync(process.env.TMPDIR, { recursive: true });
 }
 /** The built `kg` in `cwd`, as a person runs it: its output, exit code and time. */
 function kg(cwd: string, args: string[], input = ''): { pid: number; done: Promise<{ code: number | null; out: string; ms: number }> } {
@@ -1550,6 +1553,7 @@ async function partN(): Promise<void> {
   const { briefsFromSync } = await import('../src/links/bead-links.js');
   const g = await makeGoodPacket({ prefix: 'kg-ckpt-n-' });
   const project = g.project();
+  mkdirSync(join(dirname(g.root), 'tmp'), { recursive: true });   // the marks of its hook processes go with the fixture
   // a handed-over packet with a commit not pushed yet, and a staged file: both checks judge, so both read the bead
   const { gitc } = await import('./fixtures/pr-git.js');
   const { commitAll } = await import('./fixtures/pr-git.js');
@@ -1603,7 +1607,7 @@ async function partN(): Promise<void> {
   };
   const run = (args: string[], input = ''): Promise<{ code: number | null; out: string; ms: number }> => {
     const t0 = Date.now();
-    const c = spawn(process.execPath, [DIST_CLI, ...args], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-n' }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 90_000 });
+    const c = spawn(process.execPath, [DIST_CLI, ...args], { cwd: g.root, env: { ...g.env, TMPDIR: join(dirname(g.root), 'tmp'), CLAUDE_CODE_SESSION_ID: 'ckpt-test-n' }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 90_000 });
     endInput(c, input);
     let out = '';
     c.stdout.on('data', (x) => { out += x; });
