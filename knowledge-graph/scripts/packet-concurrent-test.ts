@@ -13,6 +13,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
 import { join, relative } from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire, syncBuiltinESMExports } from 'module';
 import * as store from '../src/pr/packet-store.js';
 import type { PacketJson } from '../src/pr/packet-store.js';
 import { captureRun, recordManual, syncEvidence } from '../src/pr/evidence.js';
@@ -24,6 +25,7 @@ import { syncSteps, tickTask } from '../src/pr/steps.js';
 import { hookDecision } from '../src/pr/gate.js';
 import { recordLift } from '../src/newer-build.js';
 import { fullTemplateCheck } from '../src/pr/lint.js';
+import { rotateIfLarge } from '../src/activity-log.js';
 import { readBead } from '../src/pr/bead.js';
 import { hasSessionGoal } from '../src/pr/epic-goal.js';
 import { recordPersonPrompt } from '../src/pr/person-prompt.js';
@@ -430,6 +432,25 @@ async function partB(): Promise<void> {
     } finally { h.kill(); for (const g of made) g.cleanup(); }
   });
 
+  await withPacket('E-21 the link call fails', async g => {
+    need();
+    // as on a disk without hard links: the lock is not there, it cannot be made
+    const fs = createRequire(import.meta.url)('fs') as typeof import('fs');
+    const real = fs.linkSync;
+    fs.linkSync = () => { throw Object.assign(new Error('ENOTSUP: operation not supported on socket, link'), { code: 'ENOTSUP' }); };
+    syncBuiltinESMExports();
+    try {
+      const before = readFileSync(packetFile(g.dir), 'utf-8');
+      let said = '';
+      const from = Date.now();
+      try { store.updatePacket(g.dir, p => { p.feedback_marked.push('never'); }); } catch (e) { said = (e as Error).message; }
+      assert(said.startsWith('ENOTSUP') && Date.now() - from < 10_000 && readFileSync(packetFile(g.dir), 'utf-8') === before, 'E-21: an error of the link call ends the command at once with that error, packet.json unchanged', `${Date.now() - from} ${said}`);
+      const log = join(tempDir('kg-conc-rot-'), 'activity.log');
+      writeFileSync(log, 'over the limit');
+      assert(rotateIfLarge(log, 1) === false && existsSync(log), 'E-21: the rotation of the activity log goes on as today');
+    } finally { fs.linkSync = real; syncBuiltinESMExports(); }
+  });
+
   await withPacket('E-12 no folder, read-only folder', async g => {
     need();
     const gone = join(g.kgDir, 'state', 'pr', 'nothing');
@@ -469,6 +490,19 @@ async function partC(): Promise<void> {
     const o = await open(g);
     const { fired } = await withGitStandIn('*" diff "*', `require('fs').renameSync(${JSON.stringify(`${path}.aside`)}, ${JSON.stringify(path)});`, () => syncEvidence(o));
     assert(fired && readFileSync(file(g), 'utf-8').includes(rec.id), 'R-8: a proof recorded while sync asks git is in the file after the sync', `fired=${fired}`);
+  });
+
+  await withPacket('R-8 the address and a skip saved after sync opened the packet', async g => {
+    const o = await open(g);
+    const address = 'https://gitlab.example/g/p/-/merge_requests/9';
+    edit(g.dir, p => {
+      p.change = { url: address, opened_at: '2026-12-01T00:00:00.000Z' };
+      p.gate_bypass.push({ at: '2026-12-01T00:00:00.000Z', kind: 'hook', reason: 'saved by another command', command: 'git push', diff_hash: '' });
+    });
+    await syncEvidence(o);
+    const text = readFileSync(file(g), 'utf-8');
+    assert(text.includes(address), 'R-8: the change line holds the address saved after sync opened the packet');
+    assert(text.includes('saved by another command'), 'R-8: the notes hold the gate skip saved after sync opened the packet');
   });
 
   for (const [label, empty] of [['missing', false], ['empty', true]] as const) {
