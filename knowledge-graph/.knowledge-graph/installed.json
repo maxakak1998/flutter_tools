@@ -5,7 +5,7 @@
     ".claude/hooks/kg-nudge-plan-capture.sh": "e0a8359f23ad",
     ".claude/hooks/kg-nudge-subagent-learning.sh": "6a22ab09739e",
     ".claude/hooks/kg-pr-gate.sh": "2a0274a2118e",
-    ".claude/hooks/kg-run.sh": "b0acbacf05dc",
+    ".claude/hooks/kg-run.sh": "cbd67438ed02",
     ".claude/hooks/kg-session-end-cleanup.sh": "c60ceb04477b",
     ".claude/hooks/kg-tool-failure.sh": "c427a46d5c18",
     ".claude/hooks/kg-tool-guard.sh": "27ee25372bf7",
