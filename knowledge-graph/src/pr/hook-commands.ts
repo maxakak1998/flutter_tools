@@ -74,7 +74,7 @@ export interface HookAction {
 
 export interface Told { folder: boolean; repo: boolean }
 
-/** `noEnd`: a text or a substitution of the line has no end kg can find, and the rest may push, commit or change a pull request. */
+/** `noEnd`: a text or a substitution of the line has no end kg can find, and the rest may push, commit, or open, update or merge a change. */
 export interface Analysis { actions: HookAction[]; skipReason: string | null; noEnd: boolean }
 
 /**

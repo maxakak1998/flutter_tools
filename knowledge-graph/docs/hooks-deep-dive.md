@@ -49,7 +49,7 @@ Hook processes per event: a KG search 2 (log writer, `hook post-tool`); a store 
 
 ## Change check: `kg-pr-gate.sh`
 
-For each Bash call the script first leaves the empty start mark `kg-shell-start-<session_id>-<tool_use_id>` in the hook marks folder (`kg goal post-shell` reads it to tell which files the command wrote). It then runs a shell `case` on the raw JSON: a command without a trigger word exits 0 without starting `kg`. Otherwise it runs `kg pr gate --hook`:
+For each Bash call the script first leaves the empty start mark `kg-shell-start-<session_id>-<tool_use_id>` in the hook marks folder (`kg goal post-shell` reads it to tell which files the command wrote). It then runs a shell `case` on the raw JSON: a command without a trigger word exits 0 without starting `kg` (`<<` is one of them: only kg can tell where its text ends). Otherwise it runs `kg pr gate --hook`:
 
 - **Refusal**: exit 2 with the lines on stderr.
 - **Exit 0 with lines** (for example a draft or a bypass): the lines reach the agent as PreToolUse `additionalContext`.

@@ -101,7 +101,7 @@ function arithEnd(s: string, i: number): number {
 }
 
 /**
- * Index past the end line of a text that starts at `from`. When no line is the end mark it is `from`: the caller stops
+ * Index past the end line of a text that starts at `from`, or -1 when no line is the end mark: the caller stops
  * reading there. This stands in for a reader of each form of arithmetic and of each rare end mark.
  * With `bracket` (inside `$(...)`) a line that is the end mark with `)` directly behind it ends the text too: the index is that `)`.
  */
@@ -115,7 +115,7 @@ function textEnd(s: string, from: number, h: { tag: string; strip: boolean }, br
     if (text === h.tag) return j;
     if (bracket && text.startsWith(h.tag + ')')) return nl === -1 ? s.length - text.length + h.tag.length : nl - text.length + h.tag.length;
   }
-  return from;
+  return -1;
 }
 
 /** Thrown by `parenEnd`: kg cannot tell where a text in the substitution ends, so it cannot tell where the substitution ends. */
@@ -158,7 +158,7 @@ function parenEnd(s: string, from: number): number {
       j++;
       while (bodies.length) {
         const end = textEnd(s, j, bodies.shift() as { tag: string; strip: boolean }, true);
-        if (end === j) throw new NoEnd();
+        if (end === -1) throw new NoEnd();
         j = end;
       }
       wordStart = j;
@@ -243,7 +243,7 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}): Segme
   const skipHeredocBodies = (): void => {
     while (heredocs.length) {
       const end = textEnd(cmd, i, heredocs[0]);
-      if (end === i) { giveUp(heredocs[0].start, heredocs[0].kept); return; }
+      if (end === -1) { giveUp(heredocs[0].start, heredocs[0].kept); return; }
       heredocs.shift();
       i = start = end; // a text that ended belongs to no later rest
     }
