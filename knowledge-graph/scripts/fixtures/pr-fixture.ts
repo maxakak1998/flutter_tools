@@ -295,8 +295,12 @@ export function dropGoldenPackets(): void {
  * no file, git history, remote or KG folder with the golden copy or another copy; its `cleanup` removes only itself.
  */
 export async function makeGoodPacketCopy(opts: GoodOptions = {}): Promise<GoodPacket> {
-  const gold = await goldenFor(opts);
-  const tmp = realpathSync(mkdtempSync(join(tmpdir(), opts.prefix ?? 'kg-pr-fx-')));
+  return copyGoodPacket(await goldenFor(opts), opts.prefix);
+}
+
+/** A copy of a good packet as it stands now, for a test that brings one further (proofs, check, hand-over) once and uses it many times. */
+export function copyGoodPacket(gold: GoodPacket, prefix = 'kg-pr-fx-'): GoodPacket {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   cpSync(gold.repo.tmp, tmp, { recursive: true, preserveTimestamps: true });
   rewritePaths(tmp, gold.repo.tmp, tmp); // the only absolute path the build writes is the git remote URL (.git/config)
   const repo: ScratchRepo = { tmp, root: join(tmp, 'work'), origin: join(tmp, 'origin.git'), cleanup: () => rmSync(tmp, { recursive: true, force: true }) };

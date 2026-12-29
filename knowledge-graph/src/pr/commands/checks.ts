@@ -4,7 +4,7 @@ import { runLint } from '../lint.js';
 import { runValidate } from '../validate.js';
 import { runGate, hookDecision, type GateRun } from '../gate.js';
 import { readBead } from '../bead.js';
-import { diffHash } from '../diff-hash.js';
+import { changeToCheck, NothingToCheckError } from '../diff-hash.js';
 import { currentBranch } from '../packet-store.js';
 import { getSetting } from '../settings.js';
 import { errorResult } from '../validation-rules.js';
@@ -27,10 +27,13 @@ export async function validatorStart(r: GateRun, sessionId?: string): Promise<{ 
   const o = r.opened;
   if (!o || !r.violations.some(v => v.rule === 'V1' || v.rule === 'V2') || r.violations.some(v => !NOT_BLOCKING.includes(v.rule))) return { start: false };
   if (errorResult(o, r.diff, (await readBead(o.project, o.packet.bead.ref, sessionId)).bead?.contentSha256 ?? null)) return { start: false };
+  // a merged change is read from its commits, so any folder of the repository will do
   const here = currentBranch(o.project.workDir);
-  if (here !== o.packet.branch) return { start: false, why: `this folder has ${here ?? 'no branch'} checked out, the packet is on ${o.packet.branch} | fix: run it in a checkout of ${o.packet.branch}` };
-  const head = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target).hash; // plain-diff-hash: the folder's HEAD is what the validator would read
-  if (head !== r.diff?.hash) return { start: false, why: `the HEAD of this folder is not the change the gate judged | fix: check out the head of ${o.packet.branch}` };
+  if (!r.diff?.merged && here !== o.packet.branch) return { start: false, why: `this folder has ${here ?? 'no branch'} checked out, the packet is on ${o.packet.branch} | fix: run it in a checkout of ${o.packet.branch}` };
+  let read: string;
+  try { read = changeToCheck(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet).hash; }
+  catch (e) { if (e instanceof NothingToCheckError) return { start: false, why: e.message }; throw e; }
+  if (read !== r.diff?.hash) return { start: false, why: `the HEAD of this folder is not the change the gate judged | fix: check out the head of ${o.packet.branch}` };
   return { start: true };
 }
 

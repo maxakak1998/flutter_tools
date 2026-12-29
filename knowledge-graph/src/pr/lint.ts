@@ -2,7 +2,7 @@
  * The linter (spec 9.1): deterministic, no model, no daemon. Pure rule functions over an
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
-import { packetDiffHash, proofHead, changedPaths, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { packetDiffHash, proofHead, readCommits, changedPaths, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
@@ -470,6 +470,19 @@ const SOURCE_FIELDS: Record<string, Array<[string, 'string' | 'number']>> = {
   life: [['id', 'string']], arch: [['path', 'string']], ticket: [['url', 'string']], human: [['by', 'string'], ['at', 'string']],
 };
 
+/**
+ * G2 (knowle-5rcv8aq R-10): after a merge with named commits an architecture source exists when the tip holds it, whatever the folder
+ * holds. The folder is asked only for a path git does not track there: such a file is in no commit, so the tip cannot show it.
+ */
+function archSourceExists(ctx: Ctx, path: string): boolean {
+  const { o, diff } = ctx;
+  const held = existsSync(join(o.project.projectDir, path));
+  if (!diff?.merged || 'why' in diff.merged) return held;
+  // below the project's folder only: `fileAtRev` would fall back to the same path at the top of the repository
+  if (git(o.project.workDir, ['cat-file', '-e', `${readCommits(diff).head}:./${path}`]).status === 0) return true;
+  return held && git(o.project.projectDir, ['ls-files', '--', path]).stdout.trim() === '';
+}
+
 function rulesG(ctx: Ctx): void {
   const { o, model } = ctx;
   if (o.packet.grounding.kg !== 'used') ctx.info.push(`info: packet.json grounding.kg is "${o.packet.grounding.kg}": no KG source was used`);
@@ -484,7 +497,7 @@ function rulesG(ctx: Ctx): void {
       const fields = SOURCE_FIELDS[kind];
       if (!fields) { ctx.v.push({ rule: 'G2', file: 'sources.json', item: id, reason: `entry ${n + 1} has kind "${kind}", which is unknown` }); return; }
       for (const [field, type] of fields) if (typeof e[field] !== type) ctx.v.push({ rule: 'G2', file: 'sources.json', item: id, reason: `a ${kind} source needs ${field}` });
-      if (kind === 'arch' && typeof e.path === 'string' && !existsSync(join(o.project.projectDir, e.path))) ctx.v.push({ rule: 'G2', file: 'sources.json', item: id, reason: `${e.path} does not exist` });
+      if (kind === 'arch' && typeof e.path === 'string' && !archSourceExists(ctx, e.path)) ctx.v.push({ rule: 'G2', file: 'sources.json', item: id, reason: `${e.path} does not exist` });
     });
   }
   if (!canRun(ctx, 'G3')) return;
@@ -634,8 +647,9 @@ function plannedProofCommands(ctx: Ctx, root: string): void {
     let words: string[];
     try { words = splitCommand(span.trim().replace(SPACED_PLACEHOLDER, m => m.replaceAll(' ', SPACE_MARK))).map(w => w.replaceAll(SPACE_MARK, ' ')); }
     catch { ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: 'command cannot be split', fix: 'write the command with plain spaces and double quotes only' }); continue; }
-    proofCtx ??= makeProofContext(root, ctx.diff?.range.head ?? 'HEAD');
-    for (const p of checkProofCommand({ mode: 'lint', root, head: ctx.diff?.range.head ?? 'HEAD', words, ctx: proofCtx, planned: true })) {
+    const head = ctx.diff ? readCommits(ctx.diff).head : 'HEAD';
+    proofCtx ??= makeProofContext(root, head);
+    for (const p of checkProofCommand({ mode: 'lint', root, head, words, ctx: proofCtx, planned: true })) {
       ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: formatProofProblem(p), fix: p.fix });
     }
   }
@@ -651,15 +665,15 @@ function rulesX(ctx: Ctx): void {
     // The Epic is written before the change, so its citations describe the merge base (a path missing there is read at the
     // head: a file the change adds); every other file describes the result, read at the head. No diff: HEAD, as before.
     const isEpic = name === o.set.set.bead;
-    const diff = ctx.diff;
-    const head = diff?.range.head ?? 'HEAD';
+    const diff = ctx.diff && readCommits(ctx.diff);
+    const head = diff?.head ?? 'HEAD';
     const h7 = diff ? head.slice(0, 7) : 'HEAD';
     for (const c of pf.citations) {
       let text: string | null;
       let where: string;
       if (isEpic && diff) {
-        const b7 = diff.range.base.slice(0, 7);
-        text = headFile(root, c.path, diff.range.base);
+        const b7 = diff.base.slice(0, 7);
+        text = headFile(root, c.path, diff.base);
         where = `the merge base ${b7}`;
         if (text === null) {
           text = headFile(root, c.path, head);
@@ -700,7 +714,7 @@ function rulesX(ctx: Ctx): void {
     }
   }
   // X4 judges the command's text and the head tree only (never the working tree), so every machine reaches the same verdict
-  const x4Head = ctx.diff?.range.head ?? 'HEAD';
+  const x4Head = ctx.diff ? readCommits(ctx.diff).head : 'HEAD';
   const x4Runs = canRun(ctx, 'X4') ? cited.filter(r => r.kind === 'run') : [];
   // the head tree, the makefile and each package.json are read once per lint, not once per run or per word
   const proofCtx = x4Runs.length > 0 ? makeProofContext(root, x4Head) : null;
@@ -795,7 +809,7 @@ function rulesE(ctx: Ctx): void {
       for (const p of proofs) {
         const rowIds = row.derived ? row.evIds.join(',') : row.id;
         const fix = p.kind === 'file' ? `kg change evidence attach --row ${rowIds} --steps "<replay steps>" <file>` : `kg change evidence run --row ${rowIds} -- ${p.command ?? '<command>'}`;
-        const j = proofState(p, now, proofHead(o.project.workDir, o.packet, ctx.diff));
+        const j = proofState(p, now, proofHead(o.project.workDir, o.packet, ctx.diff, p.ci_head_sha));
         if (j.state !== 'ok') ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: j.reason, fix: failFix(p, j.state, fix, rowIds) });
         else if (p.old_code && p.kind === 'run' && p.diff_hash === now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `run ${p.id} is an old-code run made on the final code (diff ${shortHash(now)}), so it shows no old code`, fix: `record it on the commit before the fix, or kg change evidence retire ${p.id} --reason TEXT` });
       }
@@ -1034,6 +1048,8 @@ export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { viola
 function rulesO(ctx: Ctx): void {
   const { o } = ctx;
   if (!coverageOn(o.settings)) return;
+  // knowle-5rcv8aq R-7: the map is read from the folder, which after a merge need not hold the change
+  if (ctx.diff?.merged) { ctx.info.push('info: O rules skipped: the change is merged'); return; }
   const configured = getSetting(o.settings, 'pr.grounding.architect_docs');
   const root = o.project.workDir;
   try {
@@ -1062,6 +1078,7 @@ function rulesBoundaries(ctx: Ctx): void {
   const setting = importGraphSetting(ctx.o.settings);
   if (!setting) { if (folders.length) ctx.info.push('info: boundaries check off: no modules.import_graph setting'); return; }
   if (!ctx.diff) return; // X0 reports it
+  if (ctx.diff.merged) { ctx.info.push('info: D rules skipped: the change is merged'); return; } // the graph is the folder's (R-7)
   const { base, head } = ctx.diff.range;
   const changed = changedPaths(root, base, head);
   const run = runBoundaries({ root, folders, setting, candidates: changed, baseText: p => fileAtRev(root, p, base), changed });
@@ -1079,8 +1096,8 @@ function rulesJ(ctx: Ctx): void {
   if (ctx.planning || !diff || !impactOn(o.settings)) return;
   const root = o.project.workDir;
   const paths = changedPaths(root, diff.range.base, diff.range.head);
-  // a merged change: packetDiffHash gave the recorded hand-over hash for an empty diff, so every row would read as stale
-  if (paths.length === 0 && o.packet.handed_over?.diff_hash && diff.hash === o.packet.handed_over.diff_hash) {
+  // a merged change: its range is empty, so every row would read as stale
+  if (diff.merged) {
     ctx.info.push('info: J rules skipped: the change is merged');
     return;
   }

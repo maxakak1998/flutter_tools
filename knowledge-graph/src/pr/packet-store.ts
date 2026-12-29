@@ -5,7 +5,7 @@
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { git, diffHash, sha256Hex } from './diff-hash.js';
+import { git, diffHash, headBranch, sha256Hex } from './diff-hash.js';
 import { applyEpicGoal, hasSessionGoal } from './epic-goal.js';
 import { renderSkeleton, epicText } from './render.js';
 import { addedOptionalSections, rolesHash, type TemplateSet } from './templates.js';
@@ -88,8 +88,7 @@ export function listPackets(kgDir: string): PacketEntry[] {
 }
 
 export function currentBranch(root: string, timeoutMs?: number): string | null {
-  const r = git(root, ['symbolic-ref', '--short', '-q', 'HEAD'], timeoutMs);
-  return r.status === 0 ? r.stdout.trim() : null;
+  return headBranch(root, timeoutMs) || null;
 }
 
 /** D2: one rule for every site (commit gate, the pre-edit nudge, `kg pr new`, `kg pr rebind`): a branch is a target branch when it equals any of the targets given (the setting, the packet's or the given target). */

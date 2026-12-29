@@ -9,7 +9,7 @@
 import { appendFileSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, dirname, join } from 'path';
-import { changedPaths, diffHash, git, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
+import { changedPaths, changeToCheck, git, NothingToCheckError, proofHead, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
 import { impactFacts, verdictAnswerLine } from './module-impact.js';
 import { fullTemplateCheck, runLint } from './lint.js';
 import { openPacket, OpenError, writePacket, type Opened } from './packet-store.js';
@@ -233,8 +233,9 @@ function ciRowsNotCurrent(o: Opened, diff: DiffHash): string[] {
   const lines: string[] = [];
   for (const ev of (o.model?.byRole.evidence_required ?? []).filter(e => e.text.includes('gh run view'))) {
     const proofs = latestProofs(ev.id, records);
-    const old = proofs.find(p => !p.old_code && p.ci_head_sha && p.ci_head_sha !== diff.range.head);
-    const what = proofs.length === 0 ? `${ev.id} waits for the pushed head` : old ? `${ev.id}: CI run ${ciRunNumber(old.command) ?? '?'} tested ${(old.ci_head_sha ?? '').slice(0, 7)}; the head is now ${diff.range.head.slice(0, 7)}` : '';
+    const tested = (sha?: string): string => proofHead(o.project.workDir, o.packet, diff, sha); // the commit the lint asks a CI proof to have tested
+    const old = proofs.find(p => !p.old_code && p.ci_head_sha && p.ci_head_sha !== tested(p.ci_head_sha));
+    const what = proofs.length === 0 ? `${ev.id} waits for the pushed head` : old ? `${ev.id}: CI run ${ciRunNumber(old.command) ?? '?'} tested ${(old.ci_head_sha ?? '').slice(0, 7)}; the head is now ${tested().slice(0, 7)}` : '';
     if (what) lines.push(`kg change validate: ${what}; a verdict made now goes stale when the CI run is captured | fix: push, wait for CI, kg change evidence run --row ${ev.id} -- gh run view <run id> --exit-status --json headSha,conclusion, then kg change validate`);
   }
   return lines;
@@ -293,13 +294,21 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
       if (refusal) return { exitCode: 2, lines: [refusal], info };
       checkStep('code_validator', { settings, workdir: o.project.workDir, env });
     } catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
-    try { assertCleanTracked(o.project.workDir); headSha = readHead(o.project.workDir); } // HEAD is read once: the copy, the question's diff and the fingerprint all use it (R-16)
-    catch (e) { if (e instanceof DirtyTreeError || e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+    try { headSha = readHead(o.project.workDir); } // HEAD is read once: the copy, the question's diff and the fingerprint all use it (R-16)
+    catch (e) { if (e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
   }
   const remote = String(getSetting(o.settings, 'pr.remote'));
   let diff: DiffHash;
-  try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base, head: headSha }); } // plain-diff-hash: explicit base and head of the validation
-  catch (e) { return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info }; }
+  try { diff = changeToCheck(o.project.workDir, remote, o.packet, { base: v.base, head: headSha }); }
+  catch (e) {
+    if (e instanceof NothingToCheckError) return { exitCode: 2, lines: [`validate: ${e.message}`], info };
+    return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info };
+  }
+  // merged commits that git names are read from git, so what the folder holds uncommitted is no part of them (knowle-5rcv8aq R-6)
+  if (!v.printPrompt && !(diff.merged && !('why' in diff.merged))) {
+    try { assertCleanTracked(o.project.workDir); }
+    catch (e) { if (e instanceof DirtyTreeError || e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+  }
   const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);
   const proof = planProofFiles(o.dir);
@@ -332,7 +341,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     // the copy comes first, so a change that cannot be copied costs no run
     let copy: SealedCopy;
     try {
-      copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal });
+      copy = await makeSealedCopy(o.project.workDir, diff.range.head, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal });
       try { await copyProofFiles(copy.dir, proof, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal }); }
       catch (e) { removeSealedCopy(copy.dir); throw e; }
     } catch (e) { return couldNotCopy(e); }

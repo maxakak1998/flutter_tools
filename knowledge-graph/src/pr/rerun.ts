@@ -22,17 +22,16 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
 
   const d = packetDiffHash(root, remote, o.packet);
   const hash = d.hash;
-  const head = proofHead(root, o.packet, d); // what a CI proof must have tested
   const records = loadLedger(o.dir).records;
   const named = (model.byRole.problems ?? []).map(p => p.text).join('\n');
   const redFirst = (r: RunRecord): boolean => r.kind === 'run' && r.exit_code !== 0 && named.includes(r.id);
   // out of date = the shared judge says stale or dirty; a proof of the old code is never re-run or listed: no run of today can show it again
-  const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash, head).state);
+  const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash, proofHead(root, o.packet, d, r.ci_head_sha)).state); // proofHead: what a CI proof must have tested
 
   // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, it is listed with the CI line
   const ciMismatch = (r: RunRecord): boolean => !r.old_code && !!r.ci_head_sha && r.ci_head_sha !== r.head_sha && proofState(r, hash).state === 'failed';
   const ciLines = new Set<string>();
-  const ciLine = (row: string, template: string): string => `${row} CI run: needs a CI run of ${d.range.head.slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`;
+  const ciLine = (row: string, template: string): string => `${row} CI run: needs a CI run of ${proofHead(root, o.packet, d).slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`;
   const lines: string[] = [];
   let left = 0;
   // command -> the rows it proved that are out of date; a command runs once however many rows it served
