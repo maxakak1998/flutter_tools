@@ -8,7 +8,7 @@
  *   Part E: two lines through the installed script with the real kg of this source. R-6, R-7.
  * Every check line starts with its R or E id.
  */
-import { analyzeCommand, type HookAction } from '../src/pr/hook-commands.js';
+import { analyzeCommand, readings, type HookAction } from '../src/pr/hook-commands.js';
 import { join, resolve } from 'path';
 import { writeFileSync, readFileSync, mkdirSync, mkdtempSync, rmSync, existsSync, unlinkSync } from 'fs';
 import { spawnSync } from 'child_process';
@@ -276,12 +276,12 @@ function partB(): void {
   console.error('\n📋 Part B: comments inside $(...)');
   console.error(`  /bin/bash ${spawnSync('/bin/bash', ['-c', 'echo $BASH_VERSION'], { encoding: 'utf-8' }).stdout.trim()}`);
   for (const [id, line, want] of LINES) {
-    const a = analyzeCommand(line);
-    check(!a.noEnd && j(a.actions.map(x => x.kind)) === j(want), `${id}: ${j(line)} is [${want}]`, `${a.noEnd ? 'refused ' : ''}[${a.actions.map(x => x.kind)}]`);
+    const lists = readings(line);
+    check(lists.some(a => !a.noEnd && j(a.actions.map(x => x.kind)) === j(want)), `${id}: ${j(line)} is [${want}] in one reading`, lists.map(a => `${a.noEnd ? 'refused ' : ''}[${a.actions.map(x => x.kind)}]`).join(' or '));
   }
   const reads = (id: string, line: string, want: string[]): void => {
-    const a = analyzeCommand(line);
-    check(!a.noEnd && j(a.actions.map(x => x.kind)) === j(want), `${id}: ${j(line)} is [${want}]`, `${a.noEnd ? 'refused ' : ''}[${a.actions.map(x => x.kind)}]`);
+    const lists = readings(line);
+    check(lists.some(a => !a.noEnd && j(a.actions.map(x => x.kind)) === j(want)), `${id}: ${j(line)} is [${want}] in one reading`, lists.map(a => `${a.noEnd ? 'refused ' : ''}[${a.actions.map(x => x.kind)}]`).join(' or '));
   };
   for (const [line, want] of NO_COMMENT) reads('E-13', line, want);
   for (const line of LETTERS) reads('R-4', line, ['push']);
@@ -294,6 +294,10 @@ function partB(): void {
   check(!!bare && bare.refspecs.length === 0 && bare.remote === null, 'E-16: that push has no words behind it', j([bare?.remote, bare?.refspecs]));
   const own = analyzeCommand(UNREAD[2][0]).actions[0];
   check(!!own && own.branch === null && own.changeRef === null, 'E-16: that ready is of the branch of the folder', j([own?.branch, own?.changeRef]));
+  check(readings('git push').length === 1 && readings('git push # x').length === 1, 'R-4: a line without # and one whose readings agree have one reading', j([readings('git push').length, readings('git push # x').length]));
+  check(readings("x=$(git push # it's\n)\ngh pr ready --undo && git push").length === 2, 'R-4: readings that differ are kept apart', j(readings("x=$(git push # it's\n)\ngh pr ready --undo && git push")));
+  // reading one is today's: a `#` inside `${...}` of the top level still ends the line there
+  check(j(readings('echo ${x# #}; git push').map(r => r.actions.map(a => a.kind))) === '[[],["push"]]', 'R-4: reading one is that of the target branch, reading two finds the push', j(readings('echo ${x# #}; git push')));
   check(analyzeCommand(REFUSED_13).noEnd === true, `E-13: ${j(REFUSED_13)} is refused`, j(analyzeCommand(REFUSED_13)));
 
   const dir = mkdtempSync(join(tmpdir(), 'kg-forms-table-'));
@@ -309,9 +313,10 @@ function partB(): void {
       const r = spawnSync('/bin/bash', ['-c', `${line}\nwait`], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RAN: log }, stdio: 'ignore', timeout: 20000 });
       const ran = readFileSync(log, 'utf-8').split('\n').filter(Boolean);
       if (ran.length) ranSome++;
-      const a = analyzeCommand(line);
-      const got: string[] = a.actions.map(x => x.kind);
-      if (r.error || a.noEnd || ['push', 'merge'].some(k => count(got, k) < count(ran, k))) bad.push(`${name}: ${j(line)} bash [${ran}] kg [${got}]${a.noEnd ? ' refused' : ''}`);
+      const lists = readings(line);
+      const got: string[][] = lists.map(a => a.actions.map(x => x.kind));
+      const holds = got.some(g => ['push', 'merge'].every(k => count(g, k) >= count(ran, k)));
+      if (r.error || lists[0].noEnd || !holds) bad.push(`${name}: ${j(line)} bash [${ran}] kg ${j(got)}${lists[0].noEnd ? ' refused' : ''}`);
     }
     check(ranSome > rows.length / 2, `R-4: bash ran a command in most of the ${rows.length} lines of the table`, `${ranSome}`);
     check(bad.length === 0, `R-4: kg judges each command bash ran, in all ${rows.length} lines of the table`, `${bad.length} wrong, first:\n    ${bad.slice(0, 8).join('\n    ')}`);
@@ -444,6 +449,38 @@ async function partD(): Promise<void> {
     writePacket(g.dir, before);
     const early = await at(g, "x=$(gh pr ready # it's\n)\ngit push\ngh pr ready");
     check(early.code === 2 && readPacket(g.dir).handed_over.ready.diff_hash === '', 'E-15: gh pr ready in front of the push of an unpushed head: exit 2 and no ready record', j(early));
+    for (const word of ["it's", 'its']) {
+      const moved = await at(g, `x=$(gh pr ready; cd . # ${word}\n)\ngit push\ngh pr ready`);
+      check(moved.code === 2 && readPacket(g.dir).handed_over.ready.diff_hash === '', `E-15: the same with a cd inside, # ${word}: exit 2 and no ready record`, j(moved));
+    }
+    gitc(g.root, 'push', '-q');
+    const once = await at(g, "x=$(true # it's\n)\ngh pr ready");
+    check(once.code === 0 && readPacket(g.dir).handed_over.ready.diff_hash !== '' && new Set(once.lines).size === once.lines.length && once.lines.filter(l => l.includes('is marked ready')).length === 1, 'E-15: gh pr ready behind the comment: exit 0, one ready record, each line once', j(once));
+    for (const line of ["v=${u:-$(echo a # a)\ngh pr ready # done\n)}", "cat ${u:-<(true; gh pr ready # it's done\n)}"]) {
+      const r = await at(g, line);
+      check(r.code === 0, `E-16: ${j(line)} with a complete packet: exit 0`, j(r));
+    }
+
+    const log = (): number => (existsSync(join(o.kgDir, 'activity.log')) ? readFileSync(join(o.kgDir, 'activity.log'), 'utf-8').split('\n').filter(l => l.includes('pr_gate_bypass')).length : 0);
+    const [bypassed, logged] = [readPacket(o.dir).gate_bypass.length, log()];
+    const skip = await at(o, "x=$(git push # it's\n)\nKG_PR_GATE_SKIP=\"why\" git push");
+    check(skip.code === 0 && readPacket(o.dir).gate_bypass.length === bypassed + 1 && log() === logged + 1, 'E-15: a skip behind the comment: one record for the packet and one line in the activity log', `${j(skip)} ${readPacket(o.dir).gate_bypass.length - bypassed} ${log() - logged}`);
+
+    const records = () => readPacket(o.dir).gate_bypass.map(b => b.reason);
+    let [had, lines] = [records().length, log()];
+    const two = await at(o, 'KG_PR_GATE_SKIP="two" git push\nx=$(true # ) KG_PR_GATE_SKIP="one" git push\n)');
+    check(two.code === 0 && j(records().slice(had).sort()) === j(['one', 'two']) && log() === lines + 2, 'E-15: each reading has its own skip: two records and two lines in the activity log', `${j(two)} ${j(records().slice(had))} ${log() - lines}`);
+    [had, lines] = [records().length, log()];
+    const worded = await at(o, 'x=$(true # ) KG_PR_GATE_SKIP="why" git push\n)\ngit push');
+    check(worded.code === 2 && records().length === had && log() === lines, 'E-15: a skip word that only stands in a comment lets nothing through and is not recorded', `${j(worded)} ${records().length - had}`);
+    const quiet = await at(g, "x=$(git push # it's\n)\ngit push");
+    check(quiet.code === 0 && quiet.lines.length === 0, 'E-15: readings that differ in an allowed push: exit 0, nothing said', j(quiet));
+
+    const many = `git push && ${Array(18).fill('gh pr ready --undo').join(' && ')} # x`;
+    const from = process.cpuUsage();
+    const slow = await at(o, many);
+    const used = process.cpuUsage(from);
+    check(slow.code === 2 && used.user + used.system < 1_000_000, 'E-15: a push in front of 18 marks back to draft: exit 2 in less than a second of processor time', `${slow.code} ${(used.user + used.system) / 1000} ms`);
 
     const wt = join(i.home, 'wt-forms');
     gitc(i.root, 'checkout', '-q', 'main');

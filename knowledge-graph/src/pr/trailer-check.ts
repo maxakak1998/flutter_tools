@@ -12,7 +12,7 @@
  */
 import { git, diffRange, trailerNames } from './diff-hash.js';
 import { findPacket } from './packet-store.js';
-import { analyzeCommand } from './hook-commands.js';
+import { readings } from './hook-commands.js';
 import { resolveFolder, asJudged } from './gate-target.js';
 import { commitIsKgDataOnly } from './lint.js';
 import { loadSettings, getSetting, projectSettingsRoots } from './settings.js';
@@ -88,7 +88,7 @@ export function localTrailerChecks(o: { project: ProjectInfo; command: string; c
     const root = o.project.workDir;
     const dirs = new Set<string>();
     const lines: string[] = [];
-    for (const act of analyzeCommand(o.command).actions) {
+    for (const act of readings(o.command).flatMap(r => r.actions)) { // the commits of both readings, each folder once
       if (act.kind !== 'commit') continue;
       const folder = resolveFolder(root, o.cwd, asJudged(o.cwd, act).dir);
       if (folder.kind !== 'ok' || !folder.branch || dirs.has(folder.dir)) continue;

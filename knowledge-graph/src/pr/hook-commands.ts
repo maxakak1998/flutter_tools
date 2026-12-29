@@ -420,53 +420,24 @@ function tellable(segments: Segment[]): Told {
 }
 
 /**
- * Every judged command of a line, in order, with the bypass reason when one is given. The shells disagree where a comment inside
- * `$(...)` ends, and kg cannot always tell where one starts, so a line with a `#` is read twice: first with a comment's text read as
- * code, then with the comment skipped. What either reading finds is judged, the same command once; `noEnd` needs both.
+ * The readings of a line: one, or two when they differ. The shells disagree where a comment inside `$(...)` ends, and kg cannot
+ * always tell where one starts, so a line with a `#` is read twice: the first reading is that of the target branch, a comment's text
+ * read as code; the second skips the comment. The gate judges each by itself (`decide`). `noEnd` needs both.
  */
-export function analyzeCommand(cmd: string): Analysis {
-  const ids = { n: 0 };
-  const read = (second: boolean): Analysis => readLine(cmd, second, 0, { dir: null, env: {}, told: { folder: true, repo: true }, moves: [], plain: null, ids });
+export function readings(cmd: string): Analysis[] {
+  const read = (second: boolean): Analysis => readLine(cmd, second, 0, { dir: null, env: {}, told: { folder: true, repo: true }, moves: [], plain: null, ids: { n: 0 } });
   const one = read(false);
-  if (!cmd.includes('#')) return one;
+  if (!cmd.includes('#')) return [one];
   const two = read(true);
-  const actions = joined(one.actions, two.actions);
-  return { actions, skipReason: one.skipReason ?? two.skipReason, noEnd: one.noEnd && two.noEnd };
+  const noEnd = one.noEnd && two.noEnd;
+  const same = JSON.stringify([one.actions, one.skipReason]) === JSON.stringify([two.actions, two.skipReason]);
+  return same ? [{ ...one, noEnd }] : [{ ...one, noEnd }, { ...two, noEnd }];
 }
 
-/**
- * The commands of two readings of one line, joined by their longest common sequence: what stands in it is there once, as `one` says
- * it, and every other command keeps its place between its neighbours. A command is never taken for a later equal one while another
- * way of joining keeps more of the line. Equal is: all kg read of it, and of the commands that put the change back to draft for it.
- */
-function joined(one: HookAction[], two: HookAction[]): HookAction[] {
-  const keys = (list: HookAction[]): string[] => {
-    const byId = new Map<number, string>();
-    return list.map(a => {
-      const key = JSON.stringify({ ...a, id: 0, index: 0, afterDraft: a.afterDraft.map(id => byId.get(id)) });
-      byId.set(a.id, key);
-      return key;
-    });
-  };
-  const a = keys(one), b = keys(two);
-  let head = 0, tail = 0; // equal at both ends: the usual case, and no table is needed for it
-  while (head < a.length && head < b.length && a[head] === b[head]) head++;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-  const n = a.length - head - tail, m = b.length - head - tail;
-  const len = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1)); // len[x][y]: the longest common sequence from x and y on
-  for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) len[x][y] = a[head + x] === b[head + y] ? len[x + 1][y + 1] + 1 : Math.max(len[x + 1][y], len[x][y + 1]);
-  const out = one.slice(0, head);
-  const idOf = new Map<number, number>(two.slice(0, head).map((c, k) => [c.id, one[k].id])); // the number of a command found twice is the one of `one`
-  const match = (x: number, y: number): void => { idOf.set(two[y].id, one[x].id); out.push(one[x]); };
-  let x = 0, y = 0;
-  while (x < n || y < m) {
-    if (x < n && y < m && a[head + x] === b[head + y]) match(head + x++, head + y++);
-    else if (y === m || (x < n && len[x + 1][y] >= len[x][y + 1])) out.push(one[head + x++]);
-    else out.push(two[head + y++]);
-  }
-  for (let k = tail; k > 0; k--) match(one.length - k, two.length - k);
-  if (out.length === one.length) return out;
-  return out.map((c, index) => ({ ...c, index, afterDraft: c.afterDraft.map(id => idOf.get(id) ?? id) }));
+/** One list for a caller that wants one: the second reading when the two differ. The gate asks `readings`. */
+export function analyzeCommand(cmd: string): Analysis {
+  const [one, two = one] = readings(cmd);
+  return two;
 }
 
 /** One reading of a line. `bash -c "..."` is read one level deep. */

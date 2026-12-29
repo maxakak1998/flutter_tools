@@ -159,7 +159,8 @@ class NoEnd extends Error {}
 
 /**
  * Index of the `)` that closes a substitution whose text starts at `from`, or -1: skips quotes, escapes, nested brackets and texts.
- * In the `second` reading (see `analyzeCommand`) a comment is skipped to its line end; in the first its quotes and brackets are read as code.
+ * The first reading (see `readings`) is that of the target branch: every rule added since stands behind `second`. There a comment is skipped
+ * to its line end; in the first its quotes and brackets are read as code.
  */
 function parenEnd(s: string, from: number, second: boolean): number {
   let depth = 1;
@@ -176,13 +177,15 @@ function parenEnd(s: string, from: number, second: boolean): number {
       const n = dollarsBeforeQuote(s, j);
       if (n % 2) { const k = ansiEnd(s, j + n + 1); if (k === s.length) return none(); j = k + 1; continue; }
       if (n) { j += n; continue; }
-      const b = dollarsBeforeBrace(s, j);
-      if (b) { if (b.opens || !second) braces.push(0); j = b.end; continue; }
+      const b = second ? dollarsBeforeBrace(s, j) : null;
+      if (b) { if (b.opens) braces.push(0); j = b.end; continue; }
+      if (!second && s[j + 1] === '{') { braces.push(0); j += 2; continue; }
     }
-    braceChar(s, j, braces);
-    if (c === '#' && !inPattern(braces) && j === wordStart && j >= noText) { // inside arithmetic a `#` is a sign, not a comment
+    if (second) braceChar(s, j, braces);
+    else if (c === '}' && braces.length) braces.pop();
+    if (c === '#' && !inPattern(braces) && j === wordStart && (!second || j >= noText)) { // inside arithmetic a `#` is a sign, not a comment
       const nl = s.indexOf('\n', j);
-      if (!second) noText = nl === -1 ? s.length : nl;
+      if (!second) noText = Math.max(noText, nl === -1 ? s.length : nl);
       else { if (nl === -1) return none(); j = nl; continue; }
     }
     if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2, second); if (k === -1) return none(); j = k + 1; continue; }
@@ -335,9 +338,9 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}, second
     if (stopped) break;
     if (sub) { cur += sub.raw; subs.push(sub.inner); inWord = true; i = sub.end; continue; }
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
-    const brace = c === '$' ? dollarsBeforeBrace(cmd, i) : null;
+    const brace = second && c === '$' ? dollarsBeforeBrace(cmd, i) : null;
     if (brace) { if (brace.opens) braces.push(0); cur += cmd.slice(i, brace.end); inWord = true; i = brace.end; continue; }
-    braceChar(cmd, i, braces);
+    if (second) braceChar(cmd, i, braces);
     if (c === '#' && !inWord && !inPattern(braces) && !(second && cmd[i - 1] === '|')) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
     if (c === '(' && cmd[i + 1] === '(') arith = Math.max(arith, arithEnd(cmd, i));
