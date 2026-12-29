@@ -179,6 +179,8 @@ const FORMS: [string, string[]][] = [
   ['-Ro/r', ['gh', 'run', '-Ro/r', 'view', '123', ...FLAGS]],
   ['--repo o/r', ['gh', '--repo', 'o/r', 'run', 'view', '123', ...FLAGS]],
   ['--repo=o/r', ['gh', 'run', 'view', '--repo=o/r', '123', ...FLAGS]],
+  ['-vR o/r', ['gh', 'run', 'view', '-vR', 'o/r', '123', ...FLAGS]],
+  ['-vRo/r', ['gh', 'run', 'view', '-vRo/r', '123', ...FLAGS]],
   ['env GH_REPO=o/r in front', ['env', 'GH_REPO=o/r', 'gh', 'run', 'view', '123', ...FLAGS]],
   ['--job and no run number', ['gh', 'run', 'view', '--job', '77', ...FLAGS]],
 ];
@@ -229,6 +231,9 @@ console.error('\n== E-15: the line of rerun, word for word ==');
       ['a plain command', cmd(123, 'headSha')],
       ['-R o/r', ['gh', 'run', 'view', '123', '-R', 'o/r', '--exit-status', '--json', 'headSha']],
       ['env GH_REPO=o/r', ['env', 'GH_REPO=o/r', 'gh', 'run', 'view', '123', '--exit-status', '--json', 'headSha']],
+      ['-vRo/r', ['gh', 'run', 'view', '123', '-vRo/r', '--exit-status', '--json', 'headSha']],
+      ['--repo=o/r', ['gh', 'run', 'view', '123', '--repo=o/r', '--exit-status', '--json', 'headSha']],
+      ['--job and no run number', ['gh', 'run', 'view', '--job', '77', '--exit-status', '--json', 'headSha']],
     ] as [string, string[]][]) {
       retireCi(g);
       const bare = record(g, `{"headSha":"${h}"}`, command);
@@ -237,7 +242,8 @@ console.error('\n== E-15: the line of rerun, word for word ==');
       assert(rr.status === 0 && !!m && m[2] === bare.rec.id && m[1].includes('gh run view <run id> --exit-status --json headSha,conclusion'), `E-15: ${name}: the line names the recommended command and the retire`, `${rr.status} ${text(rr)}`);
       if (!m) continue;
       const said = splitCommand(m[1].replace('<run id>', '456'));
-      assert(command.filter(w => w === 'env' || w === 'GH_REPO=o/r' || w === '-R' || w === 'o/r').every(w => said.includes(w)), `E-15: ${name}: env and the repository are kept`, m[1]);
+      const kept = [...command.filter(w => w === 'env' || w === 'GH_REPO=o/r'), ...(command.some(w => w.endsWith('o/r') && !w.startsWith('GH_REPO')) ? ['-R o/r'] : [])];
+      assert(kept.every(w => m[1].includes(w)), `E-15: ${name}: env is kept and the repository is written -R <repository>`, m[1]);
       record(g, one('success', h), said);
       retire(g, m[2]);
       assert(rowPasses(g), `E-15: ${name}: proven after the green answer and that one retire`, show(g));
