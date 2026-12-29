@@ -122,7 +122,8 @@ console.error('\n== R-1 to R-3: the result of the run decides ==');
     g.env.GH_EXIT = '1';
     const unknown = record(g, 'could not find any workflow run');
     delete g.env.GH_EXIT;
-    assert(unknown.r.status === 1 && !text(unknown.r).includes(NO_PROOF) && lineOfRecord(g, unknown.rec.id).includes(`failed: run ${unknown.rec.id} exited 1: `), 'E-5: another exit code of gh is the reason, as before (both)', `${text(unknown.r)} ${show(g)}`);
+    const exited = `run ${unknown.rec.id} exited 1; ${noResult(unknown.rec.id)}`;
+    assert(unknown.r.status === 1 && lastLine(unknown.r).endsWith(`${NO_PROOF}: ${exited}`) && lineOfRecord(g, unknown.rec.id).includes(`failed: ${exited}: `), 'E-5: an unknown run: the exit code in front, the reason of the result behind it', `${text(unknown.r)} ${show(g)}`);
 
     retireCi(g);
     const other = record(g, one('failure', 'a'.repeat(40)));
@@ -232,7 +233,7 @@ console.error('\n== E-15: the line of rerun, word for word ==');
   const g = await ciPacket('kg-red-ci-line-');
   try {
     const h = head(g);
-    for (const [name, command] of [
+    for (const [name, command, word] of [
       ['a plain command', cmd(123, 'headSha')],
       ['-R o/r', ['gh', 'run', 'view', '123', '-R', 'o/r', '--exit-status', '--json', 'headSha']],
       ['env GH_REPO=o/r', ['env', 'GH_REPO=o/r', 'gh', 'run', 'view', '123', '--exit-status', '--json', 'headSha']],
@@ -240,9 +241,11 @@ console.error('\n== E-15: the line of rerun, word for word ==');
       ['-vRo/r', ['gh', 'run', 'view', '123', '-vRo/r', '--exit-status', '--json', 'headSha']],
       ['--repo=o/r', ['gh', 'run', 'view', '123', '--repo=o/r', '--exit-status', '--json', 'headSha']],
       ['--job and no run number', ['gh', 'run', 'view', '--job', '77', '--exit-status', '--json', 'headSha']],
-    ] as [string, string[]][]) {
+      ['a red --job run', ['gh', 'run', 'view', '--job', '77', ...FLAGS], 'failure'],
+      ['a red --attempt run', ['gh', 'run', 'view', '123', '--attempt', '1', ...FLAGS], 'failure'],
+    ] as [string, string[], string?][]) {
       retireCi(g);
-      const bare = record(g, `{"headSha":"${h}"}`, command);
+      const bare = record(g, word ? one(word, h) : `{"headSha":"${h}"}`, command);
       const rr = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
       const m = /then kg change evidence run --row EV-2 -- (.*), then kg change evidence retire (r-[0-9a-f]+) --reason TEXT/.exec(rr.out);
       assert(rr.status === 0 && !!m && m[2] === bare.rec.id && m[1].includes('gh run view <run id> --exit-status --json headSha,conclusion'), `E-15: ${name}: the line names the recommended command and the retire`, `${rr.status} ${text(rr)}`);
@@ -275,6 +278,50 @@ console.error('\n== R-4: a proof that gh itself ended with another exit code =='
       const want = `then kg change evidence run --row EV-2 -- ${asked}${retired ? `, then kg change evidence retire ${x.rec.id} --reason TEXT` : ''}\n`;
       assert(rr.status === 0 && `${rr.out}\n`.includes(want), `R-4: ${name}, exit 1: rerun names the CI run that is still needed`, `${rr.status} ${text(rr)}`);
     }
+  } finally { g.cleanup(); }
+}
+
+console.error('\n== R-3, E-5: not green with another exit code; E-17: an older record ==');
+{
+  const g = await ciPacket('kg-red-ci-notgreen-');
+  try {
+    const h = head(g);
+    const exitRecord = (answer: string, code: number, command = cmd(123)) => { g.env.GH_EXIT = String(code); const x = record(g, answer, command); delete g.env.GH_EXIT; return x; };
+    for (const [name, answer, command, code, tail] of [
+      ['a red run without --json', 'X main kg-ci - 123', cmd(123, ''), 1, (id: string) => `; ${noResult(id)}`],
+      ['a red answer in JSON', one('failure', h), cmd(123), 4, () => '; CI run 123 ended failure'],
+      ['success with exit code 1', one('success', h), cmd(123), 1, () => ''],
+    ] as [string, string, string[], number, (id: string) => string][]) {
+      retireCi(g);
+      const x = exitRecord(answer, code, command);
+      const reason = `run ${x.rec.id} exited ${code}${tail(x.rec.id)}`;
+      assert(x.r.status === code && lastLine(x.r) === `kg change evidence: ${x.rec.id} ${NO_PROOF}: ${reason}`, `E-5: ${name}: the reason line, the program's own exit code`, `${x.r.status} ${lastLine(x.r)}`);
+      assert(lineOfRecord(g, x.rec.id).includes(` failed: ${reason}: `), `E-5: ${name}: show prints the reason`, show(g));
+    }
+    const listed = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
+    assert(listed.status === 0 && `${listed.out}\n`.includes('-- gh run view <run id> --exit-status --json headSha,conclusion\n'), 'E-5: success with exit code 1: rerun prints the CI line with the recorded command', text(listed));
+
+    // a record without the field: the released kg wrote none
+    retireCi(g);
+    const seed = record(g, one('success', h), ['gh', '-R', 'o/r', 'run', 'view', '1', ...FLAGS]).rec;
+    retire(g, seed.id);
+    const olderRecord = (exit_code: number): string => {
+      const old = { ...seed, exit_code, started_at: '2026-12-01T00:00:00.000Z' } as Record<string, unknown>;
+      delete old.ci_conclusion;
+      old.id = recordId(old);
+      writeFileSync(join(g.dir, 'runs', `${old.id}.json`), JSON.stringify(old));
+      return old.id as string;
+    };
+    const failedOld = olderRecord(1);
+    const kept = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
+    assert(!kept.out.includes('CI run: needs') && lineOfRecord(g, failedOld).includes(`failed: run ${failedOld} exited 1: `), 'R-4: a record without the field stays as it is in show and rerun (both)', `${text(kept)} ${show(g)}`);
+    retire(g, failedOld);
+    const older = olderRecord(0);
+    assert(rowPasses(g), 'E-17: the older record proves its row (both)', show(g));
+    const red = record(g, one('failure', h), ['gh', '-R', 'o/r', 'run', 'view', '2', ...FLAGS]);
+    assert(!rowPasses(g) && !lineOfRecord(g, older), 'E-17: a newer red answer of the same command replaces the older record', show(g));
+    record(g, one('success', h), ['gh', '-R', 'o/r', 'run', 'view', '3', ...FLAGS]);
+    assert(rowPasses(g) && !lineOfRecord(g, red.rec.id), 'E-17: the green one with number 3 proves the row', show(g));
   } finally { g.cleanup(); }
 }
 
