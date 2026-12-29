@@ -36,13 +36,13 @@ function ansiEnd(s: string, from: number): number {
 }
 
 /** End of a double-quoted run that starts after its opening mark (index just past the closing mark), or -1. */
-function dqEnd(s: string, from: number): number {
+function dqEnd(s: string, from: number, skip: boolean): number {
   let j = from;
   while (j < s.length) {
     const c = s[j];
     if (c === '\\') { j += 2; continue; }
     if (c === '"') return j + 1;
-    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const r = parenEnd(s, j + 2); if (r === -1) return -1; j = r + 1; continue; }
+    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const r = parenEnd(s, j + 2, skip); if (r === -1) return -1; j = r + 1; continue; }
     if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return -1; j = k + 1; continue; }
     j++;
   }
@@ -94,20 +94,32 @@ function arithEnd(s: string, i: number): number {
 /**
  * Index past the end line of a text that starts at `from`. When no line is the end mark it is `from`: nothing is skipped and
  * the lines are read as commands. This stands in for a reader of each form of arithmetic and of each rare end mark.
+ * With `bracket` (inside `$(...)`) a line that is the end mark with `)` directly behind it ends the text too: the index is that `)`.
  */
-function textEnd(s: string, from: number, h: { tag: string; strip: boolean }): number {
+function textEnd(s: string, from: number, h: { tag: string; strip: boolean }, bracket = false): number {
   let j = from;
   while (j < s.length) {
     const nl = s.indexOf('\n', j);
     const line = s.slice(j, nl === -1 ? s.length : nl);
     j = nl === -1 ? s.length : nl + 1;
-    if ((h.strip ? line.replace(/^\t+/, '') : line) === h.tag) return j;
+    const text = h.strip ? line.replace(/^\t+/, '') : line;
+    if (text === h.tag) return j;
+    if (bracket && text.startsWith(h.tag + ')')) return nl === -1 ? s.length - text.length + h.tag.length : nl - text.length + h.tag.length;
   }
   return from;
 }
 
-/** Index of the `)` that closes a substitution whose text starts at `from`, or -1: skips quotes, escapes, nested brackets and heredoc bodies. */
-function parenEnd(s: string, from: number): number {
+/**
+ * Index of the `)` that closes a substitution whose text starts at `from`, or -1. When none is found with the heredoc bodies
+ * skipped, it reads once more and skips no text: a `<<` in a comment, or an end mark standing by chance further on, hides nothing.
+ */
+function parenEnd(s: string, from: number, skip = true): number {
+  const end = bracketEnd(s, from, skip);
+  return end === -1 && skip ? bracketEnd(s, from, false) : end;
+}
+
+/** One read for `parenEnd`: skips quotes, escapes, nested brackets and, with `skip`, heredoc bodies. */
+function bracketEnd(s: string, from: number, skip: boolean): number {
   let depth = 1;
   let j = from;
   const bodies: { tag: string; strip: boolean }[] = [];
@@ -115,11 +127,11 @@ function parenEnd(s: string, from: number): number {
   while (j < s.length) {
     const c = s[j];
     if (c === '\\') { j += 2; continue; }
-    if (c === '$' && s[j + 1] === '$') { j += 2; continue; }
+    if (c === '$' && s[j + 1] === '$' && (s[j + 2] === "'" || s[j + 2] === '"')) { j += 2; continue; }
     if (c === '$' && s[j + 1] === "'") { const k = ansiEnd(s, j + 2); if (k === s.length) return -1; j = k + 1; continue; }
-    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2); if (k === -1) return -1; j = k + 1; continue; }
+    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2, skip); if (k === -1) return -1; j = k + 1; continue; }
     if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return -1; j = k + 1; continue; }
-    if (c === '"') { const k = dqEnd(s, j + 1); if (k === -1) return -1; j = k; continue; }
+    if (c === '"') { const k = dqEnd(s, j + 1, skip); if (k === -1) return -1; j = k; continue; }
     if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return -1; j = k + 1; continue; }
     if (c === '(' && s[j + 1] === '(') arith = Math.max(arith, arithEnd(s, j));
     if (s.startsWith('<<<', j)) { j += 3; continue; }
@@ -127,11 +139,11 @@ function parenEnd(s: string, from: number): number {
     else if (c === ')') { depth--; if (depth === 0) return j; }
     else if (c === '<' && s[j + 1] === '<' && j >= arith) {
       const h = hereDoc(s, j);
-      if (h.body) bodies.push(h.body);
+      if (h.body && skip) bodies.push(h.body);
       j = h.end; continue;
     } else if (c === '\n') {
       j++;
-      while (bodies.length) j = textEnd(s, j, bodies.shift() as { tag: string; strip: boolean });
+      while (bodies.length) j = textEnd(s, j, bodies.shift() as { tag: string; strip: boolean }, true);
       continue;
     }
     j++;
@@ -178,6 +190,8 @@ export function splitSegments(cmd: string): Segment[] {
   let plain = 0; // `(` kept as text inside a word (`$((1+2))`, an unclosed `$(`, `f()`): its `)` is text too
   const heredocs: { tag: string; strip: boolean }[] = [];
   let arith = 0; // up to here `<<` is a shift
+  let open = null as { at: number; segs: number } | null; // the first line behind a text without an end line
+  let unclosed = false; // a quote was never closed
   let i = 0;
   const flushWord = (): void => {
     if (!inWord) return;
@@ -196,7 +210,11 @@ export function splitSegments(cmd: string): Segment[] {
     words = []; subs = []; opens = 0; closes = 0; plain = 0;
   };
   const skipHeredocBodies = (): void => {
-    while (heredocs.length) i = textEnd(cmd, i, heredocs.shift() as { tag: string; strip: boolean });
+    while (heredocs.length) {
+      const end = textEnd(cmd, i, heredocs.shift() as { tag: string; strip: boolean });
+      if (end === i) open ??= { at: i, segs: segs.length };
+      i = end;
+    }
   };
   while (i < cmd.length) {
     const c = cmd[i];
@@ -204,14 +222,16 @@ export function splitSegments(cmd: string): Segment[] {
       if (cmd[i + 1] !== '\n') { cur += cmd[i + 1]; inWord = true; }
       i += 2; continue;
     }
-    if (c === '$' && cmd[i + 1] === '$') { cur += '$$'; inWord = true; i += 2; continue; } // so the second `$` opens no `$'`
+    if (c === '$' && cmd[i + 1] === '$' && (cmd[i + 2] === "'" || cmd[i + 2] === '"')) { cur += '$$'; inWord = true; i += 2; continue; } // so the second `$` opens no `$'`
     if (c === '$' && cmd[i + 1] === "'") {
       const end = ansiEnd(cmd, i + 2);
+      unclosed ||= end === cmd.length;
       cur += '$' + cmd.slice(i + 2, end); inWord = true; i = end + 1; continue;
     }
     if (c === "'") {
       const j = cmd.indexOf("'", i + 1);
       const end = j === -1 ? cmd.length : j;
+      unclosed ||= j === -1;
       cur += cmd.slice(i + 1, end); inWord = true; i = end + 1; continue;
     }
     if (c === '"') {
@@ -222,6 +242,7 @@ export function splitSegments(cmd: string): Segment[] {
         if (sub) { cur += sub.raw; subs.push(sub.inner); j = sub.end; continue; }
         cur += cmd[j]; j++;
       }
+      unclosed ||= j >= cmd.length;
       inWord = true; i = j + 1; continue;
     }
     const sub = readSub(cmd, i, { dollar: true, backtick: true, process: true });
@@ -257,5 +278,7 @@ export function splitSegments(cmd: string): Segment[] {
     cur += c; inWord = true; i++;
   }
   flushSeg();
+  // an open quote behind a text without an end line is a letter of that text (an apostrophe), so from there each line is read alone
+  if (open && unclosed) return [...segs.slice(0, open.segs), ...cmd.slice(open.at).split('\n').flatMap(splitSegments)];
   return segs;
 }
