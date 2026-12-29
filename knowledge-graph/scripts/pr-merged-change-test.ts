@@ -14,12 +14,13 @@
  *   Part J: helper branches, two lines from the hand-over, the sealed copy, a folded trailer, a change with no difference, a CI proof by hand (E-39, E-42, E-43, E-45 to E-48).
  *   Part L: the files the packet cites and the ordinary proofs, from any folder (E-49, E-50).
  *   Part M: the module rules, the tip on another line, the name of the target, a tag, a rewritten branch with --base, an uncommitted edit, a sub-folder (E-51 to E-57).
+ *   Part N: `evidence rerun` in a folder that cannot prove a merged change (knowle-h0coq7c, ids of its own contract).
  *   Part K: a fixed number of histories made at random from a fixed seed (E-44).
- * Usage: npx tsx scripts/pr-merged-change-test.ts [A|B|C|D|E|F|G|H|I|J|K|L|M][n]  (a letter runs all its parts, B2 one part)
+ * Usage: npx tsx scripts/pr-merged-change-test.ts [A|B|C|D|E|F|G|H|I|J|K|L|M|N][n]  (a letter runs all its parts, B2 one part)
  */
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -1558,6 +1559,223 @@ async function partM6(): Promise<void> {
   });
 }
 
+// ---------------------------------------------------------------- N
+
+/** `kg change evidence rerun` with `root` as the current folder. */
+async function rerunIn(s: Scene, root = s.g.root): Promise<{ exit: number; text: string }> {
+  const o = await openPacket({ root, packetId: s.g.id, sessionId: '', userFile: join(s.g.home, '.knowledge-graph', 'knowledge.json'), env: {}, parse: true, check: fullTemplateCheck });
+  const r = await rerunEvidence(o);
+  return { exit: r.exit, text: r.lines.join('\n') };
+}
+
+/** The stored proofs and the proof file. */
+const proofList = (s: Scene): string => `${readdirSync(join(s.g.dir, 'runs')).sort().join(' ')}\n${s.text('EVIDENCE.md')}`;
+
+const lacks = (root: string, end: string, target = 'origin/main'): string =>
+  `${root} does not hold commit ${end.slice(0, 7)}, the end of the merged change; nothing was re-run | fix: run it in a checkout of ${target} that holds it`;
+const hasOwn = (root: string, end: string, target = 'origin/main'): string =>
+  `${root} holds commit ${end.slice(0, 7)} and also local commits with changes of its own; nothing was re-run | fix: run it in a checkout of ${target} without such changes`;
+
+async function refuses(s: Scene, ids: string, where: string, line: string, root = s.g.root): Promise<void> {
+  const before = proofList(s);
+  const r = await rerunIn(s, root);
+  assert(r.exit === 1 && r.text.split('\n').includes(line) && !/^rerun /m.test(r.text) && proofList(s) === before, `${ids}: ${where}: the line, nothing run, the proofs stay, exit 1`, `${show(r)} ${line}`);
+}
+
+const runCount = (s: Scene): number => readdirSync(join(s.g.dir, 'runs')).filter(f => f.endsWith('.json')).length;
+
+/** A fitting folder: each out-of-date command runs once, its proofs count, and there is then nothing left. */
+async function reruns(s: Scene, ids: string, where: string, root = s.g.root, commands = 2): Promise<void> {
+  const before = runCount(s);
+  const r = await rerunIn(s, root);
+  const made = runCount(s) - before;
+  const ran = [...r.text.matchAll(/^rerun \S+: (.*) -> exit 0/gm)].map(m => m[1]);
+  const again = await rerunIn(s, root);
+  assert(r.exit === 0 && made === commands && ran.length === commands && new Set(ran).size === commands && again.exit === 0 && again.text.startsWith('nothing to re-run'),
+    `${ids}: ${where}: each command runs once, its proof counts, exit 0`, `${made} ${show(r)} ${show(again)}`);
+}
+
+/** A merged change whose test proofs are out of date: an own commit after the hand-over. Returns its end commit. */
+function mergedStale(s: Scene): string {
+  const own = s.commit('lib/own.dart');
+  s.merge();
+  return own;
+}
+
+async function partN1(): Promise<void> {
+  console.error('\nPart N: the rerun in a folder that cannot prove a merged change');
+  await withScene('E-1', async s => {
+    const end = mergedStale(s);
+    s.onMain('lib/late.dart', 'void late() {}\n');
+    gitc(s.g.root, 'reset', '-q', '--hard', `${end}~1`);
+    await refuses(s, 'E-1, R-1', 'the main folder, not pulled', lacks(s.g.root, end));
+    await refuses(s, 'E-5, R-1', 'from a sub-folder', lacks(s.g.root, end), join(s.g.root, 'lib'));
+    writeFileSync(join(s.g.root, 'lib/export.dart'), 'void exportInvoices() {} // not committed\n');
+    const dirty = await rerunIn(s);
+    assert(dirty.exit === 1 && /^the working tree has changes[^\n]*$/.test(dirty.text), 'E-8, R-4: uncommitted files: that refusal alone', show(dirty));
+    gitc(s.g.root, 'checkout', '-q', '--', 'lib/export.dart');
+    gitc(s.g.root, 'reset', '-q', '--hard', 'origin/main');
+    await reruns(s, 'E-1, R-3', 'the same folder pulled, with later commits of the main line');
+    writeFileSync(join(s.g.root, 'lib/export.dart'), 'void exportInvoices() {} // not committed\n');
+    const current = await rerunIn(s);
+    assert(current.exit === 1 && /^the working tree has changes[^\n]*$/.test(current.text), 'E-8, R-4: uncommitted files and every proof up to date: the same refusal', show(current));
+    gitc(s.g.root, 'checkout', '-q', '--', 'lib/export.dart');
+    gitc(s.g.root, 'reset', '-q', '--hard', `${end}~1`);
+    const quiet = await rerunIn(s);
+    assert(quiet.exit === 0 && quiet.text.startsWith('nothing to re-run'), 'R-4: no command out of date: as before, in any folder', show(quiet));
+  });
+}
+
+async function partN2(): Promise<void> {
+  await withScene('E-2', async s => {
+    const end = mergedStale(s);
+    const before = s.folder(`${end}~1`, 'before');
+    gitc(before, 'checkout', '-q', '-b', 'feat/other-before');
+    await refuses(s, 'E-2, R-1', 'a worktree cut before the merge', lacks(before, end), before);
+    const after = s.folder('main', 'after');
+    gitc(after, 'checkout', '-q', '-b', 'feat/other-after');
+    writeFileSync(join(after, 'lib/u.dart'), 'void u() {}\n');
+    commitAll(after, 'other work');
+    await refuses(s, 'E-2, R-2', 'a worktree cut after the merge, with a commit of its own', hasOwn(after, end), after);
+  });
+  await withScene('E-7', async s => {
+    mergedStale(s);
+    const back = s.folder('main', 'back');
+    writeFileSync(join(back, 'lib/u.dart'), 'void u() {}\n');
+    commitAll(back, 'other work');
+    gitc(back, 'revert', '--no-edit', 'HEAD');
+    await reruns(s, 'E-7, R-3', 'a local commit and its revert', back);
+  });
+  await withScene('E-7', async s => {
+    const end = mergedStale(s);
+    s.onMain('lib/same.dart', 'void same() {}\n');
+    const local = s.folder(`origin/main~1`, 'local');
+    writeFileSync(join(local, 'lib/same.dart'), 'void same() {} // local\n');
+    commitAll(local, 'local');
+    writeFileSync(join(local, 'lib/same.dart'), 'void same() {}\n');
+    commitAll(local, 'the content the main line has');
+    gitc(local, 'merge', '-q', '--no-edit', 'origin/main');
+    writeFileSync(join(local, 'lib/kept.dart'), 'void kept() {}\n');
+    commitAll(local, 'kept here');
+    s.onMain('lib/kept.dart', 'void kept() {}\n');
+    await refuses(s, 'E-7, R-2', 'a local commit whose content reached the main line under another id', hasOwn(local, end), local);
+  });
+}
+
+async function partN3(): Promise<void> {
+  await withScene('E-3', async s => {
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    const old = gitc(s.g.root, 'rev-parse', 'HEAD');
+    gitc(s.g.root, 'merge', '-q', '--ff-only', s.g.branch);
+    gitc(s.g.root, 'push', '-q', 'origin', 'main');
+    // a later run of the command in a folder with other work makes the newest proof out of date
+    gitc(s.g.root, 'checkout', '-q', '-b', 'feat/unrelated');
+    unnamed(s, 'lib/u.dart');
+    await s.g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']);
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    gitc(s.g.root, 'reset', '-q', '--hard', old);
+    await refuses(s, 'E-3, R-1', 'fast-forward, a folder without the handed-over commit', lacks(s.g.root, s.head));
+    gitc(s.g.root, 'reset', '-q', '--hard', 'origin/main');
+    await reruns(s, 'E-3, R-3', 'fast-forward, the folder on the main line', s.g.root, 1);
+    // a failing command recorded in the other folder: in the fitting one it runs, fails and ends with 1
+    gitc(s.g.root, 'checkout', '-q', 'feat/unrelated');
+    await captureRun({ root: s.g.root, packetDir: s.g.dir, packet: readPacket(s.g.dir), remote: 'origin', rows: ['EV-2'], argv: ['make', 'fail'], allowDirty: false, tailLines: 5 });
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    const failing = await rerunIn(s);
+    assert(failing.exit === 1 && /^rerun EV-2: make fail -> exit [1-9]/m.test(failing.text), 'E-3, R-3: a failing command ends with 1 as before', show(failing));
+  });
+  await withScene('E-6', async s => {
+    s.commit('lib/own.dart');
+    squash(s);
+    const r = await rerunIn(s);
+    assert(!r.text.includes('nothing was re-run') && /^rerun /m.test(r.text), 'E-6, R-4: after a squash the rerun does what it did, in any folder', show(r));
+  });
+  await withScene('R-4', async s => {
+    s.commit('lib/own.dart');
+    await reruns(s, 'R-4', 'not merged, a command out of date');
+  });
+  await withScene('E-4', async s => {
+    s.merge();
+    gitc(s.g.root, 'reset', '-q', '--hard', 'HEAD^1');
+    await ciProof(s, s.start); // a CI run of another commit than the end of the change
+    const r = await rerunIn(s);
+    assert(r.exit === 0 && r.text.includes('EV-2 CI run: needs a CI run of') && !r.text.includes('nothing was re-run'), 'E-4, R-4: only a CI proof out of date: the CI line, no refusal', show(r));
+  }, ciRow);
+  const doc = (file: string): string => readFileSync(join(REPO, file), 'utf-8');
+  const bullet = doc('.claude/rules/pr-flow.md').split('\n').find(l => l.includes('Evidence friction')) ?? '';
+  assert(/merged change/.test(bullet) && /nothing was re-run/.test(bullet) && /exit (code )?1/.test(bullet) && /git fetch/.test(bullet), 'R-6: the bullet of evidence rerun says when it runs nothing', bullet.slice(0, 200));
+  assert(/pr-merged-change-test\.ts N/.test(doc('docs/testing.md')), 'R-6: docs/testing.md names part N');
+}
+
+async function partN4(): Promise<void> {
+  await withScene('R-5', async s => {
+    const end = mergedStale(s);
+    await ciProof(s, s.start); // a CI run of another commit than the end of the change
+    const before = s.folder(`${end}~1`, 'before');
+    const after = s.folder('main', 'after');
+    gitc(after, 'checkout', '-q', '-b', 'feat/other-after');
+    writeFileSync(join(after, 'lib/u.dart'), 'void u() {}\n');
+    commitAll(after, 'other work');
+    const source = join(s.g.repo.tmp, 'seen.txt');
+    writeFileSync(source, 'seen\n');
+    const at = { root: after, packetDir: s.g.dir, packet: readPacket(s.g.dir), remote: 'origin', rows: ['EV-4'] };
+    recordManual({ ...at, steps: 'open the export', observed: '500 rows', held: true, by: 'Kiet' });
+    attachFile({ ...at, steps: 'open the export', source, by: 'Kiet' });
+    for (const [which, root, line] of [['the first', before, lacks(before, end)], ['the second', after, hasOwn(after, end)]]) {
+      const r = await rerunIn(s, root);
+      assert(r.exit === 1 && r.text.includes(line) && r.text.includes('EV-2 CI run:') && r.text.includes('EV-4 manual check:') && r.text.includes('EV-4 attached file') && !/^rerun /m.test(r.text),
+        `R-5: next to ${which} refusal: the CI, manual and file lines`, show(r));
+    }
+  }, ciRow);
+}
+
+/** A local commit on the target branch of the main folder, which is not pushed. */
+function unpushed(s: Scene): void {
+  writeFileSync(join(s.g.root, 'lib/local.dart'), 'void local() {}\n');
+  commitAll(s.g.root, 'not pushed');
+}
+
+async function partN5(): Promise<void> {
+  await withScene('E-9', async s => {
+    const end = mergedStale(s);
+    unpushed(s);
+    await refuses(s, 'E-9, R-2', 'the local target branch is ahead with a change', hasOwn(s.g.root, end));
+    const kept = readdirSync(join(s.g.dir, 'runs')).filter(f => f.endsWith('.json')).sort();
+    const texts = kept.map(f => s.text(join('runs', f)));
+    const made = (await captureRun({ root: s.g.root, packetDir: s.g.dir, packet: readPacket(s.g.dir), remote: 'origin', rows: ['EV-2'], argv: ['make', 'gate'], allowDirty: false, tailLines: 5 })).record;
+    assert(made.diff_hash !== s.judged().hash && kept.every((f, i) => s.text(join('runs', f)) === texts[i]), 'E-9, R-7: a proof recorded there is stored and does not count; the earlier records stay', `${made.diff_hash} ${s.judged().hash}`);
+    gitc(s.g.root, 'revert', '--no-edit', 'HEAD');
+    await reruns(s, 'E-9, R-3', 'the same commit and its revert');
+  });
+  await withScene('E-9', async s => {
+    mergedStale(s);
+    unpushed(s);
+    await reruns(s, 'E-9, R-7', 'a second worktree at the remote target, while the local target branch is ahead', s.folder('origin/main', 'at-remote'));
+  });
+}
+
+async function partN6(): Promise<void> {
+  await withScene('E-10', async s => {
+    const own = s.commit('lib/own.dart');
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    gitc(s.g.root, 'merge', '-q', '--no-ff', '-m', 'not pushed', s.g.branch);
+    const behind = s.folder('origin/main', 'behind');
+    await refuses(s, 'E-10, R-1', 'the merge is only on the local target branch, a folder without it', lacks(behind, own, 'main'), behind);
+    await reruns(s, 'E-10, R-3', 'the folder on that branch');
+  });
+  await withScene('E-11', async s => {
+    s.commit('lib/own.dart');
+    gitc(s.g.root, 'push', '-q', 'origin', s.g.branch);
+    const other = join(s.g.repo.tmp, 'other');
+    gitc(s.g.repo.tmp, 'clone', '-q', s.g.repo.origin, other);
+    gitc(other, 'merge', '-q', '--no-ff', '-m', 'PR', `origin/${s.g.branch}`);
+    gitc(other, 'push', '-q', 'origin', 'main');
+    gitc(s.g.root, 'checkout', '-q', 'main');
+    const r = await rerunIn(s);
+    assert(!r.text.includes('nothing was re-run') && /^rerun /m.test(r.text), 'E-11, R-4: the merge was pushed from another clone and not fetched: the command runs as before', show(r));
+  });
+}
+
 // ---------------------------------------------------------------- K
 
 interface Made { parents: number[]; refs: string | null; files: Set<number> }
@@ -1692,6 +1910,7 @@ const parts: Record<string, () => Promise<void>> = {
   D1: partD1, D2: partD2, D3: partD3, E1: partE1, F1: partF1, G1: partG1, G2: partG2, G3: partG3, G4: partG4, H1: partH1, H2: partH2, H3: partH3,
   I1: partI1, I2: partI2, I3: partI3, I4: partI4, I5: partI5, I6: partI6,
   J1: partJ1, J2: partJ2, J3: partJ3, J4: partJ4, J5: partJ5, J6: partJ6, K1: partK1, L1: partL1, L2: partL2, L3: partL3, M1: partM1, M2: partM2, M3: partM3, M4: partM4, M5: partM5, M6: partM6,
+  N1: partN1, N2: partN2, N3: partN3, N4: partN4, N5: partN5, N6: partN6,
 };
 const picked = process.argv[2] ?? '';
 const names = Object.keys(parts).filter(n => n.startsWith(picked));

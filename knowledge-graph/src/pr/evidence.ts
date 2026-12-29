@@ -182,14 +182,25 @@ function noteOriginHash(packetDir: string, packet: PacketJson, hash: string): vo
 }
 
 /**
- * R-11 (knowle-5rcv8aq): the diff an ordinary proof (no CI run) is recorded for. A merged packet's hash is the same in every folder, so
- * it counts only where the folder holds the end of the change and nothing of its own; elsewhere the record gets the folder's own diff.
+ * Why the folder cannot prove a merged change (R-11 of knowle-5rcv8aq, knowle-h0coq7c), else null: it does not hold `end`, the last commit
+ * of the change (`holds`), or it has a difference of its own (`own`). `proofHash` and `evidence rerun` ask here.
+ */
+export function unfitFolder(root: string, remote: string, packet: PacketJson, d: DiffHash): { end: string; holds: boolean; own: DiffHash } | null {
+  if (!d.merged) return null;
+  const end = 'why' in d.merged ? packetHead(root, packet) : d.merged.head;
+  // a local target ahead of the remote one would be compared with itself, so the remote one is asked when it holds the merge
+  const remoteRef = `${remote}/${packet.target}`;
+  const own = diffHash(root, remote, packet.target, { base: commitMergedInto(root, end, [remoteRef]) ? remoteRef : undefined }); // plain-diff-hash: what this folder holds of its own
+  const holds = commitMergedInto(root, end, ['HEAD']);
+  return holds && own.empty ? null : { end, holds, own };
+}
+
+/**
+ * The diff an ordinary proof (no CI run) is recorded for. A merged packet's hash is the same in every folder, so it counts only in a
+ * folder that can prove the change; elsewhere the record gets that folder's own diff.
  */
 function proofHash(root: string, remote: string, packet: PacketJson, d: DiffHash): string {
-  if (!d.merged) return d.hash;
-  const own = diffHash(root, remote, packet.target); // plain-diff-hash: what this folder holds of its own
-  const end = 'why' in d.merged ? packetHead(root, packet) : d.merged.head;
-  return own.empty && commitMergedInto(root, end, ['HEAD']) ? d.hash : own.hash;
+  return unfitFolder(root, remote, packet, d)?.own.hash ?? d.hash;
 }
 
 export function captureRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {

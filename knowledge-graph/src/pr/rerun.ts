@@ -3,7 +3,7 @@
  * out-of-date recorded test command once, and list what only a person can redo (a manual check, an attached file).
  * A red-first run (a failing run a problem line of the task file names, kept on purpose) is left alone.
  */
-import { captureRun, ciCommandTemplate, loadLedger, latestProofs, proofState, splitCommand, syncEvidence, fileLabel, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
+import { captureRun, ciCommandTemplate, loadLedger, latestProofs, proofState, splitCommand, syncEvidence, fileLabel, unfitFolder, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
 import { packetDiffHash, proofHead, isDirty } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { Opened } from './packet-store.js';
@@ -62,7 +62,17 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   }
 
   const tailLines = Number(getSetting(o.settings, 'pr.evidence.tail_lines') ?? 20);
-  for (const [command, rowSet] of commands) {
+  // knowle-h0coq7c: a proof made in a folder that cannot prove a merged change would not count, so no command is run there
+  const unfit = commands.size ? unfitFolder(root, remote, o.packet, d) : null;
+  if (unfit) {
+    const end = `commit ${unfit.end.slice(0, 7)}`;
+    const [why, need] = unfit.holds
+      ? [`holds ${end} and also local commits with changes of its own`, 'without such changes']
+      : [`does not hold ${end}, the end of the merged change`, 'that holds it'];
+    lines.push(`${root} ${why}; nothing was re-run | fix: run it in a checkout of ${unfit.own.range.targetRef} ${need}`);
+    left++;
+  }
+  for (const [command, rowSet] of unfit ? [] : commands) {
     const rows = [...rowSet];
     try {
       const r = await captureRun({ root, packetDir: o.dir, packet: o.packet, remote, rows, argv: splitCommand(command), allowDirty: false, tailLines });
@@ -80,6 +90,6 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
     lines.push(`${row} attached file ${fileLabel(rec.file_name ?? '')}: kg change evidence attach --row ${row} --steps ${shellQuote(rec.steps ?? '')} /tmp/${o.packet.id}-${row}-${fileLabel(rec.file_name ?? '')}`);
     left++;
   }
-  await syncEvidence(o, '');
+  if (!unfit) await syncEvidence(o, ''); // a refusal leaves the proof file as it is
   return { lines, exit: left === 0 ? 0 : 1 };
 }
