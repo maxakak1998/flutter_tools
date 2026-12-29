@@ -14,6 +14,7 @@ import type { LoadedSettings } from './settings.js';
 import type { TemplateSet } from './templates.js';
 import { healthyDaemonUrl, readBeadFromSync } from './bead.js';
 import type { ProjectInfo } from '../project.js';
+import { daemonLimit } from '../links/daemon-limit.js';
 
 export interface CoverageRow { n: number; item: string; by: string; verdict: string; proof: string }
 export interface Decision { id?: string; sync_id: string; summary: string; content: string }
@@ -77,7 +78,7 @@ export async function decisionsFromDaemon(project: Pick<ProjectInfo, 'kgDir' | '
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'knowledge_list', params: { filters: { category: 'decision' }, limit: 100000, client_session_id: sessionId }, id: 1 }),
-      signal: AbortSignal.timeout(10_000),
+      signal: daemonLimit(project, 10_000),
     });
     const body = await res.json() as { result?: { chunks?: Array<{ id?: string; sync_id?: string; summary?: string }> }; error?: unknown };
     if (body.error || !Array.isArray(body.result?.chunks)) return null;

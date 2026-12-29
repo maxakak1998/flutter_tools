@@ -59,7 +59,7 @@ export async function runSet(a: SetArgs, root: string): Promise<string> {
   const url = await healthyDaemonUrl(project);
   if (!url) throw new UsageError('no running daemon for this project (kg promises set never starts one) | fix: open a Claude Code session in this project, then run the command again');
   const id = expandSyncId(project.kgDir, a.id);
-  const r = await daemonRpc(url, 'decision_set_work', { id, work: a.work }, sessionId) as { id: string; work: string[] };
+  const r = await daemonRpc(url, 'decision_set_work', { id, work: a.work }, sessionId, project) as { id: string; work: string[] };
   return setLine(a.id, id, r.work);
 }
 

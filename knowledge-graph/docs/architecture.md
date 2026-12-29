@@ -381,7 +381,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Refute | one call with `reality` or `owner` | `validate.ts` |
 | Hypothesis initial confidence | 0.3 | `config.ts` |
 | Daemon idle timeout | 300s (5 min) | `project.ts` default; restarts at the end of each `/rpc` call, waits for calls in flight (`daemon.ts`) |
-| Daemon startup timeout | 15s | `daemon-manager.ts` |
+| Daemon startup timeout | 15s, not counting the time the repair mark is there | `daemon-manager.ts` |
 | Deferred-import retry (R8) | 30 s (`DEFERRED_RETRY_MS`); Ollama probe 5 s (`OLLAMA_PROBE_TIMEOUT_MS`) | `sync/import.ts` |
 | MCP tools exposed | 48 | `client.ts` |
 | Goal size | no hard cap (only `goal` required/non-empty; keep short — re-injected at start, before edits and periodically) | `goal-store.ts` |

@@ -183,6 +183,8 @@ Writes go into the log `<db>.wal`; a save (`CHECKPOINT`) moves them into the dat
 
 **Log lines.** The lines for a failed save, a rebuild, a refused rebuild, an empty text that is not written and a daemon that cannot start are written at the level `error` (`logError`), so each value of `logging.level` keeps them in `daemon.log`, which the daemon opens before the database.
 
+**Limits and a finished swap.** A command typed by a person and the start of the daemon keep their time limits, but no time passes while a repair mark that counts (its process is alive, same start time) is there (`repairAwareTimeout`) (the calls of `src/pr/` and `src/links/cli.ts` through `daemonLimit`); a process that a hook starts (`kg prime`, the commit check and the others) says `keepPlainLimits` at its start and keeps plain limits. When a step behind the swap mark fails, the open that follows finishes the swap and the line of the rebuild gives the reason; `kg compact` finishes it itself (`finishPending`), or says that the next open does.
+
 Daemon log lines: `KuzuStorage: checkpoint failed: <reason>`, `KuzuStorage: database rebuilt after a failed checkpoint: <a> MB -> <b> MB`, `KuzuStorage: database not rebuilt: <reason>`.
 
 ---

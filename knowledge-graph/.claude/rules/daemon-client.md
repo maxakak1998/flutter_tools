@@ -39,7 +39,7 @@ Detail for editing the daemon, its manager, the MCP client proxy and the respons
 `ensureDaemon()` handles daemon lifecycle:
 1. Check `daemon.port` file → health check existing daemon (verifies `status === 'ok'` AND `project_id` matches current project)
 2. Check `daemon.pid` file → detect zombie processes
-3. If no valid daemon → `fork()` new daemon, poll for `daemon.port` file (15s timeout)
+3. If no valid daemon → `fork()` new daemon, poll for `daemon.port` file (15s timeout; no time passes while the repair mark `<db>.repair` is there, `repairAwareTimeout`)
 
 ### Relay (`mcp-relay.ts`)
 

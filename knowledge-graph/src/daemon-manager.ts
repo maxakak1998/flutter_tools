@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { ProjectInfo } from './project.js';
 import { KnowledgeConfig, CONFIG_PATH } from './config.js';
 import { log, DAEMON_STARTUP_TIMEOUT_MESSAGE } from './types.js';
-import { compactMarkLine, CompactionRunningError } from './storage/compact.js';
+import { compactMarkLine, CompactionRunningError, repairAwareTimeout } from './storage/compact.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -35,7 +35,7 @@ export async function ensureDaemon(
     if (port > 0) {
       const url = `http://127.0.0.1:${port}`;
       try {
-        const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(3000) });
+        const res = await fetch(`${url}/health`, { signal: repairAwareTimeout(project.dbPath, 3000) });
         const health = await res.json() as { status: string; project_id: string };
         if (health.status === 'ok' && health.project_id === project.projectId) {
           log(`Connected to existing daemon on port ${port}`);
@@ -95,18 +95,18 @@ function spawnDaemon(project: ProjectInfo, config: KnowledgeConfig, port?: numbe
 
     child.unref();
 
-    // Poll for daemon.port file
-    const timeout = setTimeout(() => {
+    // Poll for daemon.port file; the start may run into a repair of the database, which does not use up the limit
+    const timeout = repairAwareTimeout(project.dbPath, STARTUP_TIMEOUT_MS);
+    timeout.addEventListener('abort', () => {
       clearInterval(interval);
       const logFile = join(project.kgDir, 'logs', 'daemon.log');
       const hint = existsSync(logFile) ? '\nCheck logs: kg logs' : '';
       reject(new Error(`${DAEMON_STARTUP_TIMEOUT_MESSAGE} after ${STARTUP_TIMEOUT_MS / 1000}s${hint}`));
-    }, STARTUP_TIMEOUT_MS);
+    });
 
     // A daemon that dies before it writes daemon.port (a data folder it cannot create) says so at once, not after the timeout.
     child.once('exit', (code, signal) => {
       clearInterval(interval);
-      clearTimeout(timeout);
       const logFile = join(project.kgDir, 'logs', 'daemon.log');
       reject(new Error(`the daemon exited (${signal ?? `code ${code}`}) before it was ready${existsSync(logFile) ? '\nCheck logs: kg logs' : ''}`));
     });
@@ -114,7 +114,6 @@ function spawnDaemon(project: ProjectInfo, config: KnowledgeConfig, port?: numbe
     const interval = setInterval(() => {
       if (existsSync(project.daemonPortFile)) {
         clearInterval(interval);
-        clearTimeout(timeout);
         const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
         log(`Daemon spawned on port ${port}`);
         // fork() opens an IPC channel that child.unref() leaves ref'd: without this a short command (kg list) that

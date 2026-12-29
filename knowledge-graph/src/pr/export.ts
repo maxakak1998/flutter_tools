@@ -23,6 +23,7 @@ import { loadLedger } from './evidence.js';
 import { linkedFiles, matchAnswers, needUpload, parseAnswers } from './uploads.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import type { RolesFile } from './templates.js';
+import { daemonLimit } from '../links/daemon-limit.js';
 
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
@@ -86,7 +87,7 @@ export async function recordHandOver(project: BeadProject, sessionId: string, ro
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'state_set_context', params: { ...row, session_id: root, actor_id: actorBase(sessionId), client_session_id: sessionId }, id: 1 }),
-      signal: AbortSignal.timeout(5000),
+      signal: daemonLimit(project, 5000),
     });
     const body = await res.json() as { result?: unknown; error?: unknown };
     return !body.error && !!body.result;

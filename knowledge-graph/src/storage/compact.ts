@@ -121,8 +121,10 @@ export interface CompactDeps {
   step?: (name: string, conn?: Connection) => void | Promise<void>;
 }
 export type CompactResult =
-  | { ok: true; oldBytes: number; newBytes: number; tables: number; backup: string }
-  | { ok: false; reason: string };
+  /** `afterFailure`: a step behind the swap mark failed, and the swap was finished after it. */
+  | { ok: true; oldBytes: number; newBytes: number; tables: number; backup: string; afterFailure?: string }
+  /** `pending`: the swap mark is there, so the new file takes the place as soon as the swap is finished. */
+  | { ok: false; reason: string; pending?: { oldBytes: number; tables: number; backup: string } };
 
 export interface KuzuHandle { db: Database; conn: Connection }
 
@@ -140,10 +142,57 @@ const temporaryMarkPath = (dbPath: string): string => `${repairMarkPath(dbPath)}
 /** The databases this process is repairing: their mark is its own and stays. */
 const repairing = new Set<string>();
 
+let stretching = true;
+/** For a process that a hook starts (the commit check among them), which must not wait: no repair stretches a limit in it. */
+export function keepPlainLimits(): void { stretching = false; }
+
+/**
+ * The limit of a call to the daemon or of the wait for its start, like `AbortSignal.timeout(ms)`, except that no time
+ * passes while a repair mark of this database that counts is there: a repair takes as long as it takes. A mark left by a
+ * dead process stretches nothing.
+ */
+export function repairAwareTimeout(dbPath: string, ms: number): AbortSignal {
+  const limit = new AbortController();
+  let left = ms;
+  let last = Date.now();
+  const startTimes = new Map<string, string | null>();   // `ps` is asked once for each mark, not on every look
+  const repairs = (): boolean => {
+    if (!stretching) return false;
+    let text: string;
+    try { text = readFileSync(repairMarkPath(dbPath), 'utf-8'); } catch { return false; }
+    return countingMark(text, (pid) => {
+      if (!startTimes.has(text)) startTimes.set(text, startTime(pid));
+      return startTimes.get(text)!;
+    }) !== null;
+  };
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (!repairs()) left -= now - last;
+    last = now;
+    if (left > 0) return;
+    clearInterval(timer);
+    limit.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  }, 100);
+  timer.unref();
+  return limit.signal;
+}
+
 /** When the process `pid` started, as text that is the same for each caller; null when it can not be asked. */
 function startTime(pid: number): string | null {
   const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf-8', env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' } });
   return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+}
+
+/**
+ * The process a repair mark names, when the mark counts: another living process whose start time is the one in the mark.
+ * When the start time can not be asked, a living number counts. null for any other mark.
+ */
+function countingMark(text: string, ask: (pid: number) => string | null = startTime): number | null {
+  const [number, started] = text.split('\n');
+  const pid = Number(number);
+  if (!(pid > 0) || pid === process.pid || !pidAlive(pid)) return null;
+  const now = ask(pid);
+  return now === null || !started || now === started ? pid : null;
 }
 
 /**
@@ -156,15 +205,9 @@ export function checkRepairMark(dbPath: string): void {
   const path = repairMarkPath(dbPath);
   let text: string;
   try { text = readFileSync(path, 'utf-8'); } catch { return; }
-  const [number, started] = text.split('\n');
-  const pid = Number(number);
-  if (pid === process.pid && repairing.has(dbPath)) return;
-  if (pid > 0 && pid !== process.pid && pidAlive(pid)) {
-    const now = startTime(pid);
-    if (now === null || !started || now === started) {
-      throw new RepairRunningError(`the database is being repaired by another kg process (${pid}); call again when it ends (mark: ${path})`);
-    }
-  }
+  if (Number(text.split('\n')[0]) === process.pid && repairing.has(dbPath)) return;
+  const pid = countingMark(text);
+  if (pid !== null) throw new RepairRunningError(`the database is being repaired by another kg process (${pid}); call again when it ends (mark: ${path})`);
   rmSync(path, { force: true });
 }
 
@@ -297,6 +340,18 @@ export async function finishSwap(dbPath: string, step: CompactDeps['step'] = () 
 }
 
 /**
+ * For `kg compact`, after which no open follows: a rebuild that failed behind its swap mark gets its swap finished here,
+ * and the answer says so. When that fails too, the answer says that the next open finishes it.
+ */
+export async function finishPending(result: CompactResult, dbPath: string, step?: CompactDeps['step']): Promise<CompactResult> {
+  if (result.ok || !result.pending) return result;
+  const first = result.reason.replace(/^not compacted: /, '');
+  try { await finishSwap(dbPath, step); }
+  catch (e) { return { ok: false, reason: `not compacted yet: the new file is complete and the next open finishes it (${e instanceof Error ? e.message : String(e)})`, pending: result.pending }; }
+  return { ok: true, ...result.pending, newBytes: statSync(dbPath).size, afterFailure: first };
+}
+
+/**
  * Rebuilds `dbPath` into a new file and swaps it in. Nothing else may have the file open (the caller stopped the daemon,
  * or is the store itself with its connection closed). The old file is only read, with its log. The new file takes its place
  * when every table has the same rows with the same content; any other outcome before the swap mark deletes the attempt
@@ -311,6 +366,7 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
   const next = newPath(dbPath);
   const backup = backupPath(dbPath);
   let linked = false;
+  let pending: { oldBytes: number; tables: number; backup: string } | undefined;
   const fail = (reason: string): CompactResult => {
     if (!existsSync(swapMarkPath(dbPath))) {
       try {
@@ -321,7 +377,7 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
         reason = `${reason}; its clean-up failed: ${e instanceof Error ? e.message : String(e)}`;
       }
     }
-    return { ok: false, reason: reason.startsWith('not compacted') ? reason : `not compacted: ${reason}` };
+    return { ok: false, reason: reason.startsWith('not compacted') ? reason : `not compacted: ${reason}`, ...(existsSync(swapMarkPath(dbPath)) ? { pending } : {}) };
   };
   checkRepairMark(dbPath);   // outside the try: the clean-up of a refusal removes files
   let handle: KuzuHandle | null = null;
@@ -374,6 +430,7 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
     flush(swapMarkPath(dbPath));
     flush(dir);
     await step('flushed-mark');
+    pending = { oldBytes, tables: Object.keys(after).length, backup };
     await finishSwap(dbPath, step);
     return { ok: true, oldBytes, newBytes: statSync(dbPath).size, tables: Object.keys(after).length, backup };
   } catch (e) {

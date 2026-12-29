@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
 import { modulesOfTags } from '../bead-modules.js';
+import { daemonLimit } from '../links/daemon-limit.js';
 import type { ProjectInfo } from '../project.js';
 
 /** The two fields the read path needs; callers pass the full ProjectInfo of discoverProject. */
@@ -83,7 +84,7 @@ export async function healthyDaemonUrl(project: BeadProject): Promise<string | n
   if (!(port > 0)) return null;
   const url = `http://127.0.0.1:${port}`;
   try {
-    const health = await (await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) })).json() as { status?: string; project_id?: string };
+    const health = await (await fetch(`${url}/health`, { signal: daemonLimit(project, 2000) })).json() as { status?: string; project_id?: string };
     return health.status === 'ok' && health.project_id === project.projectId ? url : null;
   } catch { return null; }
 }
@@ -96,7 +97,7 @@ export async function readBeadFromDaemon(project: BeadProject, ref: string, sess
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_show', params: { issue_ref: ref, client_session_id: sessionId }, id: 1 }),
-      signal: AbortSignal.timeout(5000),
+      signal: daemonLimit(project, 5000),
     });
     const body = await res.json() as { result?: { issue?: { content?: string; version?: number; source?: string; modules?: unknown } }; error?: { message?: string } };
     if (body.error) return /not found/i.test(body.error.message ?? '') ? null : undefined;

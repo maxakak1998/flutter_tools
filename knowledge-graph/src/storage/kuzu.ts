@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, statSync } from 'fs';
 import { dirname } from 'path';
 import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters, EMBEDDING_DIMENSIONS, matchesFilters, log, logError } from '../types.js';
 import { IStorage } from './interface.js';
-import { CompactDeps, KuzuHandle, RepairRunningError, closeDatabase, compactDatabase, finishSwap, openDatabase, writeRepairMark } from './compact.js';
+import { CompactDeps, CompactResult, KuzuHandle, RepairRunningError, closeDatabase, compactDatabase, finishSwap, openDatabase, writeRepairMark } from './compact.js';
 
 const STMT_CACHE_MAX = 256;
 const CHECKPOINT_EVERY_WRITES = 100;
@@ -210,14 +210,24 @@ export class KuzuStorage implements IStorage {
     catch (e: unknown) { marked = false; notRebuilt(reason(e)); }
     try {
       await this.closeHandle();
+      const mb = (n: number): string => (n / 1048576).toFixed(1);
+      const rebuilt = (from: number, to: number): string => `KuzuStorage: database rebuilt after a failed checkpoint: ${mb(from)} MB -> ${mb(to)} MB`;
+      /** A rebuild that failed behind its swap mark: the open below finishes the swap. */
+      let swap: { oldBytes: number; reason: string } | null = null;
       if (marked) {
         // also a rebuild whose own clean-up throws is followed by the open
-        const res = await compactDatabase(this.dbPath, this.opts.deps).catch((e: unknown) => ({ ok: false as const, reason: reason(e) }));
-        const mb = (n: number): string => (n / 1048576).toFixed(1);
-        if (res.ok) logError(`KuzuStorage: database rebuilt after a failed checkpoint: ${mb(res.oldBytes)} MB -> ${mb(res.newBytes)} MB`);
+        const res = await compactDatabase(this.dbPath, this.opts.deps).catch((e: unknown): CompactResult => ({ ok: false, reason: reason(e) }));
+        if (res.ok) logError(rebuilt(res.oldBytes, res.newBytes));
+        else if (res.pending) swap = { oldBytes: res.pending.oldBytes, reason: res.reason.replace(/^not compacted: /, '') };
         else notRebuilt(res.reason);
       }
-      await this.reopen();
+      try {
+        await this.reopen();
+      } catch (e: unknown) {
+        if (swap) notRebuilt(`the swap is not finished, the next open finishes it: ${swap.reason}`);
+        throw e;
+      }
+      if (swap) logError(`${rebuilt(swap.oldBytes, statSync(this.dbPath).size)} (a step after the swap mark failed, the open finished the swap: ${swap.reason})`);
     } finally {
       release();
     }

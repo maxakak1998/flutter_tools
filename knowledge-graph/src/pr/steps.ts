@@ -17,6 +17,7 @@ import { packetDiffHash, sha256Hex, type DiffHash } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import { endPacketGoals } from './epic-goal.js';
 import type { StepSpec } from '../tools/step-ref.js';
+import { daemonLimit } from '../links/daemon-limit.js';
 
 export interface StepsSync { synced: boolean; lines: string[]; info: string[] }
 
@@ -81,7 +82,7 @@ async function pushSteps(project: Opened['project'], epicRef: string, packetId: 
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_steps_sync', params: { epic_ref: epicRef, packet_id: packetId, steps, client_session_id: sessionId }, id: 1 }),
-      signal: AbortSignal.timeout(15000),
+      signal: daemonLimit(project, 15000),
     });
     body = await res.json() as typeof body;
   } catch (e) { return notSynced((e as Error).message); }

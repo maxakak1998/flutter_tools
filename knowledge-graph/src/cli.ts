@@ -21,7 +21,7 @@ import { execSync, spawnSync } from 'child_process';
 import { discoverProject, worktreeFormatRefusal, worktreeWriteRefusal, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
 import { ensureDaemon } from './daemon-manager.js';
-import { CompactionRunningError, RepairRunningError, checkRepairMark, compactDatabase, compactMarkLine, databaseCheck, rebuildPaths, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
+import { CompactionRunningError, RepairRunningError, checkRepairMark, compactDatabase, compactMarkLine, databaseCheck, finishPending, keepPlainLimits, rebuildPaths, removeCompactLeftovers, removeCompactMark, repairAwareTimeout, writeCompactMark } from './storage/compact.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireHooksInProject, forgetHookTargets, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
@@ -821,23 +821,13 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
   if (daemonPid > 0 && !(await ended(daemonPid))) { console.error('not removed: the daemon did not stop'); process.exit(1); }
   endOnRepair();
 
-  // Remove DB file and WAL
+  // The order matters when the command is killed in the middle: the swap mark first and the new file next, so no later
+  // open puts that file in place; the log before the database, so a new database never gets changes of the old log
   const walPath = dbPath + '.wal';
   const { rmSync } = await import('fs');
   let removed = false;
-
-  if (existsSync(dbPath)) {
-    rmSync(dbPath, { recursive: true, force: true });
-    console.log(`  Removed ${dbPath}`);
-    removed = true;
-  }
-  if (existsSync(walPath)) {
-    rmSync(walPath, { recursive: true, force: true });
-    console.log(`  Removed ${walPath}`);
-    removed = true;
-  }
-  // What a rebuild leaves beside the database: swap mark, new file, backup and its log
-  for (const p of rebuildPaths(dbPath)) {
+  const [repairMark, swapMark, newFile, ...rest] = rebuildPaths(dbPath);
+  for (const p of [swapMark, newFile, walPath, dbPath, repairMark, ...rest]) {
     if (!existsSync(p)) continue;
     rmSync(p, { recursive: true, force: true });
     console.log(`  Removed ${p}`);
@@ -1383,7 +1373,7 @@ async function runStatus(): Promise<void> {
     if (port) {
       const url = `http://127.0.0.1:${port}`;
       try {
-        const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) });
+        const res = await fetch(`${url}/health`, { signal: repairAwareTimeout(join(kgDir, 'data', 'knowledge'), 2000) });
         if (res.ok) {
           const health = await res.json() as {
             status: string;
@@ -1505,9 +1495,9 @@ async function stopDaemonForCompact(project: ProjectInfo): Promise<string | null
   const port = readInt(project.daemonPortFile);
   if (port > 0) {
     const base = `http://127.0.0.1:${port}`;
-    const up = await fetch(`${base}/health`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok).catch(() => false);
+    const up = await fetch(`${base}/health`, { signal: commandLimit(project, 3000) }).then((r) => r.ok).catch(() => false);
     if (up) {
-      const res = await fetch(`${base}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => null);
+      const res = await fetch(`${base}/rpc/shutdown`, { method: 'POST', signal: commandLimit(project, 5000) }).catch(() => null);
       if (res?.status === 409) {
         const body = await res.json().catch(() => ({})) as { clients?: number };
         return `not compacted: ${body.clients ?? 1} Claude Code session(s) use the daemon; close them, or run kg compact when none is open`;
@@ -1530,10 +1520,11 @@ async function compactProject(project: ProjectInfo, parsed: ParsedArgs): Promise
     const stopLine = await stopDaemonForCompact(project);
     if (stopLine) { console.error(stopLine); return 1; }
     removeCompactLeftovers(project.dbPath);
-    const result = await compactDatabase(project.dbPath);
+    const result = await finishPending(await compactDatabase(project.dbPath), project.dbPath);
     if (!result.ok) { console.error(result.reason); return 1; }
     const mb = (n: number): string => (n / 1048576).toFixed(1);
-    console.log(`${mb(result.oldBytes)} MB -> ${mb(result.newBytes)} MB, backup ${basename(result.backup)} (${result.tables} tables, every row count equal)`);
+    const after = result.afterFailure ? `; the new file is in use (a step after the swap mark failed: ${result.afterFailure})` : '';
+    console.log(`${mb(result.oldBytes)} MB -> ${mb(result.newBytes)} MB, backup ${basename(result.backup)} (${result.tables} tables, every row count equal)${after}`);
     return 0;
   } catch (e) {
     // a repair that began after the first question
@@ -2950,13 +2941,13 @@ async function runRemoveSkills(): Promise<void> {
  * Get the daemon URL from the port file without starting a new daemon.
  * Returns null if no daemon is running.
  */
-async function getDaemonUrl(project: ProjectInfo): Promise<string | null> {
+async function getDaemonUrl(project: ProjectInfo, limit: AbortSignal = AbortSignal.timeout(2000)): Promise<string | null> {
   if (!existsSync(project.daemonPortFile)) return null;
   const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
   if (!(port > 0)) return null;
   const url = `http://127.0.0.1:${port}`;
   try {
-    const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) });
+    const res = await fetch(`${url}/health`, { signal: limit });
     const health = await res.json() as { status: string; project_id: string };
     if (health.status === 'ok' && health.project_id === project.projectId) {
       return url;
@@ -2965,13 +2956,16 @@ async function getDaemonUrl(project: ProjectInfo): Promise<string | null> {
   return null;
 }
 
+/** The limit of a call that a command typed by a person makes: a repair of the database does not use it up. */
+const commandLimit = (project: ProjectInfo, ms: number): AbortSignal => repairAwareTimeout(project.dbPath, ms);
+
 /**
  * The daemon URL for a command that needs one (list, query, sync export/import/resolve): the running daemon, else start the
  * project's daemon (a linked worktree maps to the main checkout's project, so it is that daemon). One stderr line says so;
  * a failed start says why and exits 1. Hooks never call this: they use getDaemonUrl and skip silently (Epic knowle-8fcunma).
  */
 async function getOrStartDaemon(project: ProjectInfo, parsed: ParsedArgs): Promise<string> {
-  const running = await getDaemonUrl(project);
+  const running = await getDaemonUrl(project, commandLimit(project, 2000));
   if (running) return running;
   console.error(`Starting the KG daemon for ${project.projectName}`);
   updateLastAccessed(project.projectId);
@@ -3017,7 +3011,7 @@ async function runList(parsed: ParsedArgs): Promise<void> {
         params: { filters, limit: ALL_ITEMS, client_session_id: clientSession },
         id: 1,
       }),
-      signal: AbortSignal.timeout(5000),
+      signal: commandLimit(project, 5000),
     });
     const body = await res.json() as { result?: { chunks: any[] }; error?: { message: string } };
 
@@ -3091,7 +3085,7 @@ async function runIssue(parsed: ParsedArgs): Promise<void> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_show', params: { issue_ref: ref, client_session_id: clientSession }, id: 1 }),
-    signal: AbortSignal.timeout(10000),
+    signal: commandLimit(project, 10000),
   });
   const body = await res.json() as {
     result?: { issue: { issue_ref: string; title: string; status: string; priority: string; blocked_by?: string[]; description?: string }; linked: Array<{ id: string; category: string; summary: string; doubt?: string }> };
@@ -3144,7 +3138,7 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
         params: { query: queryText, filters, client_session_id: clientSession },
         id: 1,
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: commandLimit(project, 10000),
     });
     const body = await res.json() as { result?: { chunks: any[]; total: number; governing_rules?: any[] }; error?: { message: string } };
 
@@ -3286,7 +3280,7 @@ async function runSyncExport(parsed: ParsedArgs): Promise<void> {
         params: { dry_run: parsed.dryRun, client_session_id: clientSession },
         id: 1,
       }),
-      signal: AbortSignal.timeout(30000),
+      signal: commandLimit(project, 30000),
     });
     const body = await res.json() as {
       result?: { chunks: number; edges: number; dry_run: boolean };
@@ -3339,7 +3333,7 @@ async function runSyncImport(parsed: ParsedArgs): Promise<void> {
         params: { client_session_id: clientSession },
         id: 1,
       }),
-      signal: AbortSignal.timeout(120000), // Imports can be slow (embedding)
+      signal: commandLimit(project, 120000), // Imports can be slow (embedding)
     });
     const body = await res.json() as {
       result?: {
@@ -3435,7 +3429,7 @@ async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
         params: { sync_id: syncId, action, client_session_id: clientSession },
         id: 1,
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: commandLimit(project, 15000),
     });
     const body = await res.json() as {
       result?: { sync_id: string; action: string; kind: string; summary: string };
@@ -3521,7 +3515,7 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
   console.log(`Parsed ${decisions.length} decision(s) from ${decisionFile}.`);
 
   // 3. Ensure the daemon is running (it owns the DB) — spawn if needed.
-  let daemonUrl = await getDaemonUrl(project);
+  let daemonUrl = await getDaemonUrl(project, commandLimit(project, 2000));
   if (!daemonUrl) {
     console.log('Daemon not running — starting it...');
     updateLastAccessed(project.projectId);
@@ -3558,7 +3552,7 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
           },
           id: imported + skipped + 1,
         }),
-        signal: AbortSignal.timeout(30000),
+        signal: commandLimit(project, 30000),
       });
       const body = await res.json() as { result?: { id: string }; error?: { message: string } };
       if (body.error) {
@@ -3617,6 +3611,11 @@ if (parsed.command && parsed.command !== 'setup' && parsed.command !== 'board') 
     process.exit(1);
   }
 }
+
+// A process that a hook starts keeps its own limits: no repair of the database makes it wait (`kg pr gate --hook` says so itself).
+const GOAL_HOOKS = ['bind', 'stop', 'pre-edit', 'post-shell', 'on-close', 'on-anchor'];
+const hookSub = process.argv[process.argv.indexOf(parsed.command) + 1] ?? '';
+if (['prime', 'context', 'hook'].includes(parsed.command) || (parsed.command === 'goal' && GOAL_HOOKS.includes(hookSub)) || (parsed.command === 'session' && hookSub === 'audit')) keepPlainLimits();
 
 switch (parsed.command) {
   case 'serve':
