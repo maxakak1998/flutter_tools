@@ -91,11 +91,14 @@ try {
   assert(lines({ modules: { pre_edit: 'x' } }).join().includes('modules.pre_edit must be "off" or "card" or "warn", not "x"'), 'R-3: fixed words are listed', lines({ modules: { pre_edit: 'x' } }).join());
 
   console.error('\n📋 nothing else changes (R-7)');
+  writeFileSync(userFile, JSON.stringify({ agents: { launchers: { mine: ['x'] } } }));
   const clean = load({ pr: { evidence: { tail_lines: 7 } } });
   const dirty = load({ pr: { evidence: { tail_lines: 7 }, colour: 'x' } });
   const without = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'pr.colour'));
+  writeFileSync(userFile, '{}');
   const values = (s: ReturnType<typeof load>) => JSON.stringify(without(Object.fromEntries(flatten(s.values))));
-  assert(dirty.findings.length === 1 && values(dirty) === values(clean) && JSON.stringify(without(dirty.layerOf)) === JSON.stringify(clean.layerOf) && JSON.stringify(dirty.overrides) === JSON.stringify(clean.overrides), 'R-7: the values, the layers and the overrides are the same beside the finding');
+  assert(values(clean) !== '{}' && Object.keys(clean.layerOf).length > 0 && clean.overrides.length > 0, 'R-7: there are values, layers and an override to compare', JSON.stringify(clean.overrides));
+  assert(dirty.findings.length === clean.findings.length + 1 && values(dirty) === values(clean) && JSON.stringify(without(dirty.layerOf)) === JSON.stringify(clean.layerOf) && JSON.stringify(dirty.overrides) === JSON.stringify(clean.overrides), 'R-7: the values, the layers and the overrides are the same beside the finding');
 
   // the values kg uses stay what they were
   assert(load({ pr: { evidence: { tail_lines: '7' } } }).values.pr !== undefined && (load({ pr: { evidence: { tail_lines: '7' } } }).values as any).pr.evidence.tail_lines === '7', 'a value of the wrong kind stays the value it was');
@@ -132,25 +135,25 @@ try {
     const good = JSON.parse(readFileSync(file, 'utf-8'));
     const bad = { ...good, pr: { ...good.pr, remot: 'x' }, modules: { coverage: 'yes' } };
     const write = (o: unknown) => writeFileSync(file, JSON.stringify(o, null, 2));
-    const hook = async () => JSON.stringify([await hookDecision({ command: 'git commit -m x', cwd: g.root, sessionId: '' }, { userFile: gUser, env: {} }), (await primeBlock(g.root, { userFile: gUser, env: {} })).lines]);
+    const session = async () => (await primeBlock(g.root, { userFile: gUser, env: {} })).lines;
     const run = (args: string[], cwd = g.root, env = g.env) => { const r = spawnSync(TSX, [CLI, ...args], { cwd, env, encoding: 'utf-8' }); return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' }; };
     const named = (t: string) => [t.split('F7 ').length - 1, t.split('F8 ').length - 1].join();
     write(good);
-    const before = await hook();
+    const before = await session();
     const goodStatus = run(['change', 'status']).status;
     const goodLint = run(['change', 'lint']).status;
     const four = [['settings', 'show'], ['change', 'status'], ['change', 'setup', '--check'], ['doctor']];
     const statuses = () => four.map(args => run(args).status).join();
     const goodFour = statuses();
     write(bad);
-    assert((await hook()) === before, 'R-7: the commit check and the session lines are the same with a mistake');
+    assert(before.length > 0 && JSON.stringify(await session()) === JSON.stringify(before), 'R-7: the session lines are the same with a mistake', before.join(' / '));
     const badFour = statuses();
-    assert(badFour === goodFour, 'R-7: each of the four commands ends with the same exit code with a mistake', `${goodFour} / ${badFour}`);
+    assert(/^\d+(,\d+){3}$/.test(goodFour) && badFour === goodFour, 'R-7: each of the four commands ends with the same exit code with a mistake', `${goodFour} / ${badFour}`);
     for (const args of [['settings', 'show'], ['change', 'status'], ['change', 'lint']]) {
       const r = run(args);
       assert(named(r.errOut) === '1,1' && named(r.out) === '0,0', `R-6: kg ${args.join(' ')} says each finding once, on the error output`, r.errOut || r.out);
     }
-    assert(run(['change', 'status']).status === goodStatus && run(['change', 'lint']).status === goodLint, 'E-2: change status and lint end as before');
+    assert(goodStatus !== null && goodLint !== null && run(['change', 'status']).status === goodStatus && run(['change', 'lint']).status === goodLint, 'E-2: change status and lint end as before');
     for (const args of [['doctor'], ['change', 'setup', '--check']]) {
       const r = run(args);
       assert(named(r.out) === '1,1', `R-6: kg ${args.join(' ')} lists each finding once, in its output`, r.out + r.errOut);
@@ -191,6 +194,34 @@ try {
     const review = run(['change', 'epic', 'review', g.beadRef], g.root, { ...g.env, PATH: `${bin}:${join(process.execPath, '..')}:/usr/bin:/bin`, FAKE_RUNNER_LOG: join(g.repo.tmp, 'fake.log'), FAKE_RUNNER_ANSWERS: answers });
     assert(review.status === 0 && review.errOut.includes('F8 '), 'E-8: with the time limit as the text "1200" the review runs to its end', `status ${review.status}: ${review.out}${review.errOut}`);
   } finally { g.cleanup(); }
+
+  console.error('\n📋 the commit check decides the same with a mistake (R-7)');
+  const c = await makeGoodPacketCopy({ prefix: 'kg-known-commit-' });
+  try {
+    // the record of the work skill: without it the flow is not required and the commit check does not run
+    writeFileSync(join(c.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    mkdirSync(join(c.root, 'lib'), { recursive: true });
+    writeFileSync(join(c.root, 'lib', 'new.dart'), 'void a() {}\n');
+    gitc(c.root, 'add', 'lib/new.dart');
+    const file = join(c.kgDir, 'settings.json');
+    const good = JSON.parse(readFileSync(file, 'utf-8'));
+    const bad = { ...good, pr: { ...good.pr, remot: 'x' }, modules: { coverage: 'yes' } };
+    const decide = () => hookDecision({ command: 'git commit -m x', cwd: c.root, sessionId: '' }, { userFile: join(c.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+    const both = async () => {
+      writeFileSync(file, JSON.stringify(good));
+      const without = await decide();
+      writeFileSync(file, JSON.stringify(bad));
+      return [without, await decide()].map(r => JSON.stringify(r));
+    };
+    const [allowed, allowedBad] = await both();
+    const output = join(c.dir, 'OUTPUT.md');
+    writeFileSync(output, `${readFileSync(output, 'utf-8')}\nOne line the reviewer has not read.\n`);
+    const [refused, refusedBad] = await both();
+    // the refusal of the same staged file shows that the check runs and reads this packet; a commit it lets pass says nothing
+    assert(JSON.parse(refused).code === 2 && JSON.parse(refused).lines.length > 0, 'R-7: the commit check refuses the commit once the reviewed text changed', refused);
+    assert(refusedBad === refused, 'R-7: a refused commit gets the same code and lines with a mistake', `${refused} / ${refusedBad}`);
+    assert(allowed === JSON.stringify({ code: 0, lines: [] }) && allowedBad === allowed, 'R-7: a commit that passes gets the same code and lines with a mistake', `${allowed} / ${allowedBad}`);
+  } finally { c.cleanup(); }
 
   console.error('\n📋 dates and old names (R-2)');
   writeFileSync(userFile, '{}');
