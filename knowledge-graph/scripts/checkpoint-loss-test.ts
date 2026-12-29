@@ -4,10 +4,10 @@
  * folders; a save is made to fail with a small memory pool (KG_KUZU_BUFFER_MB) and real data. Part C's daemon needs `npm run build`.
  *   A  the lost texts and the repair          R-1, R-4, E-1
  *   B  the engine settings and the close      R-2, E-2, E-11
- *   C  waiting statements                     R-3, E-3, E-4, E-5, E-12, E-13
+ *   C  waiting statements                     R-3, R-11, E-3, E-4, E-5, E-12, E-13
  *   D  a differing or failing rebuild         R-5, E-6
  *   E  killed at each step                    R-6, E-7
- *   F  kg compact and kg reset-db             R-7, E-8, E-9
+ *   F  kg compact and kg reset-db             R-7, E-8, E-9, E-14
  *   G  the shared file                        R-8, E-10
  *   H  the open that fails                    R-9
  *   I  the docs                               R-10
@@ -299,7 +299,7 @@ async function partC(): Promise<void> {
   want.set('c0', t);
   const c0 = await s.getChunk('c0');
   const linked = (await s.getAllEdges()).some((e: any) => e.from === 'c0' && e.to === 'c3');
-  assert(c0?.content === t && linked, 'E-4: the note, its links and its text are complete after an updateChunk with a save inside', `${c0?.content.slice(0, 12)} linked ${linked}`);
+  assert(s.writesSinceCheckpoint === 0 && c0?.content === t && linked, 'E-4: a save due inside an updateChunk starts after it; the note, its links and its text are complete', `${s.writesSinceCheckpoint} ${c0?.content.slice(0, 12)} linked ${linked}`);
 
   // E-3: close() while a repair runs
   let closing: Promise<void> | null = null;
@@ -347,6 +347,71 @@ async function partC(): Promise<void> {
   await slow.close();
 
   await e13();
+  await r11();
+}
+
+/** R-11: an updateChunk with a new vector is all or nothing, and nobody sees its middle. */
+async function r11(): Promise<void> {
+  delete process.env.KG_KUZU_BUFFER_MB;
+  const db = dbIn('c-r11');
+  let s = new Store(db);
+  await s.initialize();
+  await seed(s, new Map(), 5, 20);
+  await s.createRelation('c1', 'c2', 'DEPENDS_ON');
+  const state = async (st: any, content: string, v: number): Promise<string> => {
+    const c = await st.getChunk('c1');
+    const linked = (await st.getAllEdges()).some((e: any) => e.from === 'c1' && e.to === 'c2');
+    const found = (await st.vectorSearchUnfiltered(vec(v), 1))[0]?.chunk.id;
+    return c?.content === content && linked && found === 'c1' ? '' : `content ${c?.content?.slice(0, 8)}, linked ${linked}, search ${found}`;
+  };
+  const old = text(1, 0, 20);
+  // the note is out for 300 ms; other statements arrive in that time
+  const during = async (update: Record<string, unknown>): Promise<{ thrown: string; seen: any; other: string }> => {
+    const create = s.createChunk.bind(s);
+    s.createChunk = async (c: any) => { s.createChunk = create; await sleep(300); return create(c); };
+    let thrown = '';
+    const done = s.updateChunk('c1', update).catch((e: unknown) => { thrown = msg(e); });
+    await sleep(100);
+    const read = s.getChunk('c1');
+    const write = s.updateChunk('c3', { summary: 'meanwhile' }).then(() => '', (e: unknown) => msg(e));
+    await done;
+    s.createChunk = create;
+    return { thrown, seen: await read, other: await write };
+  };
+
+  // the second half throws: the engine refuses a vector of the wrong length when the note is stored again
+  const bad = await during({ content: 'never stored', embedding: [1, 2, 3] });
+  let now = await state(s, old, 1);
+  assert(!!bad.thrown && !now, 'R-11: when the second half throws, the note has its old text, vector and links', `${bad.thrown.slice(0, 80)} ${now}`);
+  assert(!!bad.thrown && bad.seen?.content === old && bad.other === '' && (await s.getChunk('c3')).summary === 'meanwhile', 'R-11: statements that arrive meanwhile wait and give the right answer', `${bad.seen?.content?.slice(0, 8)} ${bad.other}`);
+  await s.close();
+  s = new Store(db);
+  await s.initialize();
+  now = await state(s, old, 1);
+  assert(!!bad.thrown && !now, 'R-11: and also after a new open', now);
+
+  await s.close();
+  const child = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), SELF, 'killed-update', db], { encoding: 'utf-8', timeout: 120_000 });
+  s = new Store(db);
+  await s.initialize();
+  now = await state(s, old, 1);
+  assert(child.signal === 'SIGKILL' && !now, 'R-11: a process killed in the middle leaves the note with its old text, vector and links', `${child.signal ?? child.status} ${now}`);
+
+  const good = await during({ content: 'the new text', embedding: vec(77) });
+  now = await state(s, 'the new text', 77);
+  assert(!good.thrown && !now && good.seen?.content === 'the new text', 'R-11: an update that works is seen whole by a statement that waited for it', `${good.thrown} ${now} ${good.seen?.content?.slice(0, 8)}`);
+  const together = await Promise.all([0, 2, 3, 4].map((i) => s.updateChunk(`c${i}`, { embedding: vec(100 + i) }).then(() => '', (e: unknown) => msg(e))));
+  const found = await Promise.all([0, 2, 3, 4].map(async (i) => (await s.vectorSearchUnfiltered(vec(100 + i), 1))[0]?.chunk.id === `c${i}`));
+  assert(together.every((t) => t === '') && found.every(Boolean), 'R-11: updates of several notes at the same time run one after the other, each whole', `${together.join(';')} ${found}`);
+  await s.close();
+}
+
+/** The child of R-11: die after the note is taken out and before it is stored again. */
+async function killedUpdate(db: string): Promise<void> {
+  const s = new Store(db);
+  await s.initialize();
+  s.createChunk = async () => { process.kill(process.pid, 'SIGKILL'); await sleep(10_000); };
+  await s.updateChunk('c1', { content: 'never stored', embedding: vec(9) });
 }
 
 /** E-13: a caller that breaks its connection while its change waits for the repair of the daemon's database. */
@@ -587,6 +652,46 @@ async function partF(): Promise<void> {
   await n.initialize();
   assert(left.length === 0 && (await n.listChunks({}, 10)).length === 0, 'E-8: none of them comes back into the new database');
   await n.close();
+  await e14();
+}
+
+/** E-14: links of a deleted note that the engine's counter still counts: a few links, a delete, and the log read again. */
+async function e14(): Promise<void> {
+  delete process.env.KG_KUZU_BUFFER_MB;
+  const db = dbIn('f-e14');
+  const s = new Store(db);
+  await s.initialize();
+  const add = (i: number) => s.createChunk(note(`c${i}`, `text ${i}`, i));
+  const link = (a: number, b: number) => s.createRelation(`c${a}`, `c${b}`, 'RELATES_TO', { auto_created: 'false' });
+  for (const i of [0, 1, 2, 4]) await add(i);
+  for (const [a, b] of [[1, 2], [4, 1], [0, 4], [4, 0]]) await link(a, b);
+  await add(8);
+  await link(8, 2);
+  await s.deleteChunk('c2');
+  await idle(s);
+  const probe = copyDb(db);
+  const src = copyDb(db);
+  await s.close();
+  const links = async (file: string): Promise<{ counter: number; read: string }> => {
+    const st = new Store(file);
+    await st.initialize();
+    const counter = Number((await st.query('MATCH ()-[r:RELATES_TO]->() RETURN count(*) AS n'))[0].n);
+    const read: string[] = [];
+    for (const i of [0, 1, 4, 8]) {
+      for (const r of await st.query(`MATCH (a:Chunk {id:'c${i}'})-[r:RELATES_TO]->(b:Chunk) RETURN b.id AS id`)) read.push(`from c${i} to ${r.id}`);
+      for (const r of await st.query(`MATCH (b:Chunk {id:'c${i}'})<-[r:RELATES_TO]-(a:Chunk) RETURN a.id AS id`)) read.push(`into c${i} from ${r.id}`);
+    }
+    await st.close();
+    return { counter, read: read.sort().join(', ') };
+  };
+  const before = await links(probe);
+  const readable = before.read.split(', ').length / 2;
+  assert(before.counter > readable, 'E-14: the database of this case has a counter above the links that can be read', `${before.counter} against ${readable}`);
+  const mod = await compactMod();
+  const res = await mod.compactDatabase(src);
+  const after = await links(src);
+  assert(res.ok, 'E-14: the rebuild takes place', JSON.stringify(res));
+  assert(res.ok && after.read === before.read, 'E-14: each link that could be read is there, read from either of its notes', `${before.read} | ${after.read}`);
 }
 
 // ------------------------------------------------------------------ G
@@ -642,7 +747,7 @@ async function partH(): Promise<void> {
   let atFailure = '';
   s = new Store(db, { deps: { step: (n: string) => {
     if (n !== 'open' || !cause) return;
-    if (waiting.length === 0) waiting = Array.from({ length: 3 }, (_, i) => s.getChunk(`c${i + 2}`).then(() => 'answered', (e: unknown) => msg(e)));
+    if (waiting.length === 0) waiting = [s.getChunk('c2'), s.getAllEdges(), s.getStats(), s.updateChunk('c3', { embedding: vec(3) })].map((p) => p.then(() => 'answered', (e: unknown) => msg(e)));
     atFailure = files();
     throw new Error('no memory for the database');
   } } });
@@ -663,16 +768,16 @@ async function partH(): Promise<void> {
   }
   for (let i = 0; i < 100 && waiting.length === 0; i++) await sleep(100);
   const answers = await Promise.all(waiting);
-  assert(answers.length === 3 && answers.every((a) => a.includes('no memory for the database') && !isDaemonGoneMessage(a)), 'R-9: each waiting statement ends with an error that holds the reason', answers.join(' ; ') || logs.slice(-2).join(' | '));
-  assert(answers.length === 3 && !callError, 'R-9: the call whose change set off the save has its normal answer', callError);
-  assert(answers.length === 3 && files() === atFailure, 'R-9: nothing on the disk is changed', `${atFailure} -> ${files()}`);
+  assert(answers.length === 4 && answers.every((a) => a.includes('no memory for the database') && !isDaemonGoneMessage(a)), 'R-9: each waiting statement ends with an error that holds the reason', answers.join(' ; ') || logs.slice(-2).join(' | '));
+  assert(answers.length === 4 && !callError, 'R-9: the call whose change set off the save has its normal answer', callError);
+  assert(answers.length === 4 && files() === atFailure, 'R-9: nothing on the disk is changed', `${atFailure} -> ${files()}`);
   let again = '';
   try { await s.getChunk('c1'); } catch (e) { again = msg(e); }
   assert(again.includes('no memory for the database'), 'R-9: the next statement tries to open again and gets the reason while the cause is there', again);
   cause = false;
   let lost = 'no answer';
   try { lost = await wrong(s, want); } catch (e) { lost = msg(e); }
-  assert(answers.length === 3 && !lost, 'R-9: once the cause is gone a later call works and the change is there', lost);
+  assert(answers.length === 4 && !lost, 'R-9: once the cause is gone a later call works and the change is there', lost);
   await s.close();
 }
 
@@ -707,6 +812,7 @@ async function all(parts: string[]): Promise<number> {
 const args = process.argv.slice(2);
 let code = 0;
 if (args[0] === 'killed-at') await killedAt(args[1], args[2]);
+else if (args[0] === 'killed-update') await killedUpdate(args[1]);
 else if (args.length === 1 && BY_NAME[args[0]]) {
   process.stderr.write(`\n📋 Part ${args[0]}\n`);
   try { await BY_NAME[args[0]](); }
