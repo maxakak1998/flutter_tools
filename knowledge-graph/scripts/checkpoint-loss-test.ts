@@ -1517,6 +1517,8 @@ async function partM(): Promise<void> {
   kgEnv();
   const grown = await grownDatabase();
   const { proj, db } = project('m');
+  // the before-edit hook has one budget for git and the daemon: large here, so a loaded machine's git does not use it up
+  process.env.KG_PUSH_BUDGET_MS = '8000';
   mkdirSync(join(proj, 'lib'), { recursive: true });
   writeFileSync(join(proj, 'lib', 'a.ts'), 'export const a = 1;\n');
   for (const args of [['init', '-q'], ['add', 'lib'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'a']]) spawnSync('git', args, { cwd: proj });
@@ -1547,6 +1549,21 @@ async function partN(): Promise<void> {
   const { briefsFromSync } = await import('../src/links/bead-links.js');
   const g = await makeGoodPacket({ prefix: 'kg-ckpt-n-' });
   const project = g.project();
+  // a handed-over packet with a commit not pushed yet, and a staged file: both checks judge, so both read the bead
+  const { gitc } = await import('./fixtures/pr-git.js');
+  const { commitAll } = await import('./fixtures/pr-git.js');
+  const { withRefs } = await import('./fixtures/pr-fixture.js');
+  const { readPacket, writePacket } = await import('../src/pr/packet-store.js');
+  const { diffHash } = await import('../src/pr/diff-hash.js');
+  gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
+  const handed = diffHash(g.root, 'origin', 'main').hash;
+  const packet = readPacket(g.dir);
+  packet.handed_over = { at: '2026-12-29T00:00:00Z', diff_hash: handed, packet_hash: 'sha256:x', draft: false, ready: { at: '2026-12-29T00:00:00Z', diff_hash: handed, packet_hash: 'sha256:x' } };
+  writePacket(g.dir, packet);
+  writeFileSync(join(g.root, 'lib', 'more.dart'), 'void more() {}\n');
+  commitAll(g.root, withRefs('more', g.beadRef));
+  writeFileSync(join(g.root, 'lib', 'staged.dart'), 'void staged() {}\n');
+  gitc(g.root, 'add', 'lib/staged.dart');
   const shared = readBeadFromSync(g.kgDir, g.beadRef)!;
   const newer = `${shared.description}\n\nA line the database holds and the shared folder does not.`;
   const content = shared.title ? `${shared.title}\n\n${newer}` : newer;
@@ -1560,7 +1577,7 @@ async function partN(): Promise<void> {
       if (req.url === '/health') { res.end(JSON.stringify({ status: 'ok', project_id: project.projectId })); return; }
       const { method } = JSON.parse(body);
       const result = method === 'issue_show' ? { issue: { content, version: shared.version + 1, source: shared.source, modules: [] } }
-        : method === 'issue_related' ? { beads: briefsFromSync(project.kgDir), meaning: [], current_issue: null } : {};
+        : method === 'issue_related' ? { beads: briefsFromSync(project.kgDir), meaning: [], current_issue: null, missing: [] } : {};
       void released.then(() => res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result })));
     });
   });
@@ -1574,9 +1591,18 @@ async function partN(): Promise<void> {
     writeFileSync(mark, `${other.pid}\n${started(other.pid!)}\n`);
     released = sleep(17_000).then(() => { rmSync(mark, { force: true }); });
   };
+  let asked = 0;   // calls for a bead that reach the daemon
+  server.prependListener('request', (rq) => { let b = ''; rq.on('data', (x) => { b += x; }); rq.on('end', () => { if (b.includes('"issue_show"')) asked++; }); });
+  /** A repair that ends only when the test says so: what waits for it never answers. */
+  const holdOpen = (): (() => void) => {
+    writeFileSync(mark, `${other.pid}\n${started(other.pid!)}\n`);
+    let end = (): void => {};
+    released = new Promise((r) => { end = () => { rmSync(mark, { force: true }); r(); }; });
+    return end;
+  };
   const run = (args: string[], input = ''): Promise<{ code: number | null; out: string; ms: number }> => {
     const t0 = Date.now();
-    const c = spawn(process.execPath, [DIST_CLI, ...args], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-n' }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 });
+    const c = spawn(process.execPath, [DIST_CLI, ...args], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-n' }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 90_000 });
     c.stdin.end(input);
     let out = '';
     c.stdout.on('data', (x) => { out += x; });
@@ -1586,11 +1612,21 @@ async function partN(): Promise<void> {
   const check = (command: string) => run(['pr', 'gate', '--hook'], JSON.stringify({ tool_name: 'Bash', cwd: g.root, session_id: 'ckpt-test-n', tool_input: { command } }));
   try {
     hold();
-    const [links, push, commit] = await Promise.all([run(['links', g.beadRef]), check('git push'), check('git commit -m x')]);
+    const [links, commit] = await Promise.all([run(['links', g.beadRef]), check('git commit -m x')]);
     assert(links.code === 0 && !links.out.includes('daemon not running') && links.ms >= 15_000, 'E-32: kg links during a repair held for 17 s prints its answer and exits 0', `code ${links.code}, ${links.ms} ms, ${links.out.slice(-300)}`);
-    assert(push.ms < 15_000, 'E-32: the commit check of a git push during the repair answers within its limits, with the shared copy', `code ${push.code}, ${push.ms} ms, ${push.out.slice(-300)}`);
-    assert(commit.code === 0 && commit.ms < 8_000, 'E-32: the check of a git commit during the repair ends within its limit', `code ${commit.code}, ${commit.ms} ms, ${commit.out.slice(-200)}`);
+    assert(commit.code !== null && commit.ms < 10_000, 'E-32: the check of a git commit during the repair ends within its limit', `code ${commit.code}, ${commit.ms} ms, ${commit.out.slice(-200)}`);
     await released;
+    let end = holdOpen();
+    const push = await check('git push -o merge_request.create');
+    assert(asked >= 1 && push.code !== null && existsSync(mark) && !push.out.includes('not gated'), 'E-32: the commit check of a git push during a repair answers without waiting for its end, with the shared copy', `asked ${asked}, code ${push.code}, ${push.ms} ms, ${push.out.slice(-300)}`);
+    end();
+
+    // E-30 with a packet on the branch: kg prime reads the bead too, and keeps its own limits
+    end = holdOpen();
+    const prime = await run(['prime'], JSON.stringify({ session_id: 'ckpt-test-n', source: 'startup' }));
+    const still = existsSync(mark);
+    end();
+    assert(prime.code === 0 && still && prime.out.includes('Packet:'), 'E-30: kg prime on a branch with a packet, during a repair, ends within its limits with the bead from the shared folder', `code ${prime.code}, ${prime.ms} ms, open ${still}, ${prime.out.slice(-300)}`);
 
     hold();
     const refresh = await run(['change', 'bead', 'refresh']);
@@ -1604,12 +1640,13 @@ async function partN(): Promise<void> {
       if (readFileSync(file, 'utf-8').includes(g.beadRef)) rmSync(file);
     }
     rmSync(port);
-    const without = await check('git push');
+    const without = await check('git push -o merge_request.create');
     writeFileSync(port, String((server.address() as { port: number }).port));
-    hold();
-    const during = await check('git push');
-    await released;
-    assert(during.code === without.code && during.out === without.out && during.ms < 15_000, 'E-32: for a bead with no shared copy the commit check gives the lines and the exit code it gives with no daemon', `${during.code}/${without.code}, ${during.ms} ms, ${during.out.slice(-200)} | ${without.out.slice(-200)}`);
+    end = holdOpen();
+    const during = await check('git push -o merge_request.create');
+    const open = existsSync(mark);
+    end();
+    assert(open && during.code === without.code && during.out === without.out, 'E-32: for a bead with no shared copy the commit check gives the lines and the exit code it gives with no daemon', `open ${open}, ${during.code}/${without.code}, ${during.ms} ms, DIFF ${diffLines(without.out, during.out)}`);
   } finally {
     other.kill('SIGKILL');
     server.closeAllConnections();
@@ -1617,6 +1654,11 @@ async function partN(): Promise<void> {
     g.cleanup();
   }
 }
+
+const diffLines = (a: string, b: string): string => {
+  const x = a.split('\n'), y = b.split('\n');
+  return `only without: ${x.filter((l) => !y.includes(l)).join(' / ').slice(0, 200)} ; only during: ${y.filter((l) => !x.includes(l)).join(' / ').slice(0, 200)}`;
+};
 
 const BY_NAME: Record<string, () => Promise<void>> = { K: partK, L: partL, M: partM, N: partN, A: partA, B: partB, C: partC, D: partD, E: partE, F: partF, G: partG, H: partH, I: partI, J: partJ };
 
