@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { git } from './diff-hash.js';
+import { ciConclusion } from './evidence.js';
 import { beadDoneState, readJsonDir } from '../promises.js';
 import { listRecords, runReview, normalizeText, type ReviewRecord, type ReviewRun } from './agent-review.js';
 import { listPackets } from './packet-store.js';
@@ -219,6 +220,10 @@ export function checkCoverage(o: { project: CoverageProject; umbrella: string; t
   const short = commit.slice(0, 7).toLowerCase();
   if (o.ci === null || !o.ci.trim()) bad('U8', 'CI capture', 'the capture is missing or empty', 'save the CI run output (for example gh run view <id> --exit-status --json databaseId,workflowName,headSha,conclusion) and pass it with --ci');
   else if (!o.ci.toLowerCase().includes(short)) bad('U8', 'CI capture', `the capture does not hold the commit's first 7 characters (${short})`, `capture the CI run of ${short}`);
+  else {
+    const c = ciConclusion(o.ci);
+    if (c !== undefined && c !== 'success') bad('U8', 'CI capture', c === null ? 'the capture names no result of the CI run' : c === '' ? 'the captured CI run has not finished' : `the captured CI run ended ${c}`, `capture the green CI run of ${short}`);
+  }
 
   return { problems, info, rows, children, commit, decisions };
 }
