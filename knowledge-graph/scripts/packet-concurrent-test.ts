@@ -33,6 +33,7 @@ import { makeGoodPacketCopy, writeBead, epicDescription, writeCurrentVerdict, wi
 import { commitAll, gitc } from './fixtures/pr-git.js';
 import { answer } from './fixtures/validation-answer.js';
 import { writeExe } from './fixtures/exe.js';
+import { endInput } from './fixtures/child-input.js';
 import { tempDir } from './fixtures/test-cleanup.js';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -316,7 +317,7 @@ function start(argv: string[], cwd: string, env: NodeJS.ProcessEnv = process.env
     c.stdout.on('data', d => { out += d; });
     c.stderr.on('data', d => { out += d; });
     c.on('close', (status, signal) => res({ status, signal, out }));
-    c.stdin.end(input ?? '');
+    endInput(c, input ?? '');
   });
 }
 const lockOf = (dir: string) => join(dir, '.packet.lock');
