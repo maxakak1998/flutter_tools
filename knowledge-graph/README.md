@@ -167,7 +167,7 @@ knowledge-graph/
 │   │   ├── linker.ts        # Auto-linking by similarity + suggested relations
 │   │   └── confidence.ts    # Confirmation/refutation formulas, temporal decay
 │   ├── storage/
-│   │   └── kuzu.ts          # KuzuDB schema, CRUD, vector search, indices
+│   │   └── kuzu.ts          # KuzuDB schema, CRUD, vector search
 │   ├── tools/
 │   │   ├── store.ts         # Store handler (dedup, embed, create, link, near notes)
 │   │   ├── query.ts         # Query passthrough to retriever

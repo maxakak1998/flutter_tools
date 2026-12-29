@@ -437,8 +437,8 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 - **Embedded mode**: Uses `@surrealdb/node` with `surrealkv://` protocol. No external server needed.
 - **Namespace/database**: `knowledge` / `graph`.
 - **Schema**: SCHEMAFULL `chunk` table with all 24 fields. `embedding` field is `array<float>`.
-- **Vector index**: HNSW with COSINE distance, 1024 dimensions (same as KuzuDB).
-- **No vector-indexed column limitation**: `updateChunk()` uses direct `UPDATE` — no workaround needed.
+- **Vector index**: HNSW with COSINE distance, 1024 dimensions.
+- **Changed vector**: `updateChunk()` uses direct `UPDATE` — no workaround needed.
 - **Record IDs**: SurrealDB returns `RecordId` objects (`chunk:uuid`). `extractId()` helper strips the table prefix.
 - **Reserved words**: `REQUIRES` is reserved in SurrealDB — mapped to `requires_rel` table internally.
 - **Relation tables**: 15 TYPE RELATION tables (FROM chunk TO chunk), mapped via `SURREAL_REL_TABLE`.

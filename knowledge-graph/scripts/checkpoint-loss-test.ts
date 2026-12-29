@@ -193,7 +193,7 @@ async function partB(): Promise<void> {
   n.writesSinceCheckpoint = 99;
   await n.createChunk(note('c0', 'first', 0));
   await n.getChunk('c0');
-  assert(!logged(FAILED) && size(`${fresh}.wal`) <= 0 && (await n.vectorSearchUnfiltered(vec(0), 1)).length === 1, 'E-11: a new database gets its tables and index, and the first save works', `wal ${size(`${fresh}.wal`)}`);
+  assert(!logged(FAILED) && size(`${fresh}.wal`) <= 0 && (await n.vectorSearchUnfiltered(vec(0), 1)).length === 1, 'E-11: a new database gets its tables, and the first save works', `wal ${size(`${fresh}.wal`)}`);
   await n.close();
 
   // E-2: a log over the engine's own limit of 16 MB
@@ -451,7 +451,7 @@ async function r11(): Promise<void> {
   const db = dbIn('c-r11');
   let s = new Store(db);
   await s.initialize();
-  await seed(s, new Map(), 60, 20);   // far more notes than are ever replaced: the index keeps its way in
+  await seed(s, new Map(), 60, 20);   // far more notes than are ever replaced
   await s.createRelation('c1', 'c2', 'DEPENDS_ON');
   const state = async (st: any, content: string, v: number): Promise<string> => {
     const c = await st.getChunk('c1');

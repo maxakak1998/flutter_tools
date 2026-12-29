@@ -55,7 +55,7 @@ const isEmbedding = (v: unknown): v is number[] => Array.isArray(v) && v.length 
  * `[1, 4.6e18]` (proven 2026-12-15, dogfood item 27). A vector in which some components are integral and others not was therefore
  * stored as garbage, and a search among such vectors ordered ties arbitrarily (the CI failure of governing-rules-test Part B:
  * rules at 90 degrees are `[6e-17, 1, 0, ...]`). Real embeddings have no exact integers but the first component or the query could,
- * so every integral component is moved by one unit of double precision, which keeps the whole list DOUBLE. The change is far below the float32 the index keeps.
+ * so every integral component is moved by one unit of double precision, which keeps the whole list DOUBLE. The change is far below the error of a distance.
  */
 export function asDoubleList(v: number[]): number[] {
   return v.map(x => (Number.isInteger(x) ? (x === 0 ? Number.MIN_VALUE : x + Math.sign(x) * Math.abs(x) * Number.EPSILON) : x));
@@ -1296,7 +1296,7 @@ export class KuzuStorage implements IStorage {
   }
 
   async updateSessionState(id: string, updates: Partial<SessionStateRow>): Promise<void> {
-    // No vector-indexed column — safe to use SET directly (the cheap path).
+    // The table has no vector index — safe to use SET directly (the cheap path).
     const setClauses: string[] = ['s.updated_at = $updated_at'];
     const params: Record<string, unknown> = {
       id,

@@ -54,7 +54,7 @@ Each handler lives in `src/tools/` and receives injected dependencies (storage, 
    - Copies all learning fields: confidence, validation_count, refutation_count, last_validated_at, lifecycle, access_count
 3. Create SUPERSEDES edge: `current → archive` with `reason` property
 4. Re-embed new content
-5. Update chunk (delete + re-create if embedding changed — see [storage.md — Vector-Indexed Column Workaround](storage.md#vector-indexed-column-workaround))
+5. Update chunk (delete + re-create if embedding changed — see [storage.md — The Unused Index of an Old Database](storage.md#the-unused-index-of-an-old-database))
 6. Version bump: `version + 1`
 7. Preserve learning fields: confidence, validation_count, refutation_count, lifecycle, last_validated_at, access_count
 8. Run `linker.relinkChunk()` — deletes auto-created RELATES_TO edges (vector-similarity links). Edges from suggested_relations (no `auto_created` property) are preserved like manual links.

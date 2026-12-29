@@ -87,7 +87,7 @@ async function r8(): Promise<void> {
   try {
     const a = (await rpc('issue_create', { title: 'Compaction bead A', description: 'first text' })).issue_ref as string;
     const b = (await rpc('issue_create', { title: 'Compaction bead B', description: 'other text' })).issue_ref as string;
-    const stored = await rpc('knowledge_store', { content: 'the compaction keeps the vector index searchable', metadata: { summary: 'Vector kept', keywords: ['compact'], domain: 'compact', category: 'fact', importance: 'medium' } });
+    const stored = await rpc('knowledge_store', { content: 'the compaction keeps the vector searchable', metadata: { summary: 'Vector kept', keywords: ['compact'], domain: 'compact', category: 'fact', importance: 'medium' } });
     for (let i = 1; i <= 60; i++) await rpc('issue_update', { issue_ref: a, description: `text rewrite number ${i}` });
     await rpc('issue_relate', { issue_ref: a, other_ref: b, relation: 'related', note: 'compact test', by: 'Kiet' });
     await rpc('state_set_context', { focus: 'compact focus', current_issue: a });
@@ -115,7 +115,7 @@ async function r8(): Promise<void> {
     d = await startTempDaemon(proj, {}, { client: true });
     const after = await view();
     assert(after === before, 'R-8: a new daemon answers the same: chunk list, bead, links, session context, task, attachment', `before ${before.length} chars, after ${after.length} chars`);
-    const q = await rpc('knowledge_query', { query: 'the compaction keeps the vector index searchable' });
+    const q = await rpc('knowledge_query', { query: 'the compaction keeps the vector searchable' });
     assert(q.chunks?.[0]?.id === stored.id, 'R-8: vector search still returns the stored chunk first', JSON.stringify(q).slice(0, 300));
   } finally { await d.stop(); }
 }

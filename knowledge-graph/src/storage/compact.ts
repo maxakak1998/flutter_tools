@@ -1,7 +1,7 @@
 /**
  * Give back the space a kuzu database file holds but no longer uses (dogfood 10 item 56, bead knowle-fe7z0tg).
  *
- * Why: kuzu refuses SET on the vector column, so updateChunk deletes and re-creates the row (`src/storage/kuzu.ts`
+ * Why: an old database (one with the vector index) refuses SET on the vector column, so updateChunk deletes and re-creates the row (`src/storage/kuzu.ts`
  * updateChunk, about 173 KB per rewrite) and the file never shrinks. On a copy, 1,187 MB rebuilt to 24.8 MB with every row.
  * The rebuild is EXPORT DATABASE, IMPORT DATABASE into a new file, then a swap. It is slow (the import alone
  * took 53 s on that copy, the daemon's start wait is 15 s), so a person runs it in `kg compact`, its own process, under a
