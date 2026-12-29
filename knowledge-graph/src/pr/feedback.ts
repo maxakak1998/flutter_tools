@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'path';
 import { packetDiffHash } from './diff-hash.js';
 import { fullTemplateCheck } from './lint.js';
-import { openPacket, OpenError, writePacket, type Opened } from './packet-store.js';
+import { openPacket, OpenError, updatePacket, type Opened } from './packet-store.js';
 import { getSetting } from './settings.js';
 import { packetHash } from './gate.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
@@ -119,8 +119,7 @@ export async function runFeedback(v: FeedbackOptions): Promise<FeedbackRun> {
   const beadSha = o.model?.bead?.contentSha256 ?? null;
   const copy = keepCopy(o, raw, { from: v.file, diff_hash: diff, packet_hash: packetHash(o, beadSha), status, model_status: parsed.model_status }, v.now?.() ?? new Date());
   if (mark.length) {
-    o.packet.feedback_marked = [...new Set([...o.packet.feedback_marked, ...mark])];
-    writePacket(o.dir, o.packet);
+    o.packet = updatePacket(o.dir, p => { p.feedback_marked = [...new Set([...p.feedback_marked, ...mark])]; });
   }
   const open = findings.filter(f => !o.packet.feedback_marked.includes(f.key));
   const blocking = new Set((out.issues?.severities ?? []).filter(s => s.blocking).map(s => s.key));

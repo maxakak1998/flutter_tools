@@ -9,7 +9,7 @@ import { join } from 'path';
 import { healthyDaemonUrl, readBead } from './bead.js';
 import { validatorNextLine } from './validation-rules.js';
 import { fileDeclaring, lightRolesFor } from './templates.js';
-import { readPacket, writePacket, listPackets, type Opened } from './packet-store.js';
+import { readPacket, updatePacket, listPackets, type Opened, type PacketJson } from './packet-store.js';
 import { checkTick, formatViolation } from './lint.js';
 import { parseFile, type ParsedFile } from './roles-parse.js';
 import { parseStepRef } from '../tools/step-ref.js';
@@ -37,17 +37,36 @@ export function desiredSteps(o: Pick<Opened, 'set' | 'packet' | 'model' | 'modeF
 
 const notSynced = (why: string): StepsSync => ({ synced: false, lines: [], info: [`info: step beads not synced: ${why}`] });
 
-/** Project the tasks (or `override`, e.g. [] to drop every step) through the daemon. */
-export async function syncSteps(o: Opened, sessionId: string, override?: StepSpec[]): Promise<StepsSync> {
+/**
+ * The step sync a command runs after its own work (lint, evidence sync and rerun, the end of tick): a side step. A save that
+ * fails becomes one line of `info` and the command goes on; the next step sync makes the save.
+ */
+export async function sideSyncSteps(o: Opened, sessionId: string): Promise<StepsSync> {
+  const failed: string[] = [];
+  const r = await syncSteps(o, sessionId, undefined, failed);
+  return { ...r, info: [...failed, ...r.info] };
+}
+
+/**
+ * Project the tasks (or `override`, e.g. [] to drop every step) through the daemon. A save of packet.json that fails ends the
+ * call with its error; with `failed` (sideSyncSteps) the error is added there instead.
+ */
+export async function syncSteps(o: Opened, sessionId: string, override?: StepSpec[], failed?: string[]): Promise<StepsSync> {
+  const save = (write: () => void): void => {
+    if (failed?.length) return; // one line, one wait: the next step sync makes both saves
+    try { write(); }
+    catch (e) { if (!failed) throw e; failed.push((e as Error).message.split('\n')[0]); }
+  };
   let steps = override;
   if (!steps) {
     const d = desiredSteps(o);
     if (!d.steps) return notSynced(d.why);
     steps = d.steps;
-    forgetTicks(o, steps); // before the daemon call: it holds with no daemon too
+    const named = steps;
+    save(() => forgetTicks(o, named)); // before the daemon call: it holds with no daemon too
   }
   const r = await pushSteps(o.project, o.packet.bead.ref, o.packet.id, steps, sessionId);
-  if (r.synced && !override) clearStepsOpen(o.dir);
+  if (r.synced && !override) save(() => clearStepsOpen(o.dir));
   return r;
 }
 
@@ -56,20 +75,16 @@ export async function syncSteps(o: Opened, sessionId: string, override?: StepSpe
  * one written meanwhile, for this task or another, belongs to a box marked after the task file was read.
  */
 function forgetTicks(o: Opened, steps: StepSpec[]): void {
-  const p = readPacket(o.dir);
-  const gone = steps.filter(s => !s.done && p.ticks?.[s.tid] && p.ticks[s.tid].at === o.packet.ticks?.[s.tid]?.at);
-  if (!gone.length) return;
-  for (const s of gone) delete p.ticks![s.tid];
-  writePacket(o.dir, p);
+  const gone = (p: PacketJson) => steps.filter(s => !s.done && p.ticks?.[s.tid] && p.ticks[s.tid].at === o.packet.ticks?.[s.tid]?.at);
+  if (!gone(readPacket(o.dir)).length) return; // nothing to take back: no lock
+  updatePacket(o.dir, p => { for (const s of gone(p)) delete p.ticks![s.tid]; });
 }
 
 /** A step sync through the daemon closed the beads of the ticked tasks: forget every `steps_open` flag (re-read from disk, so a tick written meanwhile is kept). */
 function clearStepsOpen(dir: string): void {
-  const p = readPacket(dir);
-  const open = Object.values(p.ticks ?? {}).filter(t => t.steps_open);
-  if (!open.length) return;
-  for (const t of open) delete t.steps_open;
-  writePacket(dir, p);
+  const open = (p: PacketJson) => Object.values(p.ticks ?? {}).filter(t => t.steps_open);
+  if (!open(readPacket(dir)).length) return; // nothing to clear: no lock
+  updatePacket(dir, p => { for (const t of open(p)) delete t.steps_open; });
 }
 
 /** The daemon call behind syncSteps; needs no packet folder (`kg pr abandon --epic` passes an empty list). */
@@ -165,18 +180,20 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
       if (r.violations.length) return { exitCode: 1, info, lines: [...r.violations.map(formatViolation), `tick: ${a.tid} not ticked`] };
     }
     const path = join(o.dir, task.file);
-    const lines = readFileSync(path, 'utf-8').split('\n');
-    lines[task.line - 1] = lines[task.line - 1].replace(/^(\s*- )\[[ xX]\]/, `$1[${a.undo ? ' ' : 'x'}]`);
-    writeFileSync(path, lines.join('\n'));
-    const ticks = { ...(o.packet.ticks ?? {}) };
-    if (a.undo) delete ticks[a.tid];
-    else ticks[a.tid] = { at: new Date().toISOString(), diff_hash: diff?.hash ?? '', served: Object.fromEntries(task.refs.map(id => [id, sha256Hex(o.model?.byId.get(id)?.text ?? '')])), steps_open: true };
-    o.packet.ticks = ticks;
-    writePacket(o.dir, o.packet);
+    // the box and its entry change together or not at all: a lock that is not given leaves both
+    updatePacket(o.dir, p => {
+      const lines = readFileSync(path, 'utf-8').split('\n');
+      lines[task.line - 1] = lines[task.line - 1].replace(/^(\s*- )\[[ xX]\]/, `$1[${a.undo ? ' ' : 'x'}]`);
+      writeFileSync(path, lines.join('\n'));
+      const ticks = { ...(p.ticks ?? {}) };
+      if (a.undo) delete ticks[a.tid];
+      else ticks[a.tid] = { at: new Date().toISOString(), diff_hash: diff?.hash ?? '', served: Object.fromEntries(task.refs.map(id => [id, sha256Hex(o.model?.byId.get(id)?.text ?? '')])), steps_open: true };
+      p.ticks = ticks;
+    });
     const now = await open();
     // knowle-u1n678b BR-7: nothing else names the moment the validation is due
     const next = a.undo ? null : validatorNextLine(now, diff, (await readBead(now.project, now.packet.bead.ref, a.sessionId)).bead?.contentSha256 ?? null);
-    const s = await syncSteps(now, a.sessionId);
+    const s = await sideSyncSteps(now, a.sessionId);
     info.push(...s.lines, ...s.info);
     // BR-3: the tick never starts a daemon; without one the step bead is left as it was, and the person is told how to catch up
     if (!s.synced) info.push(`warning: ${a.tid} is ${a.undo ? 'unticked' : 'ticked'} and its step bead stays ${a.undo ? 'closed' : 'open'} | fix: kg change todo sync inside a Claude Code session of this project`);

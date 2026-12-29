@@ -10,7 +10,7 @@ import { createHash } from 'crypto';
 import { basename, extname, join } from 'path';
 import { canonicalJson, changeCommits, commitMergedInto, diffHash, packetDiffHash, packetHead, proofHead, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex, shortHash, type DiffHash } from './diff-hash.js';
 import { getRuntimeVersion } from '../version.js';
-import { firstSymlink, writePacket, type PacketJson } from './packet-store.js';
+import { firstSymlink, readPacket, updatePacket, withPacketLock, type PacketJson } from './packet-store.js';
 import { checkProofCommand, formatProofProblems } from './proof-command.js';
 
 export interface RunRecord {
@@ -174,11 +174,13 @@ function saveRecord(packetDir: string, rec: Omit<RunRecord, 'id'>, output?: Buff
   return full;
 }
 
-function noteOriginHash(packetDir: string, packet: PacketJson, hash: string): void {
-  if (packet.branch === packet.origin_branch && !packet.origin_diff_hashes.includes(hash)) {
-    packet.origin_diff_hashes.push(hash);
-    writePacket(packetDir, packet);
-  }
+/** `opened`: the packet as the command found it; its branch is the one `hash` describes, whatever a rebind did meanwhile. */
+function noteOriginHash(packetDir: string, opened: PacketJson, hash: string): void {
+  if (opened.branch !== opened.origin_branch || opened.origin_diff_hashes.includes(hash)) return;
+  updatePacket(packetDir, p => {
+    if (p.origin_diff_hashes.includes(hash)) return false;
+    p.origin_diff_hashes.push(hash);
+  });
 }
 
 /**
@@ -740,73 +742,77 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
   const table = evidenceTable(o, model) as TableDecl;
   const filesTable = evidenceFilesTable(o, model);
   const path = join(o.dir, `${name}.md`);
-  const hadText = exists2(path) && readFileSync(path, 'utf-8').trim() !== '';
-  if (!hadText) writeFileSync(path, renderSkeleton(roles, o.packet.title));
-  const before = readFileSync(path, 'utf-8');
-  const pf = parseFile(name, before, roles);
-  const lines = before.replace(/\r\n/g, '\n').split('\n');
+  // git first: from the read of the proof file to its write nothing waits, so no edit and no proof made meanwhile is lost
   const d = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet);
   const at = changeCommits(d); // the packet hash covers the line that names them, so a merge must not change it
-  const ledger = loadLedger(o.dir);
-  const records = ledger.records;
-  const rows = computeRows(o, model, records, d.hash);
-  const edits: { start: number; end: number; lines: string[] }[] = [];
+  return withPacketLock(o.dir, () => {
+    const packet = readPacket(o.dir); // as it is now: another command may have saved while git was asked
+    const hadText = exists2(path) && readFileSync(path, 'utf-8').trim() !== '';
+    if (!hadText) writeFileSync(path, renderSkeleton(roles, o.packet.title));
+    const before = readFileSync(path, 'utf-8');
+    const pf = parseFile(name, before, roles);
+    const lines = before.replace(/\r\n/g, '\n').split('\n');
+    const ledger = loadLedger(o.dir);
+    const records = ledger.records;
+    const rows = computeRows(o, model, records, d.hash);
+    const edits: { start: number; end: number; lines: string[] }[] = [];
 
-  const partValue: Record<string, string> = { change_ref: o.packet.change.url || o.packet.branch, commit_ref: at.head, related: renderRelated(o.packet) };
-  for (const p of pf.parts) if (p.role in partValue) edits.push({ start: p.line, end: p.line, lines: [`${p.prefix} ${partValue[p.role]}`] });
+    const partValue: Record<string, string> = { change_ref: packet.change.url || packet.branch, commit_ref: at.head, related: renderRelated(packet) };
+    for (const p of pf.parts) if (p.role in partValue) edits.push({ start: p.line, end: p.line, lines: [`${p.prefix} ${partValue[p.role]}`] });
 
-  const pt = pf.tables.find(t => t.role === 'evidence_table');
-  if (pt) {
-    const textCells = new Map<string, Record<string, string>>();
-    for (const r of pt.rows) if (r.id) {
-      const keep: Record<string, string> = {};
-      table.columns.forEach((c, i) => { if (c.role === 'text') keep[c.header] = r.cells[pt.headers.indexOf(c.header) === -1 ? i : pt.headers.indexOf(c.header)] ?? ''; });
-      textCells.set(r.id, keep);
+    const pt = pf.tables.find(t => t.role === 'evidence_table');
+    if (pt) {
+      const textCells = new Map<string, Record<string, string>>();
+      for (const r of pt.rows) if (r.id) {
+        const keep: Record<string, string> = {};
+        table.columns.forEach((c, i) => { if (c.role === 'text') keep[c.header] = r.cells[pt.headers.indexOf(c.header) === -1 ? i : pt.headers.indexOf(c.header)] ?? ''; });
+        textCells.set(r.id, keep);
+      }
+      const start = (pt.separatorLine ?? pt.headerLine) + 1;
+      // a row whose written cells hold the ledger's facts keeps its text (item 29); any other row is written anew
+      const written = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, r]));
+      edits.push({ start, end: pt.rows.length ? pt.endLine : start - 1, lines: rows.map(r => {
+        const w = written.get(r.id);
+        return w && !rowFault(table, w.byRole, r) ? lines[w.line - 1] : tableRow(rowCells(table, r, textCells.get(r.id)));
+      }) });
     }
-    const start = (pt.separatorLine ?? pt.headerLine) + 1;
-    // a row whose written cells hold the ledger's facts keeps its text (item 29); any other row is written anew
-    const written = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, r]));
-    edits.push({ start, end: pt.rows.length ? pt.endLine : start - 1, lines: rows.map(r => {
-      const w = written.get(r.id);
-      return w && !rowFault(table, w.byRole, r) ? lines[w.line - 1] : tableRow(rowCells(table, r, textCells.get(r.id)));
-    }) });
-  }
 
-  // U6b: the evidence-files table is wholly computed from the ledger (kind `file`)
-  const ft = pf.tables.find(t => t.role === 'evidence_files');
-  if (ft && filesTable) {
-    const start = (ft.separatorLine ?? ft.headerLine) + 1;
-    edits.push({ start, end: ft.rows.length ? ft.endLine : start - 1, lines: fileProofs(records).map(p => tableRow(fileCells(filesTable, p))) });
-  }
-
-  const tr = sectionOf(pf, 'test_result');
-  if (tr) {
-    // a merged change keeps the name of the target its line has: which ref kg measures against depends on the folder
-    const named = d.merged && /^Diff hash: \S+ \(base (\S+) /.exec(tr.body[0]?.text ?? '')?.[1];
-    const body = renderTestResultBody({ hash: d.hash, targetRef: named || d.range.targetRef, base: at.base, head: at.head, records, retired: ledger.retired });
-    // the packet hash covers this line: while the hash is unchanged keep the base and head already printed, so a sync after the merge (or the one a rerun ends with) does not change what a hand-over approval binds
-    const had = DIFF_LINE.exec(tr.body[0]?.text ?? '');
-    if (had && had[1] === d.hash) {
-      body[0] = tr.body[0].text;
-      // the packet hash covers the whole section: while it holds the ledger's facts, keep it as written, whatever build wrote it (item 29)
-      if (testResultFault(trimEndBlank(tr.body.map(b => b.text)).slice(1), records, ledger.retired, d.hash) === null) body.splice(0, body.length, ...tr.body.map(b => b.text));
+    // U6b: the evidence-files table is wholly computed from the ledger (kind `file`)
+    const ft = pf.tables.find(t => t.role === 'evidence_files');
+    if (ft && filesTable) {
+      const start = (ft.separatorLine ?? ft.headerLine) + 1;
+      edits.push({ start, end: ft.rows.length ? ft.endLine : start - 1, lines: fileProofs(records).map(p => tableRow(fileCells(filesTable, p))) });
     }
-    edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: body });
-  }
 
-  const notes = sectionOf(pf, 'notes');
-  if (notes) {
-    edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: notesWithBypass(notes.body.map(b => b.text), o.packet) });
-  }
+    const tr = sectionOf(pf, 'test_result');
+    if (tr) {
+      // a merged change keeps the name of the target its line has: which ref kg measures against depends on the folder
+      const named = d.merged && /^Diff hash: \S+ \(base (\S+) /.exec(tr.body[0]?.text ?? '')?.[1];
+      const body = renderTestResultBody({ hash: d.hash, targetRef: named || d.range.targetRef, base: at.base, head: at.head, records, retired: ledger.retired });
+      // the packet hash covers this line: while the hash is unchanged keep the base and head already printed, so a sync after the merge (or the one a rerun ends with) does not change what a hand-over approval binds
+      const had = DIFF_LINE.exec(tr.body[0]?.text ?? '');
+      if (had && had[1] === d.hash) {
+        body[0] = tr.body[0].text;
+        // the packet hash covers the whole section: while it holds the ledger's facts, keep it as written, whatever build wrote it (item 29)
+        if (testResultFault(trimEndBlank(tr.body.map(b => b.text)).slice(1), records, ledger.retired, d.hash) === null) body.splice(0, body.length, ...tr.body.map(b => b.text));
+      }
+      edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: body });
+    }
 
-  for (const e of edits.sort((a, b) => b.start - a.start)) lines.splice(e.start - 1, e.end - e.start + 1, ...e.lines);
-  let after = lines.join('\n');
-  if (!after.endsWith('\n')) after += '\n';
-  // the text before the latest change stays beside the file (a sync that only wrote the skeleton had no text to keep)
-  const prev = hadText && after !== before ? `${path}.prev` : undefined;
-  if (prev) writeFileSync(prev, before);
-  if (after !== before) writeFileSync(path, after);
-  return { path, changed: after !== before, prev };
+    const notes = sectionOf(pf, 'notes');
+    if (notes) {
+      edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: notesWithBypass(notes.body.map(b => b.text), packet) });
+    }
+
+    for (const e of edits.sort((a, b) => b.start - a.start)) lines.splice(e.start - 1, e.end - e.start + 1, ...e.lines);
+    let after = lines.join('\n');
+    if (!after.endsWith('\n')) after += '\n';
+    // the text before the latest change stays beside the file (a sync that only wrote the skeleton had no text to keep)
+    const prev = hadText && after !== before ? `${path}.prev` : undefined;
+    if (prev) writeFileSync(prev, before);
+    if (after !== before) writeFileSync(path, after);
+    return { path, changed: after !== before, prev };
+  });
 }
 
 /** The lines of `kg change evidence show`: per evidence row (all, or only `only`) its status, then one line per proof, or `no proof yet`. Reads only. */

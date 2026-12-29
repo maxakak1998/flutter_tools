@@ -10,7 +10,7 @@ import { resolve } from 'path';
 import { fullTemplateCheck } from '../lint.js';
 import { openPacket, OpenError, type Opened } from '../packet-store.js';
 import { cliSessionId, resolveRoot } from '../../session-store.js';
-import { syncSteps } from '../steps.js';
+import { sideSyncSteps } from '../steps.js';
 
 /** The root of a session through the dictionary; the id itself when the dictionary cannot say. */
 export function rootSessionOf(sessionId: string): string {
@@ -126,11 +126,11 @@ export async function openParsed(flags: Record<string, string | boolean>, sessio
 /** After lint and evidence sync (decision 6c0e065f): project the tasks into step beads; stderr only, the exit code is the command's. */
 export async function stepsAfter(flags: Record<string, string | boolean>): Promise<void> {
   const sid = cliSessionId();
-  try {
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid });
-    const r = await syncSteps(o, sid);
-    for (const l of [...r.lines, ...r.info]) err(l);
-  } catch { /* the command itself already said why the packet cannot be read */ }
+  let o: Opened;
+  try { o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid }); }
+  catch { return; /* the command itself already said why the packet cannot be read */ }
+  const r = await sideSyncSteps(o, sid);
+  for (const l of [...r.lines, ...r.info]) err(l);
 }
 
 export function readTextFile(file: string): string {

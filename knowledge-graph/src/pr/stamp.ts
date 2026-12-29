@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
 import { readBead } from './bead.js';
-import { writePacket, type Opened } from './packet-store.js';
+import { updatePacket, type Opened } from './packet-store.js';
 
 export interface ProvenanceEntry {
   producer: 'session' | 'person' | 'runner';
@@ -68,8 +68,7 @@ export async function stampSlot(o: Opened, slot: string, opts: { person: boolean
     at: (opts.now ?? new Date()).toISOString(),
     sha256: sha,
   };
-  o.packet.provenance[slot] = entry;
-  writePacket(o.dir, o.packet);
+  o.packet = updatePacket(o.dir, p => { p.provenance[slot] = entry; });
   return entry;
 }
 

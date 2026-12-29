@@ -19,15 +19,16 @@ export function activityLogMaxBytes(): number {
   return Number.isFinite(n) && n > 0 ? n : ACTIVITY_LOG_MAX_BYTES_DEFAULT;
 }
 
-/** Creates `lock` with this process id in one step: a finished file is hard-linked to the name. */
+/** Creates `lock` with this process id in one step: a finished file is hard-linked to the name. false = the name is taken; any other error is thrown. */
 function linkLock(lock: string): boolean {
   const own = `${lock}.${process.pid}`;
   try {
     writeFileSync(own, `${process.pid}\n`);
     linkSync(own, lock);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw e;
   } finally {
     rmSync(own, { force: true });
   }
@@ -45,7 +46,7 @@ function lockState(lock: string): 'free' | 'live' | 'dead' {
  * Takes the rotation lock, removing one left by a dead owner. Removal happens under
  * `<lock>.break`: two removers would else delete each other's new lock.
  */
-function takeLock(lock: string): boolean {
+export function takeLock(lock: string): boolean {
   if (linkLock(lock)) return true;
   if (lockState(lock) === 'live') return false;
   const guard = `${lock}.break`;

@@ -7,7 +7,7 @@
 import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { appendActivity } from './activity-log.js';
-import { readPacket, writePacket } from './pr/packet-store.js';
+import { readPacket, updatePacket } from './pr/packet-store.js';
 import { diffHash } from './pr/diff-hash.js';
 
 export type ChildRun = { kind: 'exit'; code: number; stdout: string; stderr: string } | { kind: 'gone'; why: string };
@@ -54,11 +54,10 @@ export function recordLift(o: { kgDir: string; packetDirs: string[]; remote: str
   const reason = `judged by the newer build ${short7(o.newer)}; the installed kg ${short7(o.installed)} blocked with ${o.ids}`;
   for (const dir of o.packetDirs) {
     try {
-      const packet = readPacket(dir);
+      const { target } = readPacket(dir);
       let hash = '';
-      try { hash = diffHash(o.workDir, o.remote, packet.target).hash; } catch { /* recorded without a hash */ } // plain-diff-hash: a gate-skip record: recorded, never judged
-      packet.gate_bypass.push({ at, kind: 'newer-build', reason, command: o.command, diff_hash: hash });
-      writePacket(dir, packet);
+      try { hash = diffHash(o.workDir, o.remote, target).hash; } catch { /* recorded without a hash */ } // plain-diff-hash: a gate-skip record: recorded, never judged
+      updatePacket(dir, p => { p.gate_bypass.push({ at, kind: 'newer-build', reason, command: o.command, diff_hash: hash }); });
     } catch { /* unreadable packet: the activity line still records it */ }
   }
   appendActivity(join(o.kgDir, 'activity.log'), { ts: at, session: o.session || 'unknown', event: 'pr_gate_newer_build', installed: o.installed, newer: o.newer, blocked_with: o.ids, command: o.command });

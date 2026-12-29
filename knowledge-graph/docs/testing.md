@@ -447,6 +447,14 @@ npx tsx scripts/teammate-goal-test.ts
 # Packet truth (knowle-dpwtrnc): E1 facts, skip lines, K2 added optional sections, the bead line; temp repos, no daemon; needs `npm run build`.
 npx tsx scripts/packet-truth-test.ts
 
+# Two kg commands on one packet (knowle-2up4i8v): every writer of packet.json, the packet lock with several processes and a
+# linked worktree, evidence sync, a source scan; temp repos, no daemon, about a minute (one case waits the 10 s lock limit).
+npx tsx scripts/packet-concurrent-test.ts [A|B|C|D]
+
+# A packet that changes while the code check runs (knowle-2up4i8v): the verdict's fingerprint and the stop of the check;
+# fake `claude` on PATH, no model, no daemon; several minutes on a busy machine.
+npx tsx scripts/validate-packet-change-test.ts [A|B|C|D]
+
 # kg change bead refresh (knowle-d3z4522): temp repo and sessions folder, no daemon; needs `npm run build`.
 npx tsx scripts/bead-refresh-test.ts
 
