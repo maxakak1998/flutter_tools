@@ -28,6 +28,13 @@ function backtickEnd(s: string, from: number): number {
   return -1;
 }
 
+/** Index of the quote that closes a `$'...'` piece whose text starts at `from` (a backslash takes the next character with it), or the length of `s`. */
+function ansiEnd(s: string, from: number): number {
+  let j = from;
+  while (j < s.length && s[j] !== "'") j += s[j] === '\\' ? 2 : 1;
+  return Math.min(j, s.length);
+}
+
 /** End of a double-quoted run that starts after its opening mark (index just past the closing mark), or -1. */
 function dqEnd(s: string, from: number): number {
   let j = from;
@@ -56,7 +63,8 @@ function hereDoc(s: string, i: number): { body: { tag: string; strip: boolean } 
   while (j < s.length && !' \t\n;&|<>()'.includes(s[j])) {
     const c = s[j];
     if (c === '\\') { if (s[j + 1] !== '\n') tag += s[j + 1] ?? ''; j += 2; continue; }
-    if (c === '$' && (s[j + 1] === "'" || s[j + 1] === '"')) { j++; continue; }
+    if (c === '$' && s[j + 1] === '"') { j++; continue; }
+    if (c === '$' && s[j + 1] === "'") { const e = ansiEnd(s, j + 2); tag += s.slice(j + 2, e); j = e + 1; continue; }
     if (c === "'") { const k = s.indexOf("'", j + 1); const e = k === -1 ? s.length : k; tag += s.slice(j + 1, e); j = e + 1; continue; }
     if (c === '"') {
       for (j++; j < s.length && s[j] !== '"'; j++) {
@@ -83,38 +91,47 @@ function arithEnd(s: string, i: number): number {
   return -1;
 }
 
+/**
+ * Index past the end line of a text that starts at `from`. When no line is the end mark it is `from`: nothing is skipped and
+ * the lines are read as commands. This stands in for a reader of each form of arithmetic and of each rare end mark.
+ */
+function textEnd(s: string, from: number, h: { tag: string; strip: boolean }): number {
+  let j = from;
+  while (j < s.length) {
+    const nl = s.indexOf('\n', j);
+    const line = s.slice(j, nl === -1 ? s.length : nl);
+    j = nl === -1 ? s.length : nl + 1;
+    if ((h.strip ? line.replace(/^\t+/, '') : line) === h.tag) return j;
+  }
+  return from;
+}
+
 /** Index of the `)` that closes a substitution whose text starts at `from`, or -1: skips quotes, escapes, nested brackets and heredoc bodies. */
 function parenEnd(s: string, from: number): number {
   let depth = 1;
   let j = from;
   const bodies: { tag: string; strip: boolean }[] = [];
-  let noText = 0; // up to here (arithmetic, a comment) `<<` opens no text
+  let arith = 0; // up to here `<<` is a shift
   while (j < s.length) {
     const c = s[j];
     if (c === '\\') { j += 2; continue; }
+    if (c === '$' && s[j + 1] === '$') { j += 2; continue; }
+    if (c === '$' && s[j + 1] === "'") { const k = ansiEnd(s, j + 2); if (k === s.length) return -1; j = k + 1; continue; }
+    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2); if (k === -1) return -1; j = k + 1; continue; }
     if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return -1; j = k + 1; continue; }
     if (c === '"') { const k = dqEnd(s, j + 1); if (k === -1) return -1; j = k; continue; }
     if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return -1; j = k + 1; continue; }
-    if (c === '#' && (j === from || ' \t\n;&|('.includes(s[j - 1]))) { const nl = s.indexOf('\n', j); noText = Math.max(noText, nl === -1 ? s.length : nl); }
-    if (c === '(' && s[j + 1] === '(') noText = Math.max(noText, arithEnd(s, j));
+    if (c === '(' && s[j + 1] === '(') arith = Math.max(arith, arithEnd(s, j));
     if (s.startsWith('<<<', j)) { j += 3; continue; }
     if (c === '(') depth++;
     else if (c === ')') { depth--; if (depth === 0) return j; }
-    else if (c === '<' && s[j + 1] === '<' && j >= noText) {
+    else if (c === '<' && s[j + 1] === '<' && j >= arith) {
       const h = hereDoc(s, j);
       if (h.body) bodies.push(h.body);
       j = h.end; continue;
     } else if (c === '\n') {
       j++;
-      while (bodies.length) {
-        const h = bodies.shift() as { tag: string; strip: boolean };
-        while (j < s.length) {
-          const nl = s.indexOf('\n', j);
-          const line = s.slice(j, nl === -1 ? s.length : nl);
-          j = nl === -1 ? s.length : nl + 1;
-          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.tag) break;
-        }
-      }
+      while (bodies.length) j = textEnd(s, j, bodies.shift() as { tag: string; strip: boolean });
       continue;
     }
     j++;
@@ -179,21 +196,18 @@ export function splitSegments(cmd: string): Segment[] {
     words = []; subs = []; opens = 0; closes = 0; plain = 0;
   };
   const skipHeredocBodies = (): void => {
-    while (heredocs.length) {
-      const h = heredocs.shift() as { tag: string; strip: boolean };
-      while (i < cmd.length) {
-        const nl = cmd.indexOf('\n', i);
-        const line = cmd.slice(i, nl === -1 ? cmd.length : nl);
-        i = nl === -1 ? cmd.length : nl + 1;
-        if ((h.strip ? line.replace(/^\t+/, '') : line) === h.tag) break;
-      }
-    }
+    while (heredocs.length) i = textEnd(cmd, i, heredocs.shift() as { tag: string; strip: boolean });
   };
   while (i < cmd.length) {
     const c = cmd[i];
     if (c === '\\' && i + 1 < cmd.length) {
       if (cmd[i + 1] !== '\n') { cur += cmd[i + 1]; inWord = true; }
       i += 2; continue;
+    }
+    if (c === '$' && cmd[i + 1] === '$') { cur += '$$'; inWord = true; i += 2; continue; } // so the second `$` opens no `$'`
+    if (c === '$' && cmd[i + 1] === "'") {
+      const end = ansiEnd(cmd, i + 2);
+      cur += '$' + cmd.slice(i + 2, end); inWord = true; i = end + 1; continue;
     }
     if (c === "'") {
       const j = cmd.indexOf("'", i + 1);
@@ -218,7 +232,7 @@ export function splitSegments(cmd: string): Segment[] {
     if (c === '(' && cmd[i + 1] === '(') arith = Math.max(arith, arithEnd(cmd, i));
     if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
       if (i < arith) { cur += '<<'; inWord = true; i += 2; continue; }
-      flushWord();
+      if (inWord && /^\d+$/.test(cur)) { cur = ''; inWord = false; } else flushWord(); // `0<<E`: the number belongs to the sign
       const h = hereDoc(cmd, i);
       if (h.body) heredocs.push(h.body);
       i = h.end; continue;

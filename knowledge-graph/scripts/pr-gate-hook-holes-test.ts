@@ -284,7 +284,8 @@ function table(): { line: string; join: string }[] {
     }
     for (const w of WORDS) rows.push({ join, line: `cat <<< ${w} ${join} gh pr merge 1\ngit commit -m a` });
   }
-  for (const [, line] of PUSH_LINES) rows.push({ join: ';', line });
+  // the bash 3.2 of macOS ends a `$(...)` at a `)` inside a text and runs nothing there; bash 5 and zsh run the push, so that line has no row
+  for (const [, line] of PUSH_LINES) if (!line.includes('cat <<E\n)')) rows.push({ join: ';', line });
   rows.push({ join: ';', line: 'git commit -F - 0<<E\nE' });
   return rows;
 }
