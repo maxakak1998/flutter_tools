@@ -284,8 +284,20 @@ function table(): { line: string; join: string }[] {
     }
     for (const w of WORDS) rows.push({ join, line: `cat <<< ${w} ${join} gh pr merge 1\ngit commit -m a` });
   }
+  for (const [, line] of PUSH_LINES) rows.push({ join: ';', line });
+  rows.push({ join: ';', line: 'git commit -F - 0<<E\nE' });
   return rows;
 }
+
+/** E-7 to E-10, and the two places where a sign or a piece must not hide the next line: each is judged as bash runs it. */
+const PUSH_LINES: [string, string][] = [
+  ['E-7', 'echo $[1<<2]\ngit push'], ['E-7', 'a[1<<2]=3\ngit push'], ['E-7', 'echo ${x:1<<2}\ngit push'], ['E-7', 'echo ${a[1<<2]}\ngit push'],
+  ['E-7', "x=$(cat <<'EOF'\nhi\nEOF)\ngit push"], ['E-7', "cat <<$'E\\tF'\nx\nE\tF\ngit push"],
+  ['E-8', '0<<E git push\nx\nE'], ['E-8', 'git push origin main 3<<E\nE'],
+  ['E-9', "cat <<< $'it\\'s done'; git push"], ['E-9', "echo $'it\\'s'; git push"], ['E-9', `echo "$(echo $'it\\'s'; git push)"`], ['E-9', "echo $'a\\\\'; git push"], ['E-9', `echo "cost $'"; git push`],
+  ['E-10', 'echo "$(cat <<A $(echo x\n)\ntext\nA\ngit push)"'], ['E-10', 'echo "$(echo ${x# #} ; cat <<E\n)\nE\ngit push)"'],
+  ['R-5', 'echo $((1 << 2))\ngit push\n2'], ['R-5', 'echo "$(echo $((1 << 2))\ngit push\n2\n)"'], ['R-7', "echo $$'a\\'; git push"],
+];
 
 const count = (l: string[], k: string) => l.filter(x => x === k).length;
 const KINDS = ['push', 'merge', 'commit'];
@@ -305,7 +317,7 @@ function partG(): void {
   check(acts('git push <<< x')[0]?.refspecs.length === 0, 'E-1: git push <<< x names no branch', show('git push <<< x'));
   for (const [mark, end] of MARKS) is('E-2', `cat <<${mark}\ngit push\n${end}\ngh pr merge 1`, ['merge']);
   is('E-2', "cat <<-E'F'\n\tgit push\n\tEF\ngh pr merge 1", ['merge']);
-  is('E-2', "cat <<E'F'\ngit push", []);
+  is('E-2', "cat <<E'F'\ngit push", ['push']);
   is('E-3', "cat <<E'F' && git push\ngh pr merge 1\nEF", ['push']);
   is('E-3', "cat <<A <<'B'; git push\ngh pr merge 1\nA\ngh pr merge 1\nB", ['push']);
   for (const w of ['"$(git push)"', '$(git push)', `"'$(git push)'"`, '"`git push`"', '`git push`', `"'\`git push\`'"`]) is('E-4', `cat <<< ${w}`, ['push']);
@@ -319,6 +331,12 @@ function partG(): void {
   is('E-6', '$((1 << 2))', []);
   is('E-6', 'echo "a <<< b"; git push', ['push']);
   is('E-6', '# <<< x\ngit push', ['push']);
+  for (const [id, line] of PUSH_LINES) is(id, line, ['push']);
+  const named = acts('git push origin main 3<<E\nE')[0]?.refspecs.map(r => r.src);
+  check(JSON.stringify(named) === '["main"]', 'E-8: a number before << names no branch', JSON.stringify(named));
+  is('E-8', 'git commit -F - 0<<E\nE', ['commit']);
+  const paths = acts('git commit -F - 0<<E\nE')[0]?.commit?.paths;
+  check(JSON.stringify(paths) === '[]', 'E-8: a number before << is no path', JSON.stringify(paths));
   // R-5 past one line: a `<<` in arithmetic or in a comment opens no text, so the next line is judged
   is('R-5', 'echo $((1 << 2))\ngit push', ['push']);
   is('R-5', '((x = 1 << 2))\ngit push', ['push']);
