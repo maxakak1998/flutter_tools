@@ -4,7 +4,7 @@
  * folders; a save is made to fail with a small memory pool (KG_KUZU_BUFFER_MB) and real data. Part C's daemon needs `npm run build`.
  *   A  the lost texts and the repair          R-1, R-4, E-1
  *   B  the engine settings and the close      R-2, E-2, E-11
- *   C  waiting statements                     R-3, R-11, E-3, E-4, E-5, E-12, E-13
+ *   C  waiting statements                     R-3, R-11, E-3, E-4, E-5, E-12, E-13, E-15
  *   D  a differing or failing rebuild         R-5, E-6
  *   E  killed at each step                    R-6, E-7
  *   F  kg compact and kg reset-db             R-7, E-8, E-9, E-14
@@ -345,6 +345,20 @@ async function partC(): Promise<void> {
   await slow.updateChunk('c0', { summary: 'another hundred' });
   await slow.getChunk('c1');
   assert(unsaved && wal() <= 0, 'E-12: the save after 100 more changes works', `wal ${wal()}`);
+  // E-15: an updateChunk with a new vector while a statement runs longer than the wait of a save
+  let free!: () => void;
+  const busy = new Promise<void>((r) => { free = r; });
+  let ran = false;
+  const longer = slow.guarded(async (conn: any) => { await busy; await run(conn, 'MATCH (c:Chunk) RETURN c.id'); ran = true; });
+  let failure = '';
+  let updated = false;
+  const update = slow.updateChunk('c1', { content: 'after the long one', embedding: vec(55) }).then(() => { updated = true; }, (e: unknown) => { failure = msg(e); });
+  await sleep(500);   // five waits of this store
+  const early = updated;
+  free();
+  await Promise.all([longer, update]);
+  const c1 = await slow.getChunk('c1');
+  assert(!early && ran && !failure && c1?.content === 'after the long one' && c1.embedding[0] === vec(55)[0], 'E-15: the update waits for the end of the long statement and then works, the note complete', `early ${early} ${failure} ${c1?.content}`);
   await slow.close();
 
   await e13();
@@ -463,6 +477,7 @@ async function partD(): Promise<void> {
   const cases: Array<[string, Step, RegExp]> = [
     ['one row less', async (name, conn) => { if (name === 'imported') await run(conn, "MATCH (c:Chunk {id:'c9'}) DETACH DELETE c"); }, /Chunk/],
     ['one value of one row', async (name, conn) => { if (name === 'imported') await run(conn, "MATCH (c:Chunk {id:'c9'}) SET c.summary = 'other'"); }, /Chunk/],
+    ['one value of one row after the save', async (name, conn) => { if (name === 'saved') await run(conn, "MATCH (c:Chunk {id:'c9'}) SET c.summary = 'other'"); }, /Chunk holds other values/],
     ['a step before the mark throws', (name) => { if (name === 'flushed-backup') throw new Error('disk is full'); }, /disk is full/],
   ];
   for (const [what, hook, reason] of cases) {
@@ -544,12 +559,12 @@ async function partE(): Promise<void> {
   seen.length = 0;
   await failASave(r, want);
   await r.getChunk('c1');
-  const order = seen.filter((n) => n !== 'exported' && n !== 'imported');
+  const order = seen.filter((n) => n !== 'exported' && n !== 'imported' && n !== 'saved');
   assert(JSON.stringify(order) === JSON.stringify(ORDER), 'R-6: the steps, the flushes included, run in the order of the contract, up to the open', order.join(' '));
   await r.close();
   delete process.env.KG_KUZU_BUFFER_MB;
 
-  for (const step of ['exported', 'imported', ...ORDER.slice(0, -1)]) {
+  for (const step of ['exported', 'imported', 'saved', ...ORDER.slice(0, -1)]) {
     const db = copyDb(tmpl.db);
     const child = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), SELF, 'killed-at', step, db], { encoding: 'utf-8', timeout: 120_000 });
     const view = await opened(db);
@@ -751,7 +766,7 @@ async function partH(): Promise<void> {
   let atFailure = '';
   s = new Store(db, { deps: { step: (n: string) => {
     if (n !== 'open' || !cause) return;
-    if (waiting.length === 0) waiting = [s.getChunk('c2'), s.getAllEdges(), s.getStats(), s.updateChunk('c3', { embedding: vec(3) })].map((p) => p.then(() => 'answered', (e: unknown) => msg(e)));
+    if (waiting.length === 0) waiting = [s.getChunk('c2'), s.getAllEdges(), s.getStats(), s.updateChunk('c3', { embedding: vec(3) }), s.deleteAutoRelations('c3')].map((p) => p.then(() => 'answered', (e: unknown) => msg(e)));
     atFailure = files();
     throw new Error('no memory for the database');
   } } });
@@ -772,16 +787,16 @@ async function partH(): Promise<void> {
   }
   for (let i = 0; i < 100 && waiting.length === 0; i++) await sleep(100);
   const answers = await Promise.all(waiting);
-  assert(answers.length === 4 && answers.every((a) => a.includes('no memory for the database') && !isDaemonGoneMessage(a)), 'R-9: each waiting statement ends with an error that holds the reason', answers.join(' ; ') || logs.slice(-2).join(' | '));
-  assert(answers.length === 4 && !callError, 'R-9: the call whose change set off the save has its normal answer', callError);
-  assert(answers.length === 4 && files() === atFailure, 'R-9: nothing on the disk is changed', `${atFailure} -> ${files()}`);
+  assert(answers.length === 5 && answers.every((a) => a.includes('no memory for the database') && !isDaemonGoneMessage(a)), 'R-9: each waiting statement ends with an error that holds the reason', answers.join(' ; ') || logs.slice(-2).join(' | '));
+  assert(answers.length === 5 && !callError, 'R-9: the call whose change set off the save has its normal answer', callError);
+  assert(answers.length === 5 && files() === atFailure, 'R-9: nothing on the disk is changed', `${atFailure} -> ${files()}`);
   let again = '';
   try { await s.getChunk('c1'); } catch (e) { again = msg(e); }
   assert(again.includes('no memory for the database'), 'R-9: the next statement tries to open again and gets the reason while the cause is there', again);
   cause = false;
   let lost = 'no answer';
   try { lost = await wrong(s, want); } catch (e) { lost = msg(e); }
-  assert(answers.length === 4 && !lost, 'R-9: once the cause is gone a later call works and the change is there', lost);
+  assert(answers.length === 5 && !lost, 'R-9: once the cause is gone a later call works and the change is there', lost);
   await s.close();
 }
 

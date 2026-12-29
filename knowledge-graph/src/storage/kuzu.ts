@@ -193,7 +193,9 @@ export class KuzuStorage implements IStorage {
    */
   private async repair(): Promise<void> {
     await this.closeHandle();
-    const res = await compactDatabase(this.dbPath, this.opts.deps);
+    // also a rebuild whose own clean-up throws is followed by the open
+    const res = await compactDatabase(this.dbPath, this.opts.deps)
+      .catch((e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : String(e) }));
     const mb = (n: number): string => (n / 1048576).toFixed(1);
     if (res.ok) log(`KuzuStorage: database rebuilt after a failed checkpoint: ${mb(res.oldBytes)} MB -> ${mb(res.newBytes)} MB`);
     else log(`KuzuStorage: database not rebuilt: ${res.reason.replace(/^not compacted: /, '')}`);
@@ -818,6 +820,7 @@ export class KuzuStorage implements IStorage {
         { id: chunkId },
       );
     } catch (e) {
+      if (e instanceof NotOpenError) throw e;
       log('deleteAutoRelations outgoing failed:', e);
     }
     try {
@@ -828,6 +831,7 @@ export class KuzuStorage implements IStorage {
         { id: chunkId },
       );
     } catch (e) {
+      if (e instanceof NotOpenError) throw e;
       log('deleteAutoRelations incoming failed:', e);
     }
   }

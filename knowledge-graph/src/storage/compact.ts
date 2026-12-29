@@ -275,11 +275,12 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
     await run(handle.conn, 'CALL threads=1');
     await run(handle.conn, `IMPORT DATABASE ${quote(exportDir)}`);
     await step('imported', handle.conn);
+    await run(handle.conn, 'CHECKPOINT');
+    await step('saved', handle.conn);
+    // compared after the save: what the save wrote is what takes the old file's place
     const after = await count(handle.conn, 'new');
     const newContents = await tableContents(handle.conn);
-    await run(handle.conn, 'CHECKPOINT');
     await closeDatabase(handle); handle = null;
-    if (existsSync(`${next}.wal`)) return fail(`a .wal is left beside the new file after its close`);
 
     for (const table of Object.keys(before)) {
       if (!(table in after)) return fail(`${table} is missing in the new file`);
@@ -288,6 +289,7 @@ export async function compactDatabase(dbPath: string, deps: CompactDeps = {}): P
     }
     const extra = Object.keys(after).filter((t) => !(t in before));
     if (extra.length > 0) return fail(`${extra[0]} exists only in the new file`);
+    if (existsSync(`${next}.wal`)) return fail(`a .wal is left beside the new file after its close`);
 
     await step('closed-new');
     flush(next);
