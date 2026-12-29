@@ -66,6 +66,8 @@ export interface HookAction {
   told: Told;
   /** The folders the line moved through to get here, as written: each must be there for the folder to be told. */
   moves: string[];
+  /** R-15: the folder and repository origin/main reads for this command, judged where kg cannot tell its own better reading. */
+  plain: { dir: string | null; repo: string | null };
   /** What a bypass records: this segment's words (KG_PR_GATE_SKIP kept, other env words dropped), one line, at most 300 chars. */
   text: string;
 }
@@ -142,9 +144,10 @@ function fieldsOf(words: string[]): Record<string, string> {
   return f;
 }
 
-const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => ({
-  draft: false, id: 0, afterDraft: [], named: null, told: { folder: true, repo: true }, moves: [], branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
-});
+const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => {
+  const a: HookAction = { draft: false, id: 0, afterDraft: [], named: null, told: { folder: true, repo: true }, moves: [], plain: { dir: null, repo: null }, branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o };
+  return { ...a, plain: o.plain ?? { dir: a.dir, repo: a.repo } };
+};
 
 /** `git commit` flags that take a value (a bundle letter takes the rest of the word, else the next word). */
 const COMMIT_VALUE_SHORT = 'mFCctSu';
@@ -295,15 +298,17 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
   if (w0 === 'git') {
     let k = 1;
     let gitDir = dir;
+    const through: string[] = [];
+    let lastDir = dir; // origin/main: the last `-C` alone, from the folder of the line
     while (k < words.length && words[k].startsWith('-')) {
-      if (words[k] === '-C') { const y = words[k + 1] ?? null; gitDir = y !== null && gitDir !== null && !y.startsWith('/') ? `${gitDir.replace(/\/+$/, '')}/${y}` : y; k += 2; continue; } // `cd x && git -C y -C z` is x/y/z
+      if (words[k] === '-C') { const y = words[k + 1] ?? null; gitDir = y !== null && gitDir !== null && !y.startsWith('/') ? `${gitDir.replace(/\/+$/, '')}/${y}` : y; lastDir = y !== null && dir !== null && !y.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${y}` : y; if (gitDir !== null) through.push(gitDir); k += 2; continue; } // `cd x && git -C y -C z` is x/y/z
       if (words[k] === '-c') { k += 2; continue; }
       k++;
     }
     if (words[k] === 'commit') {
       const cargs = words.slice(k + 1);
       if (cargs.includes('--dry-run')) return null; // records nothing
-      return base({ kind: 'commit', tool: 'git commit', index, dir: gitDir, commit: parseCommit(cargs) });
+      return base({ kind: 'commit', tool: 'git commit', index, dir: gitDir, moves: through, plain: { dir: lastDir, repo: null }, commit: parseCommit(cargs) });
     }
     if (words[k] !== 'push') return null;
     const args = words.slice(k + 1);
@@ -324,10 +329,10 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     const unjudged = whole ? `git push ${whole} is not judged` : refspecs.some(r => r.del) ? 'a delete refspec is not judged' : null;
     if (opts.includes('merge_request.create')) {
       const title = opts.find(o => o.startsWith('merge_request.title='))?.slice('merge_request.title='.length);
-      return base({ kind: 'open', tool: 'git push', index, dir: gitDir, pushes: true, refspecs, remote,
+      return base({ kind: 'open', tool: 'git push', index, dir: gitDir, moves: through, plain: { dir: lastDir, repo: null }, pushes: true, refspecs, remote,
         draft: opts.includes('merge_request.draft') || isDraftTitle(title), branch: refspecs[0]?.src && refspecs[0].src !== 'HEAD' ? refspecs[0].src : null });
     }
-    return base({ kind: 'push', tool: 'git push', index, dir: gitDir, pushes: true, refspecs, remote, unjudged });
+    return base({ kind: 'push', tool: 'git push', index, dir: gitDir, moves: through, plain: { dir: lastDir, repo: null }, pushes: true, refspecs, remote, unjudged });
   }
   return null;
 }
@@ -390,51 +395,58 @@ function tellable(segments: Segment[]): Told {
 }
 
 /** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
-export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir: null, env: {}, told: { folder: true, repo: true }, moves: [], ids: { n: 0 } }): Analysis {
+export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir: null, env: {}, told: { folder: true, repo: true }, moves: [], plain: null, ids: { n: 0 } }): Analysis {
   const actions: HookAction[] = [];
   let skipReason = null as string | null;
   let dir = start.dir;
   let moves = start.moves;
+  // the reading of origin/main: only `cd` moves it, and an exported variable stays after its bracket
+  let plainDir = start.plain;
+  const plainExported: Record<string, string> = {};
   const exported: Record<string, string> = { ...start.env };
   const mut = { seen: false, specs: [] as string[], whole: false };
   let chain: number[] = []; // the mark-draft actions still joined to the current segment by `&&` alone
   // what a bracket gives back at its end: the folder, the folders `pushd` remembers and the exported GH_REPO
-  const dirStack: { dir: string | null; pushed: (string | null)[]; repo: string | undefined }[] = [];
+  const dirStack: { dir: string | null; plain: string | null; pushed: (string | null)[]; repo: string | undefined }[] = [];
   let pushed: (string | null)[] = [];
   const segments = splitSegments(cmd);
   const own = tellable(segments);
   const told: Told = { folder: own.folder && start.told.folder, repo: own.repo && start.told.repo };
   segments.forEach((seg: Segment, index) => {
-    for (let k = 0; k < seg.opens; k++) dirStack.push({ dir, pushed: [...pushed], repo: exported.GH_REPO });
+    for (let k = 0; k < seg.opens; k++) dirStack.push({ dir, plain: plainDir, pushed: [...pushed], repo: exported.GH_REPO });
     runSegment(seg, index);
     for (let k = 0; k < seg.closes && dirStack.length; k++) {
       const was = dirStack.pop()!;
-      ({ dir, pushed } = was);
+      ({ dir, pushed, plain: plainDir } = was);
       if (was.repo === undefined) delete exported.GH_REPO; else exported.GH_REPO = was.repo;
     }
   });
   return { actions, skipReason };
   /** The folder after `cd y`: `cd x && cd y` is x/y, as `git -C` below. */
   function moveTo(y: string | null): void {
-    dir = y !== null && dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y;
+    dir = joined(dir, y);
     if (dir !== null) moves = [...moves, dir];
   }
-  function inner(line: string, level: number, env: Record<string, string>, index: number): HookAction[] {
-    const read = analyzeCommand(line, level, { dir, env, told, moves, ids: start.ids });
+  function joined(from: string | null, y: string | null): string | null {
+    return y !== null && from !== null && !/^[/~$]/.test(y) ? `${from.replace(/\/+$/, '')}/${y}` : y;
+  }
+  function inner(line: string, level: number, env: Record<string, string>, index: number, plain: string | null): HookAction[] {
+    const read = analyzeCommand(line, level, { dir, env, told, moves, plain, ids: start.ids });
     if (read.skipReason) skipReason = read.skipReason;
     return read.actions.map(x => ({ ...x, index }));
   }
   function runSegment(seg: Segment, index: number): void {
     // a command substitution is a command line of its own, run in the folder in force here with the exported variables (the shell expands it
     // before it sets a prefix variable); a push inside it is never freed by an earlier mark-draft
-    for (const sub of seg.subs) actions.push(...inner(sub, depth, exported, index).map(x => ({ ...x, afterDraft: [] })));
+    for (const sub of seg.subs) actions.push(...inner(sub, depth, exported, index, plainDir).map(x => ({ ...x, afterDraft: [] })));
     const subshell = seg.opens > 0 || seg.closes > 0 || seg.words.some(w => w.startsWith('$('));
     if (seg.sep !== '&&' || subshell) chain = [];
     const env = { ...exported, ...seg.env };
+    const local: Record<string, string> = { ...seg.env };
     let words = seg.words;
     for (;;) {
       if (words.length && LEADERS.includes(words[0])) { words = words.slice(1); continue; }
-      if (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); continue; }
+      if (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = local[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); continue; }
       const m = /^[({]+/.exec(words[0] ?? '');
       if (m && words[0].length > m[0].length) { words = [words[0].slice(m[0].length), ...words.slice(1)]; continue; }
       break;
@@ -442,11 +454,11 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
     while (words.length && WRAPPERS.includes(words[0])) {
       words = words.slice(1);
-      while (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); }
+      while (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = local[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); }
     }
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
-    if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
-    if (words[0] === 'cd') { moveTo(words[1] ?? null); return; }
+    if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = plainExported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
+    if (words[0] === 'cd') { plainDir = joined(plainDir, words[1] ?? null); moveTo(words[1] ?? null); return; }
     // `pushd <path>` and `popd` are followed only on a line kg can tell: on any other the folder stays, as before they were read
     if (words[0] === 'pushd' || words[0] === 'popd') {
       if (!told.folder) return;
@@ -456,7 +468,8 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
     }
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
-      if (at > 0 && words[at + 1]) { actions.push(...inner(words[at + 1], 1, env, index)); return; }
+      // origin/main starts a `bash -c` line with no folder, and takes the folder around it when the line names none
+      if (at > 0 && words[at + 1]) { actions.push(...inner(words[at + 1], 1, env, index, null).map(x => ({ ...x, plain: { ...x.plain, dir: x.plain.dir ?? plainDir } }))); return; }
     }
     const a = classify(words, env, index, dir);
     if (a?.commit) { a.commit.after = mut.seen; a.commit.addSpecs = mut.seen && !mut.whole ? mut.specs : null; }
@@ -473,7 +486,8 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
       }
     }
     if (!a) return;
-    Object.assign(a, { id: ++start.ids.n, told, moves, named: classify(words, {}, index, dir)?.repo ?? null });
+    const main = classify(words, { ...plainExported, ...local }, index, plainDir);
+    Object.assign(a, { id: ++start.ids.n, told, moves: [...moves, ...a.moves], plain: main?.plain ?? { dir: null, repo: null }, named: classify(words, {}, index, dir)?.repo ?? null });
     // after `||`, `|` or `&` a mark-draft command may never run while the push does: it starts no chain
     a.afterDraft = [...chain];
     if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(a.id);
@@ -483,4 +497,4 @@ export function analyzeCommand(cmd: string, depth = 0, start: Inherited = { dir:
 }
 
 /** What an inner line starts with: the state in force where it stands. */
-interface Inherited { dir: string | null; env: Record<string, string>; told: Told; moves: string[]; ids: { n: number } }
+interface Inherited { dir: string | null; env: Record<string, string>; told: Told; moves: string[]; plain: string | null; ids: { n: number } }

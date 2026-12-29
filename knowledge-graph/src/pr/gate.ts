@@ -14,7 +14,7 @@ import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type Loa
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
 import { analyzeCommand, answerAddressRefusal, type CommitInfo, type HookAction } from './hook-commands.js';
-import { repoPath, resolveFolder, sameFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
+import { repoPath, resolveFolder, folderTold, asJudged, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
@@ -416,7 +416,8 @@ export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promi
   if (!project) return { code: 0, lines: [] };
   const mine: HookAction[] = [];
   const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
-  for (const act of a.actions) {
+  for (const read of a.actions) {
+    const act = asJudged(input.cwd, read);
     const other = act.dir ? otherProjectOf(project, input.cwd, act.dir) : null;
     if (!other) { mine.push(act); continue; }
     const group = others.get(other.workDir) ?? { project: other, actions: [] };
@@ -528,8 +529,6 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
 
   const remoteUrl = git(root, ['remote', 'get-url', remote]).stdout.trim();
   const thisRepo = remoteUrl ? repoPath(remoteUrl) : ''; // '' = no pull-request remote: only the other-repository checks are skipped
-  /** Can kg tell the folder of this command (R-14): its line says so, and each folder it moved through is one folder to the shell and to git. */
-  const folderTold = (x: HookAction): boolean => x.told.folder && x.moves.every(d => sameFolder(input.cwd, d));
   /**
    * Is the change or branch a command names one of this repository (R-7, R-8)? An address or --repo says which repository; else
    * GH_REPO, else the folder. What kg cannot tell counts as another repository. Only this question asks what kg can tell (R-15).
@@ -541,7 +540,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       if (!x.told.repo) return false;
       if (x.repo) return repoPath(x.repo) === thisRepo;
     }
-    return folderTold(x) && folderOf(x).kind === 'ok';
+    return folderTold(input.cwd, x) && folderOf(x).kind === 'ok';
   };
   if (skipReason && !missing) {
     const at = new Date().toISOString();
@@ -598,7 +597,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         else if (f.kind === 'tie') m = { kind: 'tie', ids: f.ids, number: ref.number };
       }
     } else {
-      const named = x.branch ?? (folderTold(x) ? branchOf(x) : null); // the branch of a folder kg cannot tell names nothing
+      const named = x.branch ?? (folderTold(input.cwd, x) ? branchOf(x) : null); // the branch of a folder kg cannot tell names nothing
       if (named) { try { const f = findPacket(project.kgDir, root, { branch: named }); m = { kind: 'found', dir: f.dir, packet: f.packet }; } catch { /* no packet */ } }
     }
     marks.set(x, m);
@@ -624,7 +623,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       // a mark-draft that withdraws nothing because kg cannot tell says so; one that names a repository has its own answer
       const named = (act.changeRef && parseChangeRef(act.changeRef)?.repo) || act.named;
       if (!missing && !named && !act.told.repo && thisRepo) outcomes.push({ kind: 'open', line: `${NOT_GATED}GH_REPO, which kg cannot tell, is not this repository's ${remote}` });
-      else if (!missing && !named && !folderTold(act)) outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: kg cannot tell the folder of this line` });
+      else if (!missing && !named && !folderTold(input.cwd, act)) outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: kg cannot tell the folder of this line` });
       continue;
     }
     if (missing) {
