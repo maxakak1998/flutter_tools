@@ -687,6 +687,12 @@ async function main(): Promise<void> {
     // E-5: the step's packet is not on this machine
     w.bead(p, 'gone'); w.step(p, 'gone', 'T-1', { closed: true, updated: ago(13 * HOUR), packet: 'gone-x' });
     w.packet(p, 'gone-a', { bead: 'gone', updated_at: ago(HOUR) });
+    // E-8: a tick in the hidden packet of a step whose bead this machine does not hold
+    for (const [ref, shown] of [['nobead1', {}], ['nobead2', { ticks: tick(2 * HOUR) }]] as const) {
+      w.bead(p, ref);
+      w.packet(p, `${ref}-a`, { bead: ref, updated_at: ago(HOUR), ...shown });
+      w.packet(p, `${ref}-b`, { bead: ref, updated_at: ago(5 * DAY), ticks: tick(9 * HOUR) });
+    }
     two('none1', {}, { ticks: { 'T-1': { at: 'not a time' } } });
     two('none2', {}, { ticks: { 'T-1': { at: 'not a time' } } });
     w.bead(p, 'nostart', { blocked_by: ['none1', 'none2'] });
@@ -707,6 +713,8 @@ async function main(): Promise<void> {
     eq([bead(d, 'bad1').stage, of('bad1'), of('bad2')], ['building', unknown, started(3 * HOUR, 'started_saved')], 'E-3: a tick without a readable time: the next point decides (unknown, or started_saved)');
     eq(of('one'), started(11 * HOUR), 'E-4: one task id in both packets, ticked in one: the time of that tick');
     eq(of('gone'), started(13 * HOUR, 'started_saved'), 'E-5: a step whose packet is not on this machine gives the save time of its closed bead');
+    eq(of('nobead2'), started(2 * HOUR), 'E-8: a hidden tick of a step with no bead here gives no start: the later tick of the shown packet counts');
+    eq([bead(d, 'nobead1').stage, (of('nobead1') as { kind: string }).kind], ['planned', 'planned'], 'E-8: without that later tick the card is not in Building');
     eq([bead(d, 'nostart').stage, of('nostart')], ['building', unknown], 'E-6: no part has a known start: unknown');
     eq(of('old'), started(HOUR), 'E-7: a run file and a marker of the hidden packet, both earlier than its tick: the tick');
   }
