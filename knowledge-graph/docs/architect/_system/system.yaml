@@ -61,4 +61,4 @@ diagrams:
   - dir: sequence/07-stage-5
     source_sha256: de3145396b3c351d605e718247fcb366420765f658ca751bcdbfb1b1db4ae126
   - dir: sequence/08-stage-6
-    source_sha256: f0b92fb9477a29283d705dc37c045aa0a84f71662c5b455266702cd9ae914374
+    source_sha256: ee6880daaba0538e6ee6477625b7d59e84d50411bf28b83a2dceffbd3c4a6866
