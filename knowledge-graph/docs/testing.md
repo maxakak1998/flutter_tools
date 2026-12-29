@@ -205,6 +205,11 @@ npx tsx scripts/pr-old-code-test.ts
 npx tsx scripts/proof-truth-test.ts
 # Red CI (Epic knowle-sbz8uap): red-ci-test = a CI proof needs the result `success` (field `ci_conclusion`: red, cancelled, unfinished and unnamed results, rerun's CI line, an older record, the coverage check U8, the docs phrases); a stand-in `gh` on PATH; needs `npm run build`
 npx tsx scripts/red-ci-test.ts
+# CI proof (bead knowle-c85vrbs). `scripts/ci-proof.ts` (GitHub only) makes the proof of a row that only says a test passes, from the one green CI run of the pushed commit: run it alone first, then `kg change evidence run --row <ids> -- npx tsx scripts/ci-proof.ts scripts/<name>-test.ts...`. Its first line is the marker `ci-run: <run number> <full commit>`; a refusal exits 126 and names what is missing; a test CI skipped or has no line for is run here, and a flaky one is fixed first.
+# ci-proof-test = the script against a stand-in gh, one check per refusal (needs git). ci-marker-test A = kg's side of the marker (record, lint, rerun, old records; needs the build), B = the guide text and the docs phrases.
+npx tsx scripts/ci-proof-test.ts
+npx tsx scripts/ci-marker-test.ts A
+npx tsx scripts/ci-marker-test.ts B
 # Real copy of dist (Epic knowle-frcnol9): dist-copy-test = `copyDist` (scripts/fixtures/dist-copy.ts) copies a linked dist as real files, board-server-test uses it; no build needed
 npx tsx scripts/dist-copy-test.ts
 

@@ -1,0 +1,11 @@
+# Lines copied from `gh run view 52537121068 --log` (a green run), cut to the ones the test reads.
+suite	Set up job	﻿2026-12-29T14:04:47.8082999Z Current runner version: '2.338.2'
+suite	Run actions/checkout@v4	2026-12-29T14:04:50.6604150Z HEAD is now at 014abb5 Merge cee914a13352a28e4cfd440d2229a6e3b88b5ea0 into 36f95d9ac934897f9613fb7e9311ea9458d6a630
+suite	Run the suite	﻿2026-12-29T14:05:14.8868932Z ##[group]Run bash scripts/run-suite-parallel.sh 2>&1 | tee "$RUNNER_TEMP/suite.out"
+suite	Run the suite	2026-12-29T14:05:14.9012747Z SKIP scripts/regression-test.ts needs a real Ollama with bge-m3: it checks semantic dedup and similarity, which the fake embedder's near-orthogonal vectors cannot give
+suite	Run the suite	2026-12-29T14:05:14.9097211Z logs: /tmp/kg-suite.88bb4u
+suite	Run the suite	2026-12-29T14:05:27.0686130Z PASS scripts/actor-state-test.ts 13s 58/0
+suite	Run the suite	2026-12-29T14:12:05.7996588Z PASS scripts/goal-test.ts 128s -
+suite	Run the suite	2026-12-29T14:21:03.9057933Z PASS scripts/pr-skill-test.ts 9s 83/0
+suite	Run the suite	2026-12-29T14:23:16.6849653Z PASS scripts/proof-truth-test.ts 39s 26/0
+suite	Run the suite	2026-12-29T14:28:07.6295220Z WALL 1373s

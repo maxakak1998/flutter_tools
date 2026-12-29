@@ -39,10 +39,12 @@ export interface RunRecord {
   kg_version: string;
   /** A proof of the OLD code (`--old-code`): a run that fails, or a file that shows the bug, on the code before the fix. Written only when true (an absent field keeps the id of older records, X3). */
   old_code?: boolean;
-  /** A CI proof (`gh run view <run number> ...`): the commit the CI run tested, read from `headSha` in its output. Written only when found (an absent field keeps the id of older records, X3). */
+  /** A CI proof: the commit the CI run tested, read from `headSha` in the output of `gh run view <run number> ...`, or from the marker line. Written only when found (an absent field keeps the id of older records, X3). */
   ci_head_sha?: string;
   /** A CI proof: the result of the run, read by `ciConclusion`; `null` when the answer names none. Absent on older records (their ids stand, X3). */
   ci_conclusion?: string | null;
+  /** A CI proof made through the marker (`ci-run: <run number> <commit>`, the first output line of any other command): the run number. Written only when found (X3). */
+  ci_run?: string;
 }
 
 export const RUNS_DIR = 'runs';
@@ -258,6 +260,23 @@ export function ciAskTemplate(command: string | undefined): string | null {
   return c ? [...c.words.slice(0, c.gh + 1).map(quoteArg), 'run view <run id> --exit-status --json headSha,conclusion', ...(c.repo ? ['-R', quoteArg(c.repo)] : [])].join(' ') : null;
 }
 
+/** The run number of a CI proof, from its command or from its marker line. */
+export function proofRunNumber(p: Pick<RunRecord, 'command' | 'ci_run'>): string {
+  return ciRunNumber(p.command) ?? p.ci_run ?? '?';
+}
+
+/**
+ * The one rule for the command to run again for an out-of-date or failed CI proof, asked by rerun and `validate`; null for any
+ * other record. `asks`: the recorded command cannot prove the row (its answer named no result, or it names a job or an
+ * attempt), so the command that asks for the result stands in its place. A marker proof's command holds no run number.
+ */
+export function ciAgain(p: RunRecord): { command: string; asks: boolean } | null {
+  const recorded = ciCommandTemplate(p.command) ?? (p.ci_run ? p.command ?? null : null);
+  if (!recorded) return null;
+  const asks = p.ci_conclusion === null || (p.ci_conclusion !== undefined && ciNamesPart(p.command));
+  return { command: asks ? ciAskTemplate(p.command) as string : recorded, asks };
+}
+
 /** `evidence run|manual|attach --row`: null when every id is an evidence row of the packet, else one line naming the first fault. */
 export function rowIdProblem(o: Pick<Opened, 'set'>, model: PacketModel | null, ids: string[]): string | null {
   const table = model ? evidenceTable(o, model) : null;
@@ -366,14 +385,16 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
   }
   const command = o.argv.map(quoteArg).join(' ');
   const isCi = !!ciCommand(command);
-  const ciSha = isCi ? /"headSha"\s*:\s*"([0-9a-f]{40})"/.exec(plainAnswer(output.toString('utf-8')))?.[1] : undefined;
+  // the marker counts on the first line only, in its exact form, whatever program printed it
+  const marker = isCi ? null : /^ci-run: (\d+) ([0-9a-f]{40})\r?$/.exec(lines[0]);
+  const ciSha = isCi ? /"headSha"\s*:\s*"([0-9a-f]{40})"/.exec(plainAnswer(output.toString('utf-8')))?.[1] : marker?.[2];
   // a CI proof of a merged change is about the merged commits, whatever this folder holds
   const headSha = ciSha && d.merged ? proofHead(o.root, o.packet, d, ciSha) : d.range.head;
   const record = saveRecord(o.packetDir, {
     schema: 'kg-pr-run/1', kind: 'run', rows: o.rows, command,
     exit_code: exitCode, started_at: started.toISOString(), duration_ms: Math.round(Date.now() - started.getTime()),
     output_sha256: sha256Hex(output), output_bytes: output.length, tail,
-    diff_hash: ciSha ? d.hash : held, head_sha: headSha, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}), ...(isCi ? { ci_conclusion: ciConclusion(output.toString('utf-8')) ?? null } : {}),
+    diff_hash: ciSha ? d.hash : held, head_sha: headSha, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}), ...(isCi ? { ci_conclusion: ciConclusion(output.toString('utf-8')) ?? null } : {}), ...(marker ? { ci_run: marker[1] } : {}),
   }, output);
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return { record, exitCode };
@@ -653,6 +674,8 @@ export function proofState(p: RunRecord, hash: string | null, head?: string): Pr
   const what = `${p.kind} ${p.id}`;
   if (p.old_code && p.kind === 'run') {
     const e = p.exit_code;
+    // a CI proof says which tests passed on a commit; its failing exit code is the wrapper's, not a test that failed on the old code
+    if (p.ci_run && e !== 0) return { state: 'failed', reason: `old-code run ${p.id} is a CI proof with exit ${e}: it shows no failing test` };
     if (e === 0) return { state: 'failed', reason: `old-code run ${p.id} exit 0: the test passed on the old code` };
     if (e === 126 || e === 127) return { state: 'failed', reason: `old-code run ${p.id} exit ${e}: the command did not start` };
     if (e >= 128) return { state: 'failed', reason: `old-code run ${p.id} exit ${e}: the run was stopped or did not end normally` };
@@ -661,10 +684,10 @@ export function proofState(p: RunRecord, hash: string | null, head?: string): Pr
   const fresh = hash === null || p.diff_hash === hash || !!p.old_code;
   const result = ciResultReason(p);
   if (!p.old_code && p.exit_code !== 0) return { state: fresh ? 'failed' : 'stale', reason: `${what} exited ${p.exit_code}${result ? `; ${result}` : ''}` };
-  if (!p.old_code && p.ci_head_sha && p.ci_head_sha !== p.head_sha) return { state: 'failed', reason: `CI run ${ciRunNumber(p.command) ?? '?'} is for commit ${p.ci_head_sha.slice(0, 7)}, recorded at ${(p.head_sha ?? '').slice(0, 7)}` };
+  if (!p.old_code && p.ci_head_sha && p.ci_head_sha !== p.head_sha) return { state: 'failed', reason: `CI run ${proofRunNumber(p)} is for commit ${p.ci_head_sha.slice(0, 7)}, recorded at ${(p.head_sha ?? '').slice(0, 7)}` };
   if (result) return { state: fresh ? 'failed' : 'stale', reason: result };
   if (p.dirty) return { state: 'dirty', reason: `${what} ran in a dirty tree` };
-  if (head && !p.old_code && p.ci_head_sha && p.ci_head_sha !== head) return { state: 'stale', reason: `CI run ${ciRunNumber(p.command) ?? '?'} tested ${p.ci_head_sha.slice(0, 7)}; the head is now ${head.slice(0, 7)}` };
+  if (head && !p.old_code && p.ci_head_sha && p.ci_head_sha !== head) return { state: 'stale', reason: `CI run ${proofRunNumber(p)} tested ${p.ci_head_sha.slice(0, 7)}; the head is now ${head.slice(0, 7)}` };
   if (!fresh) return { state: 'stale', reason: `${what} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(hash as string)}` };
   return { state: 'ok', reason: '' };
 }
