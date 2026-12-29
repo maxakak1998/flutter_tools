@@ -10,7 +10,7 @@ import { createHash } from 'crypto';
 import { basename, extname, join } from 'path';
 import { canonicalJson, changeCommits, commitMergedInto, diffHash, packetDiffHash, packetHead, proofHead, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex, shortHash, type DiffHash } from './diff-hash.js';
 import { getRuntimeVersion } from '../version.js';
-import { firstSymlink, updatePacket, withPacketLock, type PacketJson } from './packet-store.js';
+import { firstSymlink, readPacket, updatePacket, withPacketLock, type PacketJson } from './packet-store.js';
 import { checkProofCommand, formatProofProblems } from './proof-command.js';
 
 export interface RunRecord {
@@ -746,6 +746,7 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
   const d = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet);
   const at = changeCommits(d); // the packet hash covers the line that names them, so a merge must not change it
   return withPacketLock(o.dir, () => {
+    const packet = readPacket(o.dir); // as it is now: another command may have saved while git was asked
     const hadText = exists2(path) && readFileSync(path, 'utf-8').trim() !== '';
     if (!hadText) writeFileSync(path, renderSkeleton(roles, o.packet.title));
     const before = readFileSync(path, 'utf-8');
@@ -756,7 +757,7 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
     const rows = computeRows(o, model, records, d.hash);
     const edits: { start: number; end: number; lines: string[] }[] = [];
 
-    const partValue: Record<string, string> = { change_ref: o.packet.change.url || o.packet.branch, commit_ref: at.head, related: renderRelated(o.packet) };
+    const partValue: Record<string, string> = { change_ref: packet.change.url || packet.branch, commit_ref: at.head, related: renderRelated(packet) };
     for (const p of pf.parts) if (p.role in partValue) edits.push({ start: p.line, end: p.line, lines: [`${p.prefix} ${partValue[p.role]}`] });
 
     const pt = pf.tables.find(t => t.role === 'evidence_table');
@@ -800,7 +801,7 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
 
     const notes = sectionOf(pf, 'notes');
     if (notes) {
-      edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: notesWithBypass(notes.body.map(b => b.text), o.packet) });
+      edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: notesWithBypass(notes.body.map(b => b.text), packet) });
     }
 
     for (const e of edits.sort((a, b) => b.start - a.start)) lines.splice(e.start - 1, e.end - e.start + 1, ...e.lines);

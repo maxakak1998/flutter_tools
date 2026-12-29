@@ -19,15 +19,16 @@ export function activityLogMaxBytes(): number {
   return Number.isFinite(n) && n > 0 ? n : ACTIVITY_LOG_MAX_BYTES_DEFAULT;
 }
 
-/** Creates `lock` with this process id in one step: a finished file is hard-linked to the name. */
+/** Creates `lock` with this process id in one step: a finished file is hard-linked to the name. false = the name is taken; any other error is thrown. */
 function linkLock(lock: string): boolean {
   const own = `${lock}.${process.pid}`;
   try {
     writeFileSync(own, `${process.pid}\n`);
     linkSync(own, lock);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw e;
   } finally {
     rmSync(own, { force: true });
   }
