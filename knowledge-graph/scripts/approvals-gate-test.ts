@@ -99,7 +99,7 @@ try {
   const idH3 = ask('handover');
   answer(idH3, 'approved');
   assert(kg(['change', 'gate']).status === 0, 'ask again and approve: the gate passes');
-  assert(!/A[123]/.test(kg(['change', 'gate']).all), 'epic and output stay agent: no A-rule for them');
+  assert(!/^A[123]/m.test(kg(['change', 'gate']).out), 'epic and output stay agent: no A-rule for them');
 
   console.error('\n📋 E-15: the target branch moves, the branch is rebased with the same change');
   gitc(g.root, 'switch', '-q', 'main');

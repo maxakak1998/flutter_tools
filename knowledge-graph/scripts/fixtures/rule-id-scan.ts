@@ -3,7 +3,8 @@
  * A bare `/W4/.test(out)` or `out.includes('W4')` also matches a random temp folder name such as kg-x-W4abc and fails (or passes)
  * by luck; hasRule / lacksRule (./rule-id.ts) read the code only as a rule line.
  *
- * Flagged: a regex literal holding only a code, used with test, exec, match or toMatch (whatever value it is tested on); a text
+ * Flagged: a regex literal that finds a code in a random folder name and nothing in one without a code, however it is written (`W4`,
+ * `A[123]`, `P\d`) and wherever it stands, but not in replace, replaceAll or split, which check nothing; a text
  * search (includes, indexOf, toContain) for only a code on a value named in OUTPUT_NAMES (a trailing number and a leading property
  * such as `r.` are allowed) or on a joined line list. Skipped: a search on a list of codes, on the result of the `rules` helper,
  * a pattern that holds a whole line shape, comment lines, subfolders and the files named in `skipFiles`.
@@ -11,6 +12,7 @@
  */
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
+import ts from 'typescript';
 
 export interface BareRuleMatch { file: string; line: number; text: string }
 
@@ -18,7 +20,20 @@ export interface BareRuleMatch { file: string; line: number; text: string }
 export const OUTPUT_NAMES = ['out', 'err', 'errOut', 'stdout', 'stderr', 'output', 'all', 'text', 'prev'];
 
 const CODE = '[A-Z]\\d+';
-const REGEX_SHAPE = new RegExp(`(?<![\\w/\\\\])/${CODE}/[a-z]*\\.(?:test|exec)\\(|\\.(?:match|toMatch)\\(/${CODE}/[a-z]*\\)`);
+/** Random folder names with these characters first, in the middle and last. */
+const folders = (chars: string): string => [`${chars}zzzz`, `zz${chars}zz`, `zzzz${chars}`].map(name => `/tmp/kg-x-${name}/work`).join('\n');
+const WITHOUT_CODE = folders('zz');
+/** Every code of one or two digits; a rule code has no more. */
+const WITH_CODE = Array.from({ length: 26 * 100 }, (_, i) => folders(String.fromCharCode(65 + Math.floor(i / 100)) + (i % 100))).join('\n');
+
+/** True when the pattern is a code itself, or finds a code in the random folder names and nothing in those without one. */
+function luckCanAnswer(literal: string): boolean {
+  const end = literal.lastIndexOf('/');
+  const [source, flags] = [literal.slice(1, end), literal.slice(end + 1)];
+  const re = new RegExp(source, flags.replace(/[gy]/g, ''));
+  return new RegExp(`^${CODE}$`).test(source) || (/[A-Z]\d/i.test(re.exec(WITH_CODE)?.[0] ?? '') && !re.test(WITHOUT_CODE));
+}
+
 const SEARCH = new RegExp(`\\.(?:includes|indexOf|toContain)\\((['"\`])${CODE}\\1\\)`, 'g');
 const NAME_TOKEN = new RegExp(`\\b(?:${OUTPUT_NAMES.join('|')})\\d*\\b`);
 
@@ -33,12 +48,29 @@ function receiverOf(before: string): string {
   return before;
 }
 
+/** The lines (from 0) of the regex literals that luck can answer; one that changes or cuts a text checks nothing and is left out. */
+function regexLines(code: string): Set<number> {
+  const lines = new Set<number>();
+  const file = ts.createSourceFile('t.ts', code, ts.ScriptTarget.Latest, true);
+  const walk = (node: ts.Node): void => {
+    if (ts.isRegularExpressionLiteral(node) && luckCanAnswer(node.text)) {
+      const call = ts.isCallExpression(node.parent) && ts.isPropertyAccessExpression(node.parent.expression) ? node.parent.expression.name.text : '';
+      if (!['replace', 'replaceAll', 'split'].includes(call)) lines.add(file.getLineAndCharacterOfPosition(node.getStart()).line);
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(file);
+  return lines;
+}
+
 export function findBareRuleMatches(dir: string, skipFiles: string[] = ['rule-id-scan-test.ts']): BareRuleMatch[] {
   const found: BareRuleMatch[] = [];
   for (const file of readdirSync(dir).filter(f => f.endsWith('-test.ts') && !skipFiles.includes(f)).sort()) {
-    readFileSync(join(dir, file), 'utf-8').split('\n').forEach((text, i) => {
+    const code = readFileSync(join(dir, file), 'utf-8');
+    const loose = regexLines(code);
+    code.split('\n').forEach((text, i) => {
       if (/^\s*(\/\/|\/\*|\*)/.test(text)) return;
-      let hit = REGEX_SHAPE.test(text);
+      let hit = loose.has(i);
       for (const m of text.matchAll(SEARCH)) {
         const receiver = receiverOf(text.slice(0, m.index));
         if (/^rules\(/.test(receiver)) continue;
