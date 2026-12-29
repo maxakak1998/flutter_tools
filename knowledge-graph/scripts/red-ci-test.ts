@@ -307,8 +307,8 @@ console.error('\n== R-3, E-5: not green with another exit code; E-17: an older r
     const namedTest = record(g, '', ['node', '-e', 'process.exit(1)']);
     const todo = join(g.dir, 'TODO.md');
     const before = readFileSync(todo, 'utf-8');
-    const after = before.replace(/(## Problems\n)None\./, `$1- [PB-1] run ${namedCi.rec.id} was red, and run ${namedTest.rec.id} failed, because of a broken test`);
-    assert(after !== before, 'setup: the problem line is written (both)', before);
+    const after = `${before.trimEnd()}\n- [PB-1] run ${namedCi.rec.id} was red, and run ${namedTest.rec.id} failed, because of a broken test\n`;
+    assert(/\n## Problems\n(\s*\n)?- \[PB-1\]/.test(after), 'setup: the problem line stands under Problems (both)', after);
     writeFileSync(todo, after);
     const rrNamed = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
     assert(rrNamed.status === 0 && rrNamed.out.includes(`then kg change evidence retire ${namedCi.rec.id} --reason TEXT`), 'E-18: a red CI proof a problem line names: rerun prints its CI line', `${rrNamed.status} ${text(rrNamed)}`);
