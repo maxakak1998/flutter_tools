@@ -24,7 +24,10 @@ import { lint } from './fixtures/pr-lint-helpers.js';
 
 let passed = 0;
 let failed = 0;
+/** The names of the checks that ran: an entry of this file must have one of them. */
+const ran: string[] = [];
 function assert(condition: boolean, name: string, detail?: string): void {
+  ran.push(name);
   if (condition) { console.error(`  ✅ ${name}`); passed++; }
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
@@ -74,8 +77,6 @@ const EFFECT: Record<string, [string, string] | string> = {
 {
   const without = [...SETTING_KINDS.keys()].filter(k => !(k in EFFECT));
   assert(without.length === 0, 'each setting kg knows names the test that shows its effect', without.join(', '));
-  const gone = Object.entries(EFFECT).filter(([k, at]) => !SETTING_KINDS.has(k) || (Array.isArray(at) && !readFileSync(new URL(at[0], import.meta.url), 'utf-8').includes(at[1])));
-  assert(gone.length === 0, 'each named test holds the named check', gone.map(([k, at]) => `${k}: ${at}`).join(' | '));
 }
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'kg-set-eff-')));
@@ -166,6 +167,12 @@ const links = (root: string, l: Record<string, unknown>) => { mkdirSync(join(roo
     assert(k[0] === '2' && k[1] === '2,8,9', 'links.knowledge_floor: a bead under this score is not shown', k.join('|'));
     assert(k[2] === '2', 'links.hub_chunk_beads: a chunk linked to more beads than this adds nothing', k.join('|'));
   } finally { await S.close(); }
+}
+// after the last check: in this file the list above holds each text itself, so only a check that ran counts
+{
+  const holds = ([file, text]: [string, string]): boolean => file === HERE ? ran.some(n => n.startsWith(text)) : readFileSync(new URL(file, import.meta.url), 'utf-8').includes(text);
+  const gone = Object.entries(EFFECT).filter(([k, at]) => !SETTING_KINDS.has(k) || (Array.isArray(at) && !holds(at)));
+  assert(gone.length === 0, 'each named test holds the named check', gone.map(([k, at]) => `${k}: ${at}`).join(' | '));
 }
 rmSync(tmp, { recursive: true, force: true });
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

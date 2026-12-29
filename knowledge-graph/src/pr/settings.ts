@@ -94,7 +94,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 /** What a message calls each layer. */
 type Names = Record<Layer, string>;
 
-function namesOf(opts: LoadOptions): Names {
+export function namesOf(opts: LoadOptions): Names {
   if (!opts.fullPaths || !opts.projectRoot) return SOURCE_OF;
   return { ...SOURCE_OF, shared: join(opts.projectRoot, SOURCE_OF.shared), local: join(opts.projectRoot, SOURCE_OF.local) };
 }

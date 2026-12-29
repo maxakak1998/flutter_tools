@@ -10,7 +10,7 @@ import { homedir } from 'os';
 import { writeConfigWhole } from '../sync/write-file.js';
 import { OLD_NAMES, policyOf } from './config.js';
 import { shownPath } from './known-settings.js';
-import { writeFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions, type NamedFinding } from './settings.js';
+import { namesOf, writeFindings, SECTIONS, SOURCE_OF, type Layer, type LoadOptions, type NamedFinding } from './settings.js';
 
 export type WriteLayer = 'user' | 'shared' | 'local';
 export const WRITE_LAYERS: readonly WriteLayer[] = ['local', 'shared', 'user'];
@@ -42,7 +42,7 @@ export function layerFile(o: Pick<WriteOptions, 'projectRoot' | 'userFile' | 'la
 function checkKey(key: string): string[] {
   const parts = key.split('.');
   if (parts.length < 2 || parts.some(p => !p) || !SECTIONS.includes(parts[0])) {
-    throw new SettingsWriteError(`${key} is not a setting: a key starts with one of ${SECTIONS.join(', ')} and has a name after it, like pr.code_validator.required | fix: kg settings show lists the keys`);
+    throw new SettingsWriteError(`${shownPath(parts)} is not a setting: a key starts with one of ${SECTIONS.join(', ')} and has a name after it, like pr.code_validator.required | fix: kg settings show lists the keys`);
   }
   return parts;
 }
@@ -94,7 +94,7 @@ export function setSetting(o: WriteOptions, value: unknown): { file: string } {
   const file = layerFile(o);
   // a part named __proto__ is no name of an object: writing below it would change every object, and leave the file as it was
   const proto = parts.indexOf('__proto__');
-  if (proto >= 0) throw new SettingsWriteError(`F7 ${o.fullPaths ? file : SOURCE_OF[o.layer as Layer]}: ${parts.slice(0, proto + 1).join('.')} is not a setting this kg knows | fix: correct or remove it, or update kg if a newer kg wrote it`);
+  if (proto >= 0) throw new SettingsWriteError(`F7 ${namesOf(loadOptions(o))[o.layer]}: ${shownPath(parts.slice(0, proto + 1))} is not a setting this kg knows | fix: correct or remove it, or update kg if a newer kg wrote it`);
   const policy = policyOf(o.key);
   if (policy === 'locked' && o.layer !== 'shared') {
     throw new SettingsWriteError(`${o.key} is a locked key: only the shared file sets it, any other layer is ignored (F2) | fix: kg settings set ${o.key} '${JSON.stringify(value)}' --shared`);

@@ -80,10 +80,14 @@ function closest(key: string): string | null {
 }
 
 const HIDDEN = '<hidden>';
-/** A name as a line or a finding shows it: one that F3 would call a secret is not repeated. */
-const shownName = (name: string): string => (hasSecretWord(name) || isSecretValue(name) ? HIDDEN : name);
-/** The names of a key as a line or a finding shows them, each judged whole: a name in a file may hold dots. */
-export const shownPath = (names: readonly string[]): string => names.map(shownName).join('.');
+/** A name as a line or a finding shows it, asked as F3 asks: a name may hold dots, and one secret part hides the whole name. */
+const shownName = (name: string): string => (isSecretValue(name) || name.split('.').some(p => hasSecretWord(p) || isSecretValue(p)) ? HIDDEN : name);
+/** The names of a key as a line or a finding shows them; nothing is shown behind a hidden one. */
+export const shownPath = (names: readonly string[]): string => {
+  const out = names.map(shownName);
+  const at = out.indexOf(HIDDEN);
+  return (at < 0 ? out : out.slice(0, at + 1)).join('.');
+};
 
 /** A value as a line shows it: a group or a list only by its kind, a secret not at all, a long text cut. */
 function shown(v: unknown, kind: Kind): string {
@@ -104,6 +108,8 @@ export function unfitSettings(layer: Record<string, unknown>, top: readonly stri
   const unknown = 'correct or remove it, or update kg if a newer kg wrote it';
   const visit = (names: string[], v: unknown): void => {
     const key = names.join('.');
+    // a name in a file may hold dots: what lies below an entry that is not looked into or a retired one is not judged
+    if (groupsAbove([key]).some(above => [GROUP, RETIRED].includes(kindOf(above)!))) return;
     const shownAs = shownPath(names);
     const kind = kindOf(key) ?? (GROUPS.has(key) ? GROUP : undefined);
     if (!kind) {
