@@ -186,13 +186,32 @@ function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boole
   return null;
 }
 
+/** The length of a sign at `i` that opens a substitution (`$(` not `$((`, a backtick; outside quotes also `<(` and `>(`), else 0. */
+function subSign(s: string, i: number, process: boolean): number {
+  if (s[i] === '`') return 1;
+  return s[i + 1] === '(' && ((s[i] === '$' && s[i + 2] !== '(') || (process && (s[i] === '<' || s[i] === '>'))) ? 2 : 0;
+}
+
+/** The lines of a text read one by one: a backslash + line end keeps two together, unless a comment stands there (the shell joins none). */
+function loneLines(text: string): string[] {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  for (let k = 0; k < lines.length; k++) {
+    let line = lines[k];
+    while (k + 1 < lines.length && /(?<!\\)(\\\\)*\\$/.test(line) && !/(^|[ \t;&|()])#/.test(line.replace(/\\.|'[^']*'|"(\\.|[^"\\])*"/g, 'q'))) line += `\n${lines[++k]}`;
+    out.push(line);
+  }
+  return out;
+}
+
 /** Words that may stand before a command and before its bracket: `if (git push); then` has a bracket at the start of its command. */
 const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'];
 
 /**
  * Split at `&&`, `||`, `;`, `|`, `&` and line ends, outside quotes and outside heredoc bodies;
  * drop redirections (`2>&1`, `> f`, `<f`), and drop a shell comment (an unquoted `#` that starts a word, to the line end).
- * A heredoc body is text, never a command. `lone` reads one line of a text without an end line: a quote not closed in it is a letter.
+ * A heredoc body is text, never a command. `lone` reads one line of a text without an end line: a quote not closed in it is a
+ * letter, and a substitution not closed in it ends the command before it; what follows is read as a new command.
  */
 export function splitSegments(cmd: string, lone = false): Segment[] {
   const segs: Segment[] = [];
@@ -233,7 +252,7 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
       i = end;
     }
   };
-  while (i < cmd.length) {
+  read: while (i < cmd.length) {
     const c = cmd[i];
     if (c === '\\' && i + 1 < cmd.length) {
       if (cmd[i + 1] !== '\n') { cur += cmd[i + 1]; inWord = true; }
@@ -262,6 +281,7 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
         if (cmd[j] === '\\' && j + 1 < cmd.length) { cur += cmd[j + 1]; j += 2; continue; }
         const sub = readSub(cmd, j, { dollar: true, backtick: true, process: false });
         if (sub) { cur += sub.raw; subs.push(sub.inner); j = sub.end; continue; }
+        if (lone && subSign(cmd, j, false)) { inWord = true; flushSeg(); i = j + subSign(cmd, j, false); continue read; } // inWord: a pending `<<<` takes this word, not the next
         cur += cmd[j]; j++;
       }
       if (j >= cmd.length && lone) { cur = before.cur + c; subs.length = before.subs; inWord = true; i++; continue; }
@@ -270,6 +290,7 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
     }
     const sub = readSub(cmd, i, { dollar: true, backtick: true, process: true });
     if (sub) { cur += sub.raw; subs.push(sub.inner); inWord = true; i = sub.end; continue; }
+    if (lone && subSign(cmd, i, true)) { flushSeg(); dropNext = false; i += subSign(cmd, i, true); continue; }
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
     if (c === '#' && !inWord) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
@@ -302,6 +323,6 @@ export function splitSegments(cmd: string, lone = false): Segment[] {
   }
   flushSeg();
   // an open quote behind a text without an end line is a letter of that text (an apostrophe), so from there each line is read alone
-  if (open && unclosed) return [...segs.slice(0, open.segs), ...cmd.slice(open.at).split('\n').flatMap(line => splitSegments(line, true))];
+  if (open && unclosed) return [...segs.slice(0, open.segs), ...loneLines(cmd.slice(open.at)).flatMap(line => splitSegments(line, true))];
   return segs;
 }
