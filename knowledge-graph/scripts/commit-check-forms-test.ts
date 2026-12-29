@@ -14,8 +14,8 @@ import { writeFileSync, readFileSync, mkdirSync, mkdtempSync, rmSync, existsSync
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { writeExe } from './fixtures/exe.js';
-import { makeGoodPacketCopy, makePrProject } from './fixtures/pr-fixture.js';
-import { gitc } from './fixtures/pr-git.js';
+import { makeGoodPacketCopy, makePrProject, withRefs } from './fixtures/pr-fixture.js';
+import { gitc, commitAll } from './fixtures/pr-git.js';
 import { hookDecision } from '../src/pr/gate.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 
@@ -170,6 +170,10 @@ function partA(): void {
   check(analyzeCommand('glab api -X POST projects/a%b/merge_requests').actions[0]?.repo === 'a%b', 'R-5: the same alone');
   const merged = analyzeCommand('gh -R o/r pr merge 3').actions[0];
   check(merged?.kind === 'merge' && merged.repo === 'o/r', 'E-14: gh -R o/r pr merge 3 is a merge in o/r', j(merged));
+  const placeholder = analyzeCommand('gh api -X POST repos/:owner/:repo/pulls').actions;
+  check(placeholder.length === 1 && placeholder[0].kind === 'open' && placeholder[0].repo === null, 'E-17: :owner/:repo is the repository of the folder', j(placeholder.map(a => [a.kind, a.repo])));
+  check(j(kinds('gh api -f "a[]" repos/o/r/pulls')) === '["open"]', 'E-17: a field without = is a field', `[${kinds('gh api -f "a[]" repos/o/r/pulls')}]`);
+  for (const line of ['gh api -h -X POST repos/o/r/pulls', 'gh api -X POST repos/o/r/pulls -f title=x --help', 'glab api -h -X POST projects/1/merge_requests']) check(kinds(line).length === 0, `E-17: ${j(line)} is nothing`, `[${kinds(line)}]`);
   for (const line of DRAFTS) check(analyzeCommand(line).actions[0]?.draft === true, `E-8: ${j(line)} is a draft`, said(line));
 }
 
@@ -248,6 +252,24 @@ const TWICE: [string, string[]][] = [
   ['git push # it\'s', ['push']], ['git push; git push # it\'s', ['push', 'push']], ['echo $(git push # a\n); git push', ['push', 'push']],
   ['bash -c "git push" # x', ['push']], ['git commit -m a && git push # x', ['commit', 'push']],
 ];
+/** E-15 and R-4 (c): the order of the line, also when it holds the same command several times and one reading alone finds one of them. */
+const ORDER: [string, string, string[]][] = [
+  ['E-15', "x=$(git push # it's\n)\ngh pr ready --undo && git push", ['push', 'mark-draft', 'push']],
+  ['E-15', "x=$(gh pr ready # it's\n)\ngit push\ngh pr ready", ['ready', 'push', 'ready']],
+  ['E-15', "x=$(git push # it's\n)\ngit commit -m x\ngit push", ['push', 'commit', 'push']],
+  ['R-4', "git push\nx=$(git push # it's\n)\ngit push", ['push', 'push', 'push']],
+  ['R-4', "git push\ngit commit -m x\nx=$(git push # it's\n)", ['push', 'commit', 'push']],
+  ['R-4', "x=$(gh pr merge 1 # it's\n)\ngit push\ngh pr merge 1\ngit push", ['merge', 'push', 'merge', 'push']],
+];
+/** E-16: a comment behind a `$(` inside `${...}`, and a plain `(` of a pattern. */
+const UNREAD: [string, string[]][] = [
+  ["v=${u:-$((true); git push # done\n)}", ['push']],
+  ["v=${u:-$((true); git commit -m x # <<Z\n)}", ['commit']],
+  ["v=${u:-$(true; gh pr ready # it's done\n)}", ['ready']],
+  ['echo ${x%% ( #*}; git push', ['push']],
+  ['echo ${x%% (a #*}; git push', ['push']],
+  ["echo $(v=${u:-$((true); git push # done\n)})", ['push']],
+];
 const REFUSED_13 = "git commit -F - <<E # it's\nx";
 
 function partB(): void {
@@ -264,6 +286,14 @@ function partB(): void {
   for (const [line, want] of NO_COMMENT) reads('E-13', line, want);
   for (const line of LETTERS) reads('R-4', line, ['push']);
   for (const [line, want] of TWICE) reads('R-4', line, want);
+  for (const [id, line, want] of ORDER) reads(id, line, want);
+  const freed = analyzeCommand(ORDER[0][1]).actions;
+  check(freed.length === 3 && freed[0].afterDraft.length === 0 && j(freed[2].afterDraft) === j([freed[1].id]), 'E-15: only the push behind the `&&` follows the change back to draft', j(freed.map(a => [a.kind, a.id, a.afterDraft])));
+  for (const [line, want] of UNREAD) reads('E-16', line, want);
+  const bare = analyzeCommand(UNREAD[0][0]).actions[0];
+  check(!!bare && bare.refspecs.length === 0 && bare.remote === null, 'E-16: that push has no words behind it', j([bare?.remote, bare?.refspecs]));
+  const own = analyzeCommand(UNREAD[2][0]).actions[0];
+  check(!!own && own.branch === null && own.changeRef === null, 'E-16: that ready is of the branch of the folder', j([own?.branch, own?.changeRef]));
   check(analyzeCommand(REFUSED_13).noEnd === true, `E-13: ${j(REFUSED_13)} is refused`, j(analyzeCommand(REFUSED_13)));
 
   const dir = mkdtempSync(join(tmpdir(), 'kg-forms-table-'));
@@ -397,6 +427,23 @@ async function partD(): Promise<void> {
     await same('E-11', i, `gh api -X POST ${'repos/{owner}/{repo}/pulls'} -f title=x`, "gh api 'repos/{owner}/{repo}/pulls' -f title=x", 2);
     await same('E-11', g, 'git -P push', 'git push', 0);
     check((await at(g, 'git -P push')).lines.length === 0, 'E-11: that push passes in silence');
+
+    // E-15 through the hook: a comment with a quote must give the answer of the same lines without it
+    const draft = "x=$(git push # it's\n)\ngh pr ready --undo && git push";
+    const [quoted, plainOne] = [await at(o, draft), await at(o, draft.replace("it's", 'its'))];
+    check(quoted.code === 2 && plainOne.code === 2 && j(quoted.lines) === j(plainOne.lines), 'E-15: the push in front of the change back to draft is refused', `${j(quoted)} vs ${j(plainOne)}`);
+
+    // E-15: a head that is not pushed: the first `gh pr ready` is refused and writes no ready record
+    writeFileSync(join(g.root, 'lib', 'later.dart'), 'void later() {}\n');
+    commitAll(g.root, withRefs('later', g.beadRef));
+    await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']);
+    await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']);
+    await g.resync();
+    const before = readPacket(g.dir);
+    before.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' };
+    writePacket(g.dir, before);
+    const early = await at(g, "x=$(gh pr ready # it's\n)\ngit push\ngh pr ready");
+    check(early.code === 2 && readPacket(g.dir).handed_over.ready.diff_hash === '', 'E-15: gh pr ready in front of the push of an unpushed head: exit 2 and no ready record', j(early));
 
     const wt = join(i.home, 'wt-forms');
     gitc(i.root, 'checkout', '-q', 'main');

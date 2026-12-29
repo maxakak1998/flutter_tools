@@ -49,6 +49,31 @@ function dollarsBeforeBrace(s: string, i: number): { end: number; opens: boolean
   return j > i && s[j] === '{' ? { end: j + 1, opens: (j - i) % 2 === 1 } : null;
 }
 
+/**
+ * The open `${`, the innermost last; each holds how many brackets are open of a `$(` in it that was not read as a bracket (at a quote
+ * in a comment, or at `$((`), so that its text is read with the line. A `#` starts no comment inside `${...}` but in such a text.
+ */
+type Braces = number[];
+const inPattern = (braces: Braces): boolean => braces.length > 0 && braces[braces.length - 1] === 0;
+
+/** A plain character of the line: it opens or closes a bracket of an unread `$(`, or closes a `${`. */
+function braceChar(s: string, i: number, braces: Braces): void {
+  if (!braces.length) return;
+  const top = braces.length - 1;
+  if (s[i] === '(' && (braces[top] > 0 || s[i - 1] === '$' && opensAfterDollar(s, i))) braces[top]++;
+  else if (s[i] === ')' && braces[top] > 0) braces[top]--;
+  else if (s[i] === '}' && braces[top] === 0) braces.pop();
+}
+
+/** Whether the `(` at `i` stands behind a `$` that opens a `$(`: an odd run of `$` that no backslash takes the first of. */
+function opensAfterDollar(s: string, i: number): boolean {
+  let d = i - 1;
+  while (s[d] === '$') d--;
+  let b = d;
+  while (s[b] === '\\') b--;
+  return (i - 1 - d - (d - b) % 2) % 2 === 1;
+}
+
 /** End of a double-quoted run that starts after its opening mark (index just past the closing mark), or -1. */
 function dqEnd(s: string, from: number, second: boolean): number {
   let j = from;
@@ -142,7 +167,7 @@ function parenEnd(s: string, from: number, second: boolean): number {
   const bodies: { tag: string; strip: boolean }[] = [];
   const none = (): number => { if (s.includes('<<', from)) throw new NoEnd(); return -1; }; // without a `)` a text may have hidden it, in whatever bracket or quote it stands
   let noText = 0; // up to here (arithmetic, a comment) `<<` opens no text
-  let braces = 0; // open `${`: a `#` in there starts no comment
+  const braces: Braces = [];
   let wordStart = from; // where a comment can start: first, or behind a blank, line end or `; &` (reading one: also `| (`) that this loop took as itself
   while (j < s.length) {
     const c = s[j];
@@ -152,10 +177,10 @@ function parenEnd(s: string, from: number, second: boolean): number {
       if (n % 2) { const k = ansiEnd(s, j + n + 1); if (k === s.length) return none(); j = k + 1; continue; }
       if (n) { j += n; continue; }
       const b = dollarsBeforeBrace(s, j);
-      if (b) { if (b.opens || !second) braces++; j = b.end; continue; }
+      if (b) { if (b.opens || !second) braces.push(0); j = b.end; continue; }
     }
-    if (c === '}' && braces) braces--;
-    if (c === '#' && !braces && j === wordStart && j >= noText) { // inside arithmetic a `#` is a sign, not a comment
+    braceChar(s, j, braces);
+    if (c === '#' && !inPattern(braces) && j === wordStart && j >= noText) { // inside arithmetic a `#` is a sign, not a comment
       const nl = s.indexOf('\n', j);
       if (!second) noText = nl === -1 ? s.length : nl;
       else { if (nl === -1) return none(); j = nl; continue; }
@@ -166,7 +191,7 @@ function parenEnd(s: string, from: number, second: boolean): number {
     if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return none(); j = k + 1; continue; }
     if (c === '(' && s[j + 1] === '(') noText = Math.max(noText, arithEnd(s, j));
     if (s.startsWith('<<<', j)) { j += 3; continue; }
-    if (second && braces && '()'.includes(c)) { j++; continue; } // `${s%% (*}`: a letter of the pattern
+    if (second && braces.length && '()'.includes(c)) { j++; continue; } // `${s%% (*}`: a letter of the pattern
     if (c === '(') depth++;
     else if (c === ')') { depth--; if (depth === 0) return j; }
     else if (c === '<' && s[j + 1] === '<' && j >= noText) {
@@ -235,7 +260,7 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}, second
   let plain = 0; // `(` kept as text inside a word (`$((1+2))`, an unclosed `$(`, `f()`): its `)` is text too
   const heredocs: { tag: string; strip: boolean; start: number; kept: number }[] = [];
   let arith = 0; // up to here `<<` is a shift
-  let braces = 0; // open `${`: a `#` in there starts no comment
+  const braces: Braces = [];
   let stopped = false; // at a text without an end line
   let start = 0; // where the command that is read now begins
   let i = 0;
@@ -311,9 +336,9 @@ export function splitSegments(cmd: string, refuse: () => void = () => {}, second
     if (sub) { cur += sub.raw; subs.push(sub.inner); inWord = true; i = sub.end; continue; }
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
     const brace = c === '$' ? dollarsBeforeBrace(cmd, i) : null;
-    if (brace) { if (brace.opens) braces++; cur += cmd.slice(i, brace.end); inWord = true; i = brace.end; continue; }
-    if (c === '}' && braces) braces--;
-    if (c === '#' && !inWord && !braces && !(second && cmd[i - 1] === '|')) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
+    if (brace) { if (brace.opens) braces.push(0); cur += cmd.slice(i, brace.end); inWord = true; i = brace.end; continue; }
+    braceChar(cmd, i, braces);
+    if (c === '#' && !inWord && !inPattern(braces) && !(second && cmd[i - 1] === '|')) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
     if (c === '(' && cmd[i + 1] === '(') arith = Math.max(arith, arithEnd(cmd, i));
     if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {

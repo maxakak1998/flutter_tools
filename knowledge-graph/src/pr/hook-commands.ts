@@ -131,9 +131,12 @@ function positionalsAt(words: string[], skip: number, valueFlags: string[]): num
   return out;
 }
 
+const fieldValues = (words: string[]): string[] => flagValues(words, ['-f', '-F', '--field', '--raw-field'], API_VALUE_FLAGS);
+
+/** The fields written as `name=value`. */
 function fieldsOf(words: string[]): Record<string, string> {
   const f: Record<string, string> = {};
-  for (const kv of flagValues(words, ['-f', '-F', '--field', '--raw-field'], API_VALUE_FLAGS)) {
+  for (const kv of fieldValues(words)) {
     const eq = kv.indexOf('=');
     if (eq > 0) f[kv.slice(0, eq)] = kv.slice(eq + 1);
   }
@@ -292,9 +295,10 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
       changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
   }
   if ((w0 === 'glab' || w0 === 'gh') && w1 === 'api') {
+    if (helpCall(words, 2, API_VALUE_FLAGS)) return null;
     const path = (positionals(words, 2, API_VALUE_FLAGS)[0] ?? '').split('?')[0].replace(/\/+$/, '');
     const fields = fieldsOf(words);
-    const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (Object.keys(fields).length || flag(API_VALUE_FLAGS, '--input', '--form') !== null ? 'POST' : 'GET')).toUpperCase();
+    const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (fieldValues(words).length || flag(API_VALUE_FLAGS, '--input', '--form') !== null ? 'POST' : 'GET')).toUpperCase();
     if (method !== 'POST') return null;
     if (w0 === 'glab' && path.endsWith('/merge_requests')) {
       const proj = /^\/?projects\/([^/]+)\/merge_requests$/.exec(path)?.[1] ?? null;
@@ -304,7 +308,7 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     }
     if (w0 === 'gh' && path.endsWith('/pulls')) {
       const m = /^\/?repos\/([^/]+)\/([^/]+)\/pulls$/.exec(path);
-      const named = m && !m[1].startsWith('{') && !m[2].startsWith('{') ? `${m[1]}/${m[2]}` : null;
+      const named = m && !/^[{:]/.test(m[1]) && !/^[{:]/.test(m[2]) ? `${m[1]}/${m[2]}` : null; // `{owner}/{repo}` and `:owner/:repo`: the folder's
       return base({ kind: 'open', tool: 'gh api', index, dir,
         draft: isDraftTitle(fields.title) || fields.draft === 'true', branch: fields.head ?? null, repo: named ?? env.GH_REPO ?? null });
     }
@@ -426,17 +430,43 @@ export function analyzeCommand(cmd: string): Analysis {
   const one = read(false);
   if (!cmd.includes('#')) return one;
   const two = read(true);
-  const same = (a: HookAction): string => JSON.stringify({ ...a, id: 0, index: 0, afterDraft: [] });
-  const all = [...one.actions];
-  const idOf = new Map<number, number>(); // the number of a command found twice is the one of the first reading
-  let at = 0;
-  for (const b of two.actions) {
-    const k = all.findIndex((a, i) => i >= at && same(a) === same(b));
-    if (k === -1) all.splice(at++, 0, b);
-    else { idOf.set(b.id, all[k].id); at = k + 1; }
-  }
-  const actions = all.length === one.actions.length ? all : all.map((a, index) => ({ ...a, index, afterDraft: a.afterDraft.map(id => idOf.get(id) ?? id) }));
+  const actions = joined(one.actions, two.actions);
   return { actions, skipReason: one.skipReason ?? two.skipReason, noEnd: one.noEnd && two.noEnd };
+}
+
+/**
+ * The commands of two readings of one line, joined by their longest common sequence: what stands in it is there once, as `one` says
+ * it, and every other command keeps its place between its neighbours. A command is never taken for a later equal one while another
+ * way of joining keeps more of the line. Equal is: all kg read of it, and of the commands that put the change back to draft for it.
+ */
+function joined(one: HookAction[], two: HookAction[]): HookAction[] {
+  const keys = (list: HookAction[]): string[] => {
+    const byId = new Map<number, string>();
+    return list.map(a => {
+      const key = JSON.stringify({ ...a, id: 0, index: 0, afterDraft: a.afterDraft.map(id => byId.get(id)) });
+      byId.set(a.id, key);
+      return key;
+    });
+  };
+  const a = keys(one), b = keys(two);
+  let head = 0, tail = 0; // equal at both ends: the usual case, and no table is needed for it
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const n = a.length - head - tail, m = b.length - head - tail;
+  const len = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1)); // len[x][y]: the longest common sequence from x and y on
+  for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) len[x][y] = a[head + x] === b[head + y] ? len[x + 1][y + 1] + 1 : Math.max(len[x + 1][y], len[x][y + 1]);
+  const out = one.slice(0, head);
+  const idOf = new Map<number, number>(two.slice(0, head).map((c, k) => [c.id, one[k].id])); // the number of a command found twice is the one of `one`
+  const match = (x: number, y: number): void => { idOf.set(two[y].id, one[x].id); out.push(one[x]); };
+  let x = 0, y = 0;
+  while (x < n || y < m) {
+    if (x < n && y < m && a[head + x] === b[head + y]) match(head + x++, head + y++);
+    else if (y === m || (x < n && len[x + 1][y] >= len[x][y + 1])) out.push(one[head + x++]);
+    else out.push(two[head + y++]);
+  }
+  for (let k = tail; k > 0; k--) match(one.length - k, two.length - k);
+  if (out.length === one.length) return out;
+  return out.map((c, index) => ({ ...c, index, afterDraft: c.afterDraft.map(id => idOf.get(id) ?? id) }));
 }
 
 /** One reading of a line. `bash -c "..."` is read one level deep. */
