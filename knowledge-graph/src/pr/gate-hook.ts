@@ -35,6 +35,13 @@ function ansiEnd(s: string, from: number): number {
   return Math.min(j, s.length);
 }
 
+/** The length of a run of `$` at `i` that stands directly before a `'`, else 0. Read in pairs from the left: odd = the last opens `$'...'`. */
+function dollarsBeforeQuote(s: string, i: number): number {
+  let j = i;
+  while (s[j] === '$') j++;
+  return s[j] === "'" ? j - i : 0;
+}
+
 /** End of a double-quoted run that starts after its opening mark (index just past the closing mark), or -1. */
 function dqEnd(s: string, from: number, skip: boolean): number {
   let j = from;
@@ -123,21 +130,28 @@ function bracketEnd(s: string, from: number, skip: boolean): number {
   let depth = 1;
   let j = from;
   const bodies: { tag: string; strip: boolean }[] = [];
-  let arith = 0; // up to here `<<` is a shift
+  let noText = 0; // up to here (arithmetic, a comment) `<<` opens no text
+  let braces = 0; // open `${`: a `#` in there starts no comment
   while (j < s.length) {
     const c = s[j];
     if (c === '\\') { j += 2; continue; }
-    if (c === '$' && s[j + 1] === '$' && (s[j + 2] === "'" || s[j + 2] === '"')) { j += 2; continue; }
-    if (c === '$' && s[j + 1] === "'") { const k = ansiEnd(s, j + 2); if (k === s.length) return -1; j = k + 1; continue; }
+    if (c === '$') {
+      const n = dollarsBeforeQuote(s, j);
+      if (n % 2) { const k = ansiEnd(s, j + n + 1); if (k === s.length) return -1; j = k + 1; continue; }
+      if (n) { j += n; continue; }
+      if (s[j + 1] === '{') { braces++; j += 2; continue; }
+    }
+    if (c === '}' && braces) braces--;
+    if (c === '#' && !braces && (j === from || ' \t\n;&|()<>'.includes(s[j - 1]))) { const nl = s.indexOf('\n', j); noText = Math.max(noText, nl === -1 ? s.length : nl); }
     if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const k = parenEnd(s, j + 2, skip); if (k === -1) return -1; j = k + 1; continue; }
     if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return -1; j = k + 1; continue; }
     if (c === '"') { const k = dqEnd(s, j + 1, skip); if (k === -1) return -1; j = k; continue; }
     if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return -1; j = k + 1; continue; }
-    if (c === '(' && s[j + 1] === '(') arith = Math.max(arith, arithEnd(s, j));
+    if (c === '(' && s[j + 1] === '(') noText = Math.max(noText, arithEnd(s, j));
     if (s.startsWith('<<<', j)) { j += 3; continue; }
     if (c === '(') depth++;
     else if (c === ')') { depth--; if (depth === 0) return j; }
-    else if (c === '<' && s[j + 1] === '<' && j >= arith) {
+    else if (c === '<' && s[j + 1] === '<' && j >= noText) {
       const h = hereDoc(s, j);
       if (h.body && skip) bodies.push(h.body);
       j = h.end; continue;
@@ -175,9 +189,9 @@ const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!',
 /**
  * Split at `&&`, `||`, `;`, `|`, `&` and line ends, outside quotes and outside heredoc bodies;
  * drop redirections (`2>&1`, `> f`, `<f`), and drop a shell comment (an unquoted `#` that starts a word, to the line end).
- * A heredoc body is text, never a command.
+ * A heredoc body is text, never a command. `lone` reads one line of a text without an end line: a quote not closed in it is a letter.
  */
-export function splitSegments(cmd: string): Segment[] {
+export function splitSegments(cmd: string, lone = false): Segment[] {
   const segs: Segment[] = [];
   let words: string[] = [];
   let cur = '';
@@ -222,19 +236,24 @@ export function splitSegments(cmd: string): Segment[] {
       if (cmd[i + 1] !== '\n') { cur += cmd[i + 1]; inWord = true; }
       i += 2; continue;
     }
-    if (c === '$' && cmd[i + 1] === '$' && (cmd[i + 2] === "'" || cmd[i + 2] === '"')) { cur += '$$'; inWord = true; i += 2; continue; } // so the second `$` opens no `$'`
-    if (c === '$' && cmd[i + 1] === "'") {
-      const end = ansiEnd(cmd, i + 2);
-      unclosed ||= end === cmd.length;
-      cur += '$' + cmd.slice(i + 2, end); inWord = true; i = end + 1; continue;
+    const dollars = c === '$' ? dollarsBeforeQuote(cmd, i) : 0;
+    if (dollars % 2) {
+      const end = ansiEnd(cmd, i + dollars + 1);
+      if (end < cmd.length || !lone) {
+        unclosed ||= end === cmd.length;
+        cur += '$'.repeat(dollars) + cmd.slice(i + dollars + 1, end); inWord = true; i = end + 1; continue;
+      }
     }
+    if (dollars) { cur += '$'.repeat(dollars); inWord = true; i += dollars; continue; } // the quote is read next: a plain one, or a letter
     if (c === "'") {
       const j = cmd.indexOf("'", i + 1);
+      if (j === -1 && lone) { cur += c; inWord = true; i++; continue; }
       const end = j === -1 ? cmd.length : j;
       unclosed ||= j === -1;
       cur += cmd.slice(i + 1, end); inWord = true; i = end + 1; continue;
     }
     if (c === '"') {
+      const before = { cur, subs: subs.length };
       let j = i + 1;
       while (j < cmd.length && cmd[j] !== '"') {
         if (cmd[j] === '\\' && j + 1 < cmd.length) { cur += cmd[j + 1]; j += 2; continue; }
@@ -242,6 +261,7 @@ export function splitSegments(cmd: string): Segment[] {
         if (sub) { cur += sub.raw; subs.push(sub.inner); j = sub.end; continue; }
         cur += cmd[j]; j++;
       }
+      if (j >= cmd.length && lone) { cur = before.cur + c; subs.length = before.subs; inWord = true; i++; continue; }
       unclosed ||= j >= cmd.length;
       inWord = true; i = j + 1; continue;
     }
@@ -279,6 +299,6 @@ export function splitSegments(cmd: string): Segment[] {
   }
   flushSeg();
   // an open quote behind a text without an end line is a letter of that text (an apostrophe), so from there each line is read alone
-  if (open && unclosed) return [...segs.slice(0, open.segs), ...cmd.slice(open.at).split('\n').flatMap(splitSegments)];
+  if (open && unclosed) return [...segs.slice(0, open.segs), ...cmd.slice(open.at).split('\n').flatMap(line => splitSegments(line, true))];
   return segs;
 }
