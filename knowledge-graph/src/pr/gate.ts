@@ -450,10 +450,12 @@ async function decide(input: HookInput, deps: HookDeps, repoOf: RepoReader): Pro
   if (!project) return { code: 0, lines: [] };
   const mine: HookAction[] = [];
   const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
+  // only the session's project (the cwd's without a session folder) takes a command back by its name; from another kg project the folder decides
+  const byName = !session || session.kgDir === project.kgDir;
   for (const read of a.actions) {
     const act = asJudged(input.cwd, read);
     const other = act.dir ? otherProjectOf(project, input.cwd, act.dir) : null;
-    if (!other || namesRepoOf(act, project, other, repoOf)) { mine.push(act); continue; }
+    if (!other || (byName && namesRepoOf(act, project, other, repoOf))) { mine.push(act); continue; }
     const group = others.get(other.workDir) ?? { project: other, actions: [] };
     group.actions.push(act);
     others.set(other.workDir, group);
