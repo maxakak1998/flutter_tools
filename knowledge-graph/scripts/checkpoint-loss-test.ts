@@ -11,11 +11,12 @@
  *   G  the shared file                        R-8, E-10
  *   H  the open that fails                    R-9
  *   I  the docs                               R-10
+ *   J  one process at a time                  R-12, E-16, E-17, E-18, E-19
  * Run: npx tsx scripts/checkpoint-loss-test.ts            (every part, 3 at a time)
  *      npx tsx scripts/checkpoint-loss-test.ts A C        (these parts)
  */
 import { spawn, spawnSync } from 'child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
@@ -24,7 +25,7 @@ import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO = join(dirname(SELF), '..');
-const PARTS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+const PARTS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 const POOL_MB = 64;
 const NOTES = 200;
 const TEXT = 10_000;
@@ -52,7 +53,7 @@ type Step = (name: string, conn?: any) => void | Promise<void>;
 const Store = KuzuStorage as unknown as new (p: string, opts?: { drainTimeoutMs?: number; deps?: { step?: Step } }) => any;
 
 // a child that is killed on purpose works on the database it is given: a folder of its own would stay behind
-const root = process.argv[2]?.startsWith('killed-') ? '' : realpathSync(mkdtempSync(join(tmpdir(), 'kg-ckpt-')));
+const root = /^(killed-|second$)/.test(process.argv[2] ?? '') ? '' : realpathSync(mkdtempSync(join(tmpdir(), 'kg-ckpt-')));
 let folders = 0;
 const dbIn = (name = 'db'): string => { const d = join(root, `${name}-${folders++}`, 'data'); mkdirSync(d, { recursive: true }); return join(d, 'knowledge'); };
 const size = (p: string): number => (existsSync(p) ? statSync(p).size : -1);
@@ -117,6 +118,12 @@ async function grownDatabase(): Promise<{ db: string; want: Map<string, string>;
   s.writesSinceCheckpoint = -1e9;
   await s.close();
   return { db, want, failed };
+}
+
+async function storedVector(s: any, id: string, v: number): Promise<boolean> {
+  const c = await s.getChunk(id);
+  const want = vec(v);
+  return c?.embedding.length === want.length && c.embedding.every((x: number, i: number) => Math.abs(x - want[i]) < 1e-9);
 }
 
 // ------------------------------------------------------------------ A
@@ -300,7 +307,7 @@ async function partC(): Promise<void> {
   want.set('c0', t);
   const c0 = await s.getChunk('c0');
   const linked = (await s.getAllEdges()).some((e: any) => e.from === 'c0' && e.to === 'c3');
-  assert(s.writesSinceCheckpoint === 0 && c0?.content === t && linked, 'E-4: a save due inside an updateChunk starts after it; the note, its links and its text are complete', `${s.writesSinceCheckpoint} ${c0?.content.slice(0, 12)} linked ${linked}`);
+  assert(s.writesSinceCheckpoint === 0 && c0?.content === t && (await storedVector(s, 'c0', 1234)) && linked, 'E-4: a save due inside an updateChunk starts after it; the note, its links and its text are complete', `${s.writesSinceCheckpoint} ${c0?.content.slice(0, 12)} linked ${linked}`);
 
   // E-3: close() while a repair runs
   let closing: Promise<void> | null = null;
@@ -324,6 +331,7 @@ async function partC(): Promise<void> {
 
   // E-12: a statement longer than the wait
   delete process.env.KG_KUZU_BUFFER_MB;
+  await savedWhileCalled();
   const slow = new Store(dbIn('c-slow'), { drainTimeoutMs: 100 });
   await slow.initialize();
   await seed(slow, new Map(), 5, 20);
@@ -358,7 +366,7 @@ async function partC(): Promise<void> {
   free();
   await Promise.all([longer, update]);
   const c1 = await slow.getChunk('c1');
-  assert(!early && ran && !failure && c1?.content === 'after the long one' && c1.embedding[0] === vec(55)[0], 'E-15: the update waits for the end of the long statement and then works, the note complete', `early ${early} ${failure} ${c1?.content}`);
+  assert(!early && ran && !failure && c1?.content === 'after the long one' && (await storedVector(slow, 'c1', 55)), 'E-15: the update waits for the end of the long statement and then works, the note complete', `early ${early} ${failure} ${c1?.content}`);
   await slow.close();
 
   await e13();
@@ -371,7 +379,7 @@ async function r11(): Promise<void> {
   const db = dbIn('c-r11');
   let s = new Store(db);
   await s.initialize();
-  await seed(s, new Map(), 5, 20);
+  await seed(s, new Map(), 60, 20);   // far more notes than are ever replaced: the index keeps its way in
   await s.createRelation('c1', 'c2', 'DEPENDS_ON');
   const state = async (st: any, content: string, v: number): Promise<string> => {
     const c = await st.getChunk('c1');
@@ -380,9 +388,9 @@ async function r11(): Promise<void> {
     return c?.content === content && linked && found === 'c1' ? '' : `content ${c?.content?.slice(0, 8)}, linked ${linked}, search ${found}`;
   };
   const old = text(1, 0, 20);
-  // After an update that worked, the STORED vector is read, not the index: kuzu 0.11.3 can answer a vector search with
-  // nothing once delete + create have taken its entry point out (the same before this change; a rolled back one keeps it).
-  const stored = async (id: string, v: number): Promise<boolean> => (await s.getChunk(id))?.embedding[0] === vec(v)[0];
+  // After an update that worked, the STORED vector is read, not the index: kuzu 0.11.3 does not repair the index's links
+  // when a node is deleted, so a search can answer with nothing (also before this change; a rolled back delete keeps it).
+  const stored = (id: string, v: number): Promise<boolean> => storedVector(s, id, v);
   // the note is out for 300 ms; other statements arrive in that time
   const during = async (update: Record<string, unknown>): Promise<{ thrown: string; seen: any; other: string }> => {
     const create = s.createChunk.bind(s);
@@ -430,6 +438,26 @@ async function killedUpdate(db: string): Promise<void> {
   await s.initialize();
   s.createChunk = async () => { process.kill(process.pid, 'SIGKILL'); await sleep(10_000); };
   await s.updateChunk('c1', { content: 'never stored', embedding: vec(9) });
+}
+
+/** R-3: 20 calls that arrive while a save that succeeds runs. */
+async function savedWhileCalled(): Promise<void> {
+  const s = new Store(dbIn('c-save'));
+  await s.initialize();
+  await seed(s, new Map(), 40);
+  const from = logs.length;
+  s.writesSinceCheckpoint = 99;
+  await s.updateChunk('c0', { summary: 'the hundredth change' });
+  const saving = !!s.gate;
+  const calls = Array.from({ length: 20 }, (_, i) => (async () => {
+    if (i % 2 === 0) return (await s.getChunk(`c${i}`)).content === text(i, 0) ? '' : `read ${i} wrong`;
+    await s.updateChunk(`c${i}`, { summary: `during ${i}` }); return '';
+  })().catch((e) => msg(e)));
+  const waiting = s.inflight === 0;
+  const answers = await Promise.all(calls);
+  const written = (await s.getChunk('c19')).summary === 'during 19';
+  assert(saving && waiting && answers.every((a) => a === '') && written && !logged(FAILED, from) && s.writesSinceCheckpoint === 10, 'R-3: 20 reads and writes that arrive during a save that succeeds wait and give the right answer', `saving ${saving}, waiting ${waiting}, ${answers.filter(Boolean).join(';')}, ${s.writesSinceCheckpoint}`);
+  await s.close();
 }
 
 /** E-13: a caller that breaks its connection while its change waits for the repair of the daemon's database. */
@@ -509,6 +537,34 @@ async function partD(): Promise<void> {
     assert(!!line && logged(REBUILT, mark) && (await s.getChunk('empty'))?.content === '', 'E-6: a note with an empty text is copied as it is and is no difference');
     await s.close();
   }
+  await cleaningThrows();
+}
+
+/** R-5: the rebuild is refused and its own cleaning throws: a folder of the attempt that cannot be emptied. */
+async function cleaningThrows(): Promise<void> {
+  const db = dbIn('d-clean');
+  const stuck = `${db}.compact-new.shadow`;
+  let act = true;
+  const s = new Store(db, { deps: { step: (name: string) => {
+    if (name !== 'imported' || !act) return;
+    mkdirSync(stuck); writeFileSync(join(stuck, 'file'), 'x'); chmodSync(stuck, 0o500);
+    throw new Error('refused here');
+  } } });
+  await s.initialize();
+  const want = new Map<string, string>();
+  await seed(s, want);
+  const from = logs.length;
+  await failASave(s, want);
+  let w = '';
+  try { w = await wrong(s, want); } catch (e) { w = msg(e); }
+  assert(logged(REFUSED, from) && existsSync(stuck) && !w, 'R-5: when the cleaning of a refused attempt throws as well, the old file is in use again with every note', `${w} ${logs.slice(from).join(' | ')}`);
+  act = false;
+  chmodSync(stuck, 0o700);
+  const mod = await compactMod();
+  await s.close();
+  const res = await mod.compactDatabase(db);
+  const left = readdirSync(dirname(db)).filter((f) => /compact-new|compact-export|\.swap/.test(f));
+  assert(res.ok && left.length === 0, 'R-5: what is left of the attempt goes with the next rebuild', `${JSON.stringify(res)} ${left}`);
 }
 
 // ------------------------------------------------------------------ E
@@ -805,13 +861,187 @@ async function partI(): Promise<void> {
   const doc = (f: string) => readFileSync(join(REPO, f), 'utf-8');
   const storage = doc('docs/storage.md');
   assert(/checkpoint/i.test(storage) && /\.swap/.test(storage) && /force_checkpoint_on_close/.test(storage), 'R-10: docs/storage.md has a part on saves, the repair and the swap mark');
+  assert(/\.repair/.test(storage), 'R-10: docs/storage.md names the repair mark');
   const row = doc('docs/cli.md').split('\n').filter((l) => l.startsWith('|') && /`(kg )?compact/.test(l)).join(' ');
   assert(/\.before-compact\.wal|backup and its log|\.swap/.test(row), 'R-10: the compact row of docs/cli.md fits the code', row.slice(0, 200));
   assert(/checkpoint-loss-test/.test(doc('docs/testing.md')), 'R-10: docs/testing.md names this test');
   assert(/openDatabase/.test(doc('docs/key-files.md')), 'R-10: docs/key-files.md names the one open function');
 }
 
-const BY_NAME: Record<string, () => Promise<void>> = { A: partA, B: partB, C: partC, D: partD, E: partE, F: partF, G: partG, H: partH, I: partI };
+// ------------------------------------------------------------------ J
+const LINE = /the database is being repaired by another kg process \((\d+)\); call again when it ends \(mark: (.+)\)/;
+/** Every file of the data folder with its size and time of change. */
+const snapshot = (db: string): string => readdirSync(dirname(db)).sort().map((f) => { const st = statSync(join(dirname(db), f)); return `${f}:${st.size}:${st.mtimeMs}`; }).join(' ');
+function child(args: string[], env: Record<string, string> = {}, cwd = REPO): Promise<{ code: number | null; signal: NodeJS.Signals | null; out: string }> {
+  return new Promise((resolve) => {
+    const c = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), ...args], { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { out += d; });
+    c.on('close', (code, signal) => resolve({ code, signal, out }));
+  });
+}
+/** A process that lives until it is killed. */
+const sleeper = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+const started = (pid: number): string => spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf-8', env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' } }).stdout.trim();
+
+async function partJ(): Promise<void> {
+  process.env.HOME = join(root, 'home');
+  process.env.KG_SESSIONS_DIR = join(root, 'sessions');
+  delete process.env.CLAUDE_PROJECT_DIR;
+  mkdirSync(process.env.HOME, { recursive: true });
+  const grown = await grownDatabase();
+
+  // R-12: a second process while the repair runs
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const { proj, db } = project('j');
+  copyDb(grown.db, db);
+  const want = new Map(grown.want);
+  const seconds: Array<[string, { code: number | null; out: string }, boolean]> = [];
+  let marked = false;
+  const s = new Store(db, { deps: { step: async (name: string) => {
+    if (name !== 'exported' || seconds.length) return;
+    marked = existsSync(`${db}.repair`);
+    for (const [what, run2] of [
+      ['opens the store', () => child([SELF, 'second', db])],
+      ['with another TZ and LC_ALL opens the store', () => child([SELF, 'second', db], { TZ: 'Asia/Tokyo', LC_ALL: 'vi_VN.UTF-8' })],
+      ['runs kg compact', () => child([CLI, 'compact'], {}, proj)],
+      ['runs kg reset-db', () => child([CLI, 'reset-db'], {}, proj)],
+    ] as const) {
+      const before = snapshot(db);
+      const r = await run2();
+      seconds.push([what, r, snapshot(db) === before]);
+    }
+  } } });
+  await s.initialize();
+  const from = logs.length;
+  s.writesSinceCheckpoint = 99;
+  await changes(s, want, 1, 1);
+  await s.getChunk('c1');
+  for (const [what, r, same] of seconds) {
+    const line = LINE.exec(r.out);
+    assert(!!line && Number(line[1]) === process.pid && r.code !== 0 && same, `${what.includes('TZ') ? 'E-18' : 'R-12'}: a second process that ${what} during the repair ends with the line of the mark and changes no file`, `code ${r.code}, same ${same}, ${r.out.slice(-300)}`);
+  }
+  const w = await wrong(s, want);
+  assert(marked && seconds.length === 4 && logged(REBUILT, from) && !w && !existsSync(`${db}.repair`), 'R-12: the first process ends its repair with every note and removes the mark', `marked ${marked} ${w} ${logs.slice(from).join(' | ')}`);
+  await s.close();
+  const after = await child([SELF, 'second', db]);
+  assert(marked && after.code === 0 && after.out.includes('notes 200'), 'R-12: after the repair the second process opens the database and finds every note', after.out.slice(-200));
+
+  // R-12: the repairing process is killed in the middle
+  const k = project('j-killed');
+  copyDb(grown.db, k.db);
+  const killed = await child([SELF, 'killed-repair', k.db], { KG_KUZU_BUFFER_MB: String(POOL_MB) });
+  const left = existsSync(`${k.db}.repair`);
+  const next = await child([SELF, 'second', k.db]);
+  assert(killed.signal === 'SIGKILL' && left && next.code === 0 && next.out.includes('notes 200') && !existsSync(`${k.db}.repair`), 'R-12: after the first process was killed in the middle, the second one opens the database and finds every note', `${killed.signal} left ${left} ${next.out.slice(-200)}`);
+  delete process.env.KG_KUZU_BUFFER_MB;
+
+  // E-18: the number of a dead process's mark belongs to another living process now
+  const other = sleeper();
+  const e18 = dbIn('j-e18');
+  const one = new Store(e18);
+  await one.initialize();
+  await seed(one, new Map(), 3, 20);
+  await one.close();
+  writeFileSync(`${e18}.repair`, `${other.pid}\nMon Jan  1 00:00:00 2001\n`);
+  const reused = await child([SELF, 'second', e18]);
+  assert(reused.code === 0 && reused.out.includes('notes 3') && !existsSync(`${e18}.repair`), 'E-18: a mark whose number now belongs to another process does not count, and the database opens', reused.out.slice(-300));
+
+  // E-16: the mark appears between the question for it and the open
+  const e16 = new Store(e18, { deps: { step: (name: string) => { if (name === 'open') writeFileSync(`${e18}.repair`, `${other.pid}\n${started(other.pid!)}\n`); } } });
+  let thrown = '';
+  try { await e16.initialize(); } catch (e) { thrown = msg(e); }
+  assert(LINE.test(thrown) && !e16.conn && size(`${e18}.wal`) <= 0, 'E-16: the question after the open finds the mark: the database is closed again without a save and the line is thrown', thrown);
+  other.kill('SIGKILL');
+  rmSync(`${e18}.repair`, { force: true });
+
+  // E-19: the mark cannot be written
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const e19 = copyDb(grown.db, dbIn('j-e19'));
+  mkdirSync(`${e19}.repair`);
+  const texts = new Map(grown.want);
+  const m = new Store(e19);
+  await m.initialize();
+  const mark = logs.length;
+  m.writesSinceCheckpoint = 99;
+  await changes(m, texts, 1, 1);
+  await changes(m, texts, 1, 2);
+  const lost = await wrong(m, texts);
+  const refused = logs.slice(mark).find((l) => l.includes(REFUSED)) ?? '';
+  assert(/\.repair|EISDIR|directory/.test(refused) && !logged(REBUILT, mark) && !lost, 'E-19: a mark that cannot be written: no rebuild, the open works, every note is there, the log has the reason, the next change is stored', `${refused} ${lost}`);
+  m.writesSinceCheckpoint = -1e9;
+  await m.close();
+  delete process.env.KG_KUZU_BUFFER_MB;
+
+  await e17(grown);
+}
+
+/** E-17: a shutdown during a repair of the real daemon, its files removed, a new command at once. */
+async function e17(grown: { db: string; want: Map<string, string> }): Promise<void> {
+  if (!existsSync(join(REPO, 'dist', 'daemon.js'))) { assert(false, 'E-17: dist/ is built (npm run build)'); return; }
+  const { proj, db } = project('j-e17');
+  copyDb(grown.db, db);
+  const kgDir = join(proj, '.knowledge-graph');
+  process.env.KG_KUZU_BUFFER_MB = String(POOL_MB);
+  const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
+  const d = await startTempDaemon(proj, {}, { client: true });
+  const pid = Number(readFileSync(join(kgDir, 'daemon.pid'), 'utf-8').trim());
+  const logFile = join(kgDir, 'logs', 'daemon.log');
+  const list = () => new Promise<{ code: number | null; out: string }>((resolve) => {
+    const c = spawn(process.execPath, [join(REPO, 'dist', 'cli.js'), 'list'], { cwd: proj, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'ckpt-test-cli' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    c.stdout.on('data', (x) => { out += x; });
+    c.stderr.on('data', (x) => { out += x; });
+    c.on('close', (code) => resolve({ code, out }));
+  });
+  // the daemon is held still as soon as its repair has written the mark, so what follows happens during the repair
+  let held = false;
+  const watch = setInterval(() => { if (!held && existsSync(`${db}.repair`)) { process.kill(pid, 'SIGSTOP'); held = true; } }, 2);
+  try {
+    const ref = ((await d.rpc('issue_create', { title: 'E17 bead', description: 'start' })) as any).issue_ref as string;
+    for (let v = 1; v <= 200 && !held; v++) {
+      const call = d.rpc('issue_update', { issue_ref: ref, description: `rewrite ${v}` }).catch(() => undefined);
+      while (!held && (await Promise.race([call.then(() => false), sleep(5).then(() => true)]))) { /* wait for the call or the mark */ }
+    }
+    clearInterval(watch);
+    process.kill(pid, 'SIGTERM');   // the shutdown: it arrives when the process goes on
+    for (const f of ['daemon.port', 'daemon.pid']) rmSync(join(kgDir, f), { force: true });
+    const during = await list();
+    const daemonLog = readFileSync(logFile, 'utf-8');
+    assert(held && LINE.test(daemonLog), 'E-17: a new daemon started during the repair ends with the line of the mark in its log', `held ${held} ${daemonLog.slice(-300)}`);
+    assert(held && during.code !== 0 && /exited .* before it was ready/.test(during.out) && /kg logs/.test(during.out), 'E-17: the command says that the daemon ended before it was ready, points to the log and fails', `${during.code} ${during.out.slice(-300)}`);
+    process.kill(pid, 'SIGCONT');
+    for (let i = 0; i < 1200; i++) { try { process.kill(pid, 0); } catch { break; } await sleep(50); }
+    const later = await list();
+    const shown = new Set(later.out.match(/summary c\d+\b/g) ?? []).size;
+    assert(held && later.code === 0 && shown === 200, 'E-17: after the repair the same command shows every note', `${later.code}, ${shown} notes, ${later.out.slice(-200)}`);
+  } finally {
+    clearInterval(watch);
+    try { process.kill(pid, 'SIGCONT'); } catch { /* gone */ }
+    await new Promise<void>((r) => { const c = spawn(process.execPath, [join(REPO, 'dist', 'cli.js'), 'stop'], { cwd: proj, env: process.env, stdio: 'ignore' }); c.on('close', () => r()); });
+    await d.stop().catch(() => {});
+  }
+}
+
+/** The second process of part J: open the store and say how many notes it has. */
+async function second(db: string): Promise<void> {
+  const s = new Store(db);
+  try { await s.initialize(); } catch (e) { process.stdout.write(`${msg(e)}\n`); process.exit(2); }
+  process.stdout.write(`notes ${(await s.listChunks({}, 1000)).length}\n`);
+  await s.close();
+}
+
+/** A repairing process that is killed in the middle of the rebuild. */
+async function killedRepair(db: string): Promise<void> {
+  const s = new Store(db, { deps: { step: (name: string) => { if (name === 'imported') process.kill(process.pid, 'SIGKILL'); } } });
+  await s.initialize();
+  s.writesSinceCheckpoint = 99;
+  await s.updateChunk('c1', { summary: 'sets off the save' });
+  await s.getChunk('c1');
+}
+
+const BY_NAME: Record<string, () => Promise<void>> = { A: partA, B: partB, C: partC, D: partD, E: partE, F: partF, G: partG, H: partH, I: partI, J: partJ };
 
 /** Runs each part in a process of its own, 3 at a time. */
 async function all(parts: string[]): Promise<number> {
@@ -832,6 +1062,8 @@ const args = process.argv.slice(2);
 let code = 0;
 if (args[0] === 'killed-at') await killedAt(args[1], args[2]);
 else if (args[0] === 'killed-update') await killedUpdate(args[1]);
+else if (args[0] === 'killed-repair') await killedRepair(args[1]);
+else if (args[0] === 'second') await second(args[1]);
 else if (args.length === 1 && BY_NAME[args[0]]) {
   process.stderr.write(`\n📋 Part ${args[0]}\n`);
   try { await BY_NAME[args[0]](); }
