@@ -32,7 +32,9 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, or not green, it is listed with the CI line
   const ciFailed = (r: RunRecord): boolean => !r.old_code && ((!!r.ci_head_sha && r.ci_head_sha !== r.head_sha) || ciNotGreen(r)) && proofState(r, hash).state === 'failed';
   const ciLines = new Set<string>();
-  const ciLine = (row: string, template: string): string => `${row} CI run: needs a CI run of ${proofHead(root, o.packet, d).slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`;
+  const ciLine = (row: string, template: string, p?: RunRecord): string => `${row} CI run: needs a CI run of ${proofHead(root, o.packet, d).slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`
+    // a marker proof names a script whose answer may stay a refusal: the test run here is the other way, once this record no longer counts
+    + (p?.ci_run ? `; or run the test here and kg change evidence retire ${p.id} --reason TEXT` : '');
   const lines: string[] = [];
   let left = 0;
   // command -> the rows it proved that are out of date; a command runs once however many rows it served
@@ -50,7 +52,7 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
       const template = p.kind === 'run' ? proofTemplate(p) : null;
       if (template && !redFirst(p) && (outOfDate(p) || ciFailed(p))) {
         // an answer with no result, or a command of a job or attempt: the recorded command cannot prove the row, and the new proof does not replace this one
-        ciLines.add(p.ci_conclusion === null || (p.ci_conclusion !== undefined && ciNamesPart(p.command)) ? `${ciLine(ev.id, ciAskTemplate(p.command) as string)}, then kg change evidence retire ${p.id} --reason TEXT` : ciLine(ev.id, template));
+        ciLines.add(p.ci_conclusion === null || (p.ci_conclusion !== undefined && ciNamesPart(p.command)) ? `${ciLine(ev.id, ciAskTemplate(p.command) as string)}, then kg change evidence retire ${p.id} --reason TEXT` : ciLine(ev.id, template, p));
         continue;
       }
       if (!outOfDate(p) || redFirst(p)) continue;

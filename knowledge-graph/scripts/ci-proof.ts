@@ -9,7 +9,8 @@
  */
 import { spawnSync } from 'child_process';
 
-const STEP = 'Run the suite';
+/** The suite part of a log runs from this line to the `WALL <n>s` line of the runner. The step column is not read: in an older log GitHub writes `UNKNOWN STEP` there. */
+const FIRST = '##[group]Run bash scripts/run-suite-parallel.sh';
 const USAGE = 'usage: npx tsx scripts/ci-proof.ts scripts/<name>-test.ts...';
 
 class Refusal extends Error {
@@ -21,14 +22,20 @@ const refuse = (line: string): never => { throw new Refusal([line]); };
 export function judge(log: string, files: string[]): { joined: string | null; passes: string[]; problems: string[] } {
   let joined: string | null = null;
   const suite: string[] = [];
+  let begun = false;
+  let ended = false;
   for (const raw of log.split('\n')) {
     const cols = raw.split('\t'); // job, step, "<time> <text>"
     if (cols.length < 3) continue;
     const text = cols.slice(2).join('\t').replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '').replace(/\r$/, '');
-    if (cols[1] === STEP) suite.push(text);
-    else if (!joined && cols[1].startsWith('Run actions/checkout@') && text.startsWith('HEAD is now at ')) joined = text;
+    if (!begun) {
+      begun = text.startsWith(FIRST);
+      if (!joined && text.startsWith('HEAD is now at ')) joined = text;
+    } else if (/^WALL \d+s$/.test(text)) { ended = true; break; }
+    else suite.push(text);
   }
-  if (suite.length === 0) refuse(`the log holds no line of the step "${STEP}"`);
+  if (!begun) refuse(`the log holds no suite part (no line "${FIRST}")`);
+  if (!ended) refuse('the log holds the first line of the suite part and no WALL line after it');
   const passes: string[] = [];
   const problems: string[] = [];
   for (const file of files) {
@@ -57,6 +64,12 @@ function read(program: string, args: string[]): string {
 
 interface Run { databaseId: number; headSha: string; status: string; conclusion: string; attempt: number; url: string }
 
+function isRun(x: unknown): x is Run {
+  const r = x as Partial<Record<keyof Run, unknown>> | null;
+  return !!r && typeof r === 'object' && typeof r.databaseId === 'number' && typeof r.attempt === 'number' && /^[0-9a-f]{40}$/.test(String(r.headSha))
+    && [r.status, r.conclusion, r.url].every(v => typeof v === 'string');
+}
+
 function proof(files: string[]): string {
   if (files.length === 0 || !files.every(f => /^scripts\/[\w.-]+-test\.ts$/.test(f))) refuse(USAGE);
   const head = read('git', ['rev-parse', 'HEAD']).trim();
@@ -64,6 +77,8 @@ function proof(files: string[]): string {
   let runs: unknown;
   try { runs = JSON.parse(answer); } catch { runs = null; }
   if (!Array.isArray(runs)) refuse(`gh run list gave no JSON list: ${answer.trim().split('\n')[0]}`);
+  const bad = (runs as unknown[]).find(x => !isRun(x));
+  if (bad !== undefined) refuse(`gh run list gave an entry that is not of the expected form: ${JSON.stringify(bad)}`);
   const list = runs as Run[];
   const at = `commit ${head.slice(0, 7)}`;
   if (list.length === 0) refuse(`${at}: no CI run`);
@@ -85,7 +100,8 @@ function proof(files: string[]): string {
 try {
   process.stdout.write(proof(process.argv.slice(2)));
 } catch (e) {
-  if (!(e instanceof Refusal)) throw e;
-  process.stderr.write(`${e.lines.join('\n')}\n`);
+  // 126 for any other fault too: exit 1 would count as a failing test on the old code
+  const lines = e instanceof Refusal ? e.lines : [String((e as Error)?.message ?? e).replace(/\s*\n\s*/g, ' ')];
+  process.stderr.write(`${lines.join('\n')}\n`);
   process.exitCode = 126;
 }

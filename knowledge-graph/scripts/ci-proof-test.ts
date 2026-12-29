@@ -25,6 +25,12 @@ const SCRIPT = join(ROOT, 'scripts', 'ci-proof.ts');
 const fixture = (name: string): string => readFileSync(join(ROOT, 'scripts', 'fixtures', 'ci-proof', name), 'utf-8');
 const GREEN = fixture('green.log');
 const FLAKY = fixture('flaky.log');
+const UNKNOWN = fixture('unknown-step.log');
+/** The log with `line` as the last line of the suite part, before the `WALL` line. */
+const inSuite = (line: string, log = GREEN): string => log.replace(/^(.*Z WALL \d+s)$/m, `${suiteLine(line)}\n$1`);
+/** The log without its suite part's first line, or without its `WALL` line. */
+const without = (needle: string, log = GREEN): string => log.split('\n').filter(l => !l.includes(needle)).join('\n');
+const FIRST = '##[group]Run bash scripts/run-suite-parallel.sh';
 const RUN = (JSON.parse(fixture('green.json')) as Record<string, unknown>[])[0];
 const ACTOR = 'scripts/actor-state-test.ts';
 const TRUTH = 'scripts/proof-truth-test.ts';
@@ -53,7 +59,7 @@ gitc(repo, 'init', '-q', '-b', 'main');
 gitc(repo, 'commit', '-q', '--allow-empty', '-m', 'one');
 const headOf = (dir: string): string => gitc(dir, 'rev-parse', 'HEAD').trim();
 
-interface Case { files?: string[]; runs?: unknown; log?: string; err?: { list?: string; view?: string }; cwd?: string; path?: string }
+interface Case { files?: string[]; runs?: unknown; log?: string; err?: { list?: string; view?: string }; cwd?: string; path?: string; node?: string }
 let n = 0;
 /** One call of the script; `runs` defaults to the green run of the checked-out commit. */
 function run(c: Case = {}) {
@@ -65,7 +71,7 @@ function run(c: Case = {}) {
   writeFileSync(join(dir, 'view.out'), c.log ?? GREEN);
   if (c.err?.list) writeFileSync(join(dir, 'list.err'), c.err.list);
   if (c.err?.view) writeFileSync(join(dir, 'view.err'), c.err.view);
-  const r = spawnSync(TSX, [SCRIPT, ...(c.files ?? [ACTOR])], { cwd, encoding: 'utf-8', env: { ...process.env, GH_DIR: dir, PATH: c.path ?? `${bin}:${tools}` } });
+  const r = spawnSync(TSX, [SCRIPT, ...(c.files ?? [ACTOR])], { cwd, encoding: 'utf-8', env: { ...process.env, GH_DIR: dir, PATH: c.path ?? `${bin}:${tools}`, ...(c.node ? { NODE_OPTIONS: `--require=${c.node}` } : {}) } });
   const calls = existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf-8').split('\n').filter(Boolean) : [];
   return { status: r.status, out: r.stdout, err: r.stderr, lines: r.stdout.split('\n').filter(Boolean), errors: r.stderr.split('\n').filter(Boolean), calls, all: `${r.status}\n${r.stdout}\n${r.stderr}` };
 }
@@ -88,15 +94,19 @@ try {
     const want = [`ci-run: ${RUN.databaseId} ${head}`, `run ${RUN.url} conclusion success attempt 1`, HEAD_LINE, passLine(GREEN, ACTOR), passLine(GREEN, TRUTH)];
     assert(r.status === 0 && r.out === `${want.join('\n')}\n` && r.err === '', 'R-1: marker, address, joined commit and one PASS line for each file, in this order', r.all);
     assert(r.calls.length === 2 && r.calls[0] === `run list --workflow kg-ci.yml --commit ${head} --json databaseId,headSha,status,conclusion,attempt,url` && r.calls[1] === `run view ${RUN.databaseId} --log`, 'R-1: gh is asked twice, for the checked-out commit', r.calls.join(' / '));
-    const noHead = run({ log: GREEN.split('\n').filter(l => !l.includes('HEAD is now at')).join('\n') + `\n${suiteLine('HEAD is now at 1111111 printed by a test')}` });
-    assert(noHead.status === 0 && noHead.lines[2] === 'CI tested: the log does not name the joined commit', 'R-2, E-11: no line in the checkout step: says so, a line of the suite step is not taken', noHead.all);
-    const noStep = run({ log: GREEN.split('\n').filter(l => !l.includes('\tRun actions/checkout@')).join('\n') });
-    assert(noStep.status === 0 && noStep.lines[2] === 'CI tested: the log does not name the joined commit', 'R-2: no checkout step: same sentence', noStep.all);
-    const two = run({ log: `${GREEN}suite\tRun actions/checkout@v4\t2026-12-29T14:04:51.0000000Z HEAD is now at 2222222 a later line\n` });
-    assert(two.lines[2] === HEAD_LINE, 'R-1: the first line of the checkout step counts', two.all);
-    const bom = run({ files: [ACTOR], log: `suite\tRun the suite\t\uFEFF2026-12-29T14:05:27.0686130Z PASS ${ACTOR} 13s 58/0\r\n` });
+    const noHead = run({ log: inSuite('HEAD is now at 1111111 printed by a test', without('HEAD is now at')) });
+    assert(noHead.status === 0 && noHead.lines[2] === 'CI tested: the log does not name the joined commit', 'R-2, E-11: no line before the suite part: says so, a line inside it is not taken', noHead.all);
+    const two = run({ log: GREEN.replace('suite\tRun the suite\t', 'suite\tRun actions/checkout@v4\t2026-12-29T14:04:51.0000000Z HEAD is now at 2222222 a later line\nsuite\tRun the suite\t') });
+    assert(two.lines[2] === HEAD_LINE, 'R-1: the first line before the suite part counts', two.all);
+    const named = run({ files: [ACTOR, TRUTH] });
+    const unnamed = run({ files: [ACTOR, TRUTH], log: UNKNOWN });
+    assert(unnamed.status === 0 && unnamed.out === named.out && UNKNOWN.includes('\tUNKNOWN STEP\t') && !UNKNOWN.includes('\tRun the suite\t'), 'E-14: a log with UNKNOWN STEP on every line: the same proof', unnamed.all);
+    const badNamed = run({ files: [REGRESSION, 'scripts/none-test.ts'] });
+    const badUnnamed = run({ files: [REGRESSION, 'scripts/none-test.ts'], log: UNKNOWN });
+    assert(badUnnamed.status === 126 && badUnnamed.err === badNamed.err && badNamed.status === 126, 'E-14: the same refusal', badUnnamed.all);
+    const bom = run({ files: [ACTOR], log: `${suiteLine(FIRST)}\nsuite\tRun the suite\t\uFEFF2026-12-29T14:05:27.0686130Z PASS ${ACTOR} 13s 58/0\r\n${suiteLine('WALL 1s')}\r\n` });
     assert(bom.status === 0 && bom.lines[3] === `PASS ${ACTOR} 13s 58/0` && !bom.out.includes('\r'), 'E-5: a byte order mark before the time and a carriage return at the end', bom.all);
-    const other = run({ log: `${GREEN}${suiteLine(`FLAKY ${LOSS}`)}\n` });
+    const other = run({ log: inSuite(`FLAKY ${LOSS}`) });
     assert(other.status === 0, 'E-4: a file that was not named is flaky: the named file is proven', other.all);
     gitc(repo, 'worktree', 'add', '-q', '--detach', join(tmp, 'linked'));
     gitc(join(tmp, 'linked'), 'commit', '-q', '--allow-empty', '-m', 'two');
@@ -111,10 +121,10 @@ try {
     const reason = (GREEN.split('\n').find(l => l.includes(`SKIP ${REGRESSION} `)) as string).split(`SKIP ${REGRESSION} `)[1];
     refused(run({ files: [ACTOR, REGRESSION, 'scripts/none-test.ts'] }), [`${REGRESSION}: on the CI skip list: ${reason}`, 'scripts/none-test.ts: no result line in the log'], 'R-3: skip list with its reason, and no result line');
     for (const [word, line] of [['FAIL', `FAIL ${ACTOR} 3s 1/1`], ['REAL', `REAL ${ACTOR}`], ['LEFTOVER', `LEFTOVER ${ACTOR} 1 folders, 0 processes: x`], ['NOT RUN', `NOT RUN ${ACTOR}`]]) {
-      refused(run({ log: `${GREEN}${suiteLine(line)}\n` }), [`${ACTOR}: not a pass: ${line}`], `R-3: a ${word} line beside the PASS line: quoted`);
+      refused(run({ log: inSuite(line) }), [`${ACTOR}: not a pass: ${line}`], `R-3: a ${word} line beside the PASS line: quoted`);
     }
-    refused(run({ files: ['scripts/x-test.ts'], log: `${GREEN}suite\tFlaky first attempts\t2026-12-29T14:20:00.0000000Z PASS scripts/x-test.ts 1s -\n${suiteLine('    PASS scripts/x-test.ts 1s -')}\n` }), ['scripts/x-test.ts: no result line in the log'], 'E-10: a PASS text in another step or indented in the step is no result line');
-    refused(run({ files: ['scripts/x-test.ts'], log: `${GREEN}${suiteLine('PASS scripts/x-test.ts-more-test.ts 1s -')}\n` }), ['scripts/x-test.ts: no result line in the log'], 'E-3: a longer file name that begins with the named one does not count');
+    refused(run({ files: ['scripts/x-test.ts'], log: `${suiteLine('PASS scripts/x-test.ts 1s -')}\n${inSuite('    PASS scripts/x-test.ts 1s -')}${suiteLine('PASS scripts/x-test.ts 1s -')}\n` }), ['scripts/x-test.ts: no result line in the log'], 'E-10: a PASS text before or after the suite part, or indented inside it, is no result line');
+    refused(run({ files: ['scripts/x-test.ts'], log: inSuite('PASS scripts/x-test.ts-more-test.ts 1s -') }), ['scripts/x-test.ts: no result line in the log'], 'E-3: a longer file name that begins with the named one does not count');
   }
 
   console.error('\n== R-4: the run cannot be used ==');
@@ -143,7 +153,15 @@ try {
     refused(run({ runs: 'no json here\n' }), ['gh run list gave no JSON list: no json here'], 'R-5: the answer is no JSON');
     refused(run({ runs: '{"message":"x"}\n' }), ['gh run list gave no JSON list: {"message":"x"}'], 'R-5: the answer is JSON but no list');
     refused(run({ err: { view: 'failed to get run log: HTTP 410\nlog expired\n' } }), ['gh run view failed: failed to get run log: HTTP 410 log expired'], 'R-5: gh run view fails: its message on one line');
-    refused(run({ log: GREEN.split('\n').filter(l => !l.includes('\tRun the suite\t')).join('\n') }), ['the log holds no line of the step "Run the suite"'], 'R-5: no line of the suite step');
+    refused(run({ log: without(FIRST) }), [`the log holds no suite part (no line "${FIRST}")`], 'R-5: no suite part');
+    refused(run({ log: without('Z WALL ') }), ['the log holds the first line of the suite part and no WALL line after it'], 'R-5: the suite part has no end');
+    refused(run({ log: inSuite('    WALL 3s', without('Z WALL ', GREEN) + suiteLine('WALL 1s')).replace(/.*Z WALL 1s$/m, '') }), ['the log holds the first line of the suite part and no WALL line after it'], 'R-5: an indented WALL text does not end it');
+    for (const [name, entry] of [['null', null], ['an empty object', {}], ['a short commit', { ...RUN, headSha: 'abc' }], ['an attempt that is text', { ...RUN, attempt: '1' }]] as [string, unknown][]) {
+      refused(run({ runs: [entry] }), [/^gh run list gave an entry that is not of the expected form: /], `R-5: an entry that is ${name}`);
+    }
+    const boom = join(tmp, 'boom.cjs');
+    writeFileSync(boom, "const cp = require('child_process'); const real = cp.spawnSync; cp.spawnSync = (p, ...a) => { if (p === 'gh') throw new Error('made up\\nfault'); return real(p, ...a); };\n");
+    refused(run({ node: boom }), ['made up fault'], 'R-5: any other error: its message on one line, code 126');
     const plain = join(tmp, 'plain');
     mkdirSync(plain);
     refused(run({ cwd: plain, runs: [] }), [/^git rev-parse HEAD failed: fatal: not a git repository/], 'R-5: not in a git repository');

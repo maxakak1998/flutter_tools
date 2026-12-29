@@ -5,12 +5,15 @@
  * added text of the kg-work guide and the docs (R-10, R-12). Needs `npm run build`.
  * Usage: npx tsx scripts/ci-marker-test.ts [A|B]
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
+import { runValidate } from '../src/pr/validate.js';
+import { writeExe } from './fixtures/exe.js';
+import { answer } from './fixtures/validation-answer.js';
 import { directStatus, loadLedger, proofState, recordId, RUNS_DIR, type RunRecord } from '../src/pr/evidence.js';
 
 let passed = 0;
@@ -22,6 +25,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PART = process.argv[2];
+const FAKE = join(ROOT, 'scripts', 'fixtures', 'fake-runner.mjs');
 
 /** Two records as the released kg wrote them (scripts/fixtures/checker-cases/switch-clean/runs): with and without `ci_head_sha`. */
 const OLD_CI = {
@@ -89,6 +93,20 @@ function capture(g: GoodPacket, out: string, o: { exit?: number; rows?: string; 
   g.env.CI_EXIT = String(o.exit ?? 0);
   return g.kg(['change', 'evidence', 'run', '--row', o.rows ?? 'EV-2', '--packet', g.id, ...(o.old ? ['--old-code'] : []), '--', 'sh', 'ci.sh']);
 }
+/** `kg change validate` with the fake runner in place of the model; `starts` counts the model runs. */
+async function validate(g: GoodPacket) {
+  const log = join(g.repo.tmp, 'fake.log');
+  const answers = join(g.repo.tmp, 'answers.json');
+  const claudeBin = join(g.repo.tmp, 'claudebin');
+  writeExe(join(claudeBin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  const nodeBin = join(g.repo.tmp, 'nodebin');
+  mkdirSync(nodeBin, { recursive: true });
+  if (!existsSync(join(nodeBin, 'node'))) symlinkSync(process.execPath, join(nodeBin, 'node'));
+  writeFileSync(answers, JSON.stringify([answer()]));
+  rmSync(log, { force: true });
+  const r = await runValidate({ root: g.root, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: { PATH: `${claudeBin}:${nodeBin}:/usr/bin:/bin`, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers } });
+  return { ...r, starts: existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0 };
+}
 const rerun = (g: GoodPacket) => g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
 const newCommit = (g: GoodPacket) => { writeFileSync(join(g.root, 'lib', 'more.dart'), '// more\n'); commitAll(g.root, withRefs('more', g.beadRef)); };
 /** Move the target by one commit in another file; with `rebase` the branch follows it: the same change hash, another head. */
@@ -133,6 +151,7 @@ async function partA(): Promise<void> {
     try {
       const h1 = head(g);
       capture(g, `${marker(h1)}\n`);
+      const first = newest(g).id;
       await g.resync();
       assert(faults(g).length === 0 && directStatus([newest(g)], newest(g).diff_hash) === 'pass', 'R-7: proven at its commit', lint(g).out);
       moveTarget(g, false);
@@ -145,8 +164,11 @@ async function partA(): Promise<void> {
       assert(lint(g).out.includes(want), 'R-7: a new commit: lint names the run and both commits', lint(g).out);
       const before = calls(g);
       const r = rerun(g);
-      const line = `EV-2 CI run: needs a CI run of ${h2.slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row EV-2 -- sh ci.sh`;
+      const line = `EV-2 CI run: needs a CI run of ${h2.slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row EV-2 -- sh ci.sh; or run the test here and kg change evidence retire ${first} --reason TEXT`;
       assert(r.status === 0 && text(r).includes(line) && calls(g) === before, 'R-8: rerun prints the CI line, exits 0 and does not start the command', `${r.status} ${text(r)}`);
+      const v = await validate(g);
+      const stop = `EV-2: CI run 42 tested ${h1.slice(0, 7)}; the head is now ${h2.slice(0, 7)}`;
+      assert(v.exitCode === 2 && v.starts === 0 && v.lines.some(x => x.includes(stop) && x.includes('kg change evidence run --row EV-2 -- sh ci.sh,')), 'R-7: validate stops for a row whose text names no gh run view, naming the recorded command', `${v.exitCode} ${v.starts} ${v.lines.join('; ')}`);
       capture(g, `${marker(h2, '43')}\n`);
       await g.resync();
       assert(faults(g).length === 0, 'E-8: the same command recorded for the new head replaces the older proof', faults(g).join('\n'));
@@ -175,11 +197,12 @@ async function partA(): Promise<void> {
     const g = await packet(['EV-2', 'EV-5']);
     try {
       capture(g, `${marker(head(g))}\n`, { rows: 'EV-2,EV-5' });
+      const id = newest(g).id;
       newCommit(g);
       const h2 = head(g);
       const before = calls(g);
       const r = rerun(g);
-      const line = (row: string) => `${row} CI run: needs a CI run of ${h2.slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- sh ci.sh`;
+      const line = (row: string) => `${row} CI run: needs a CI run of ${h2.slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- sh ci.sh; or run the test here and kg change evidence retire ${id} --reason TEXT`;
       assert(r.status === 0 && text(r).includes(line('EV-2')) && text(r).includes(line('EV-5')) && calls(g) === before, 'E-13: one line for each of the two rows', `${r.status} ${text(r)}`);
     } finally { g.cleanup(); }
     const m = await packet();
@@ -190,6 +213,22 @@ async function partA(): Promise<void> {
       const r = rerun(m);
       assert(calls(m) === before + 1 && !text(r).includes('CI run: needs'), 'E-9: a marker in the middle: rerun repeats the command', `${r.status} ${text(r)}`);
     } finally { m.cleanup(); }
+  }
+
+  console.error('\n== R-8: the test run here instead ==');
+  {
+    const g = await packet();
+    try {
+      capture(g, `${marker(head(g))}\n`);
+      const id = newest(g).id;
+      newCommit(g);
+      await g.capture(['EV-2'], ['make', 'gate']);
+      await g.resync();
+      assert(faults(g).length > 0, 'E-15: the older script proof still keeps the row unproven', lint(g).out);
+      g.kg(['change', 'evidence', 'retire', id, '--reason', 'run here', '--packet', g.id]);
+      await g.resync();
+      assert(faults(g).length === 0, 'E-15: retired as the line says: proven', faults(g).join('\n'));
+    } finally { g.cleanup(); }
   }
 
   console.error('\n== R-9: a refusal proves nothing ==');

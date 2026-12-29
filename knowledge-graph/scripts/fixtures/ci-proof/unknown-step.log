@@ -1,0 +1,11 @@
+# The same lines as green.log, copied from a later `gh run view 52537121068 --log` of the same run: GitHub writes `UNKNOWN STEP` in the step column of an older log.
+suite	UNKNOWN STEP	﻿2026-12-29T14:04:47.8084433Z Current runner version: '2.338.2'
+suite	UNKNOWN STEP	2026-12-29T14:04:50.6604160Z HEAD is now at 014abb5 Merge cee914a13352a28e4cfd440d2229a6e3b88b5ea0 into 36f95d9ac934897f9613fb7e9311ea9458d6a630
+suite	UNKNOWN STEP	2026-12-29T14:05:14.8868943Z ##[group]Run bash scripts/run-suite-parallel.sh 2>&1 | tee "$RUNNER_TEMP/suite.out"
+suite	UNKNOWN STEP	2026-12-29T14:05:14.9012763Z SKIP scripts/regression-test.ts needs a real Ollama with bge-m3: it checks semantic dedup and similarity, which the fake embedder's near-orthogonal vectors cannot give
+suite	UNKNOWN STEP	2026-12-29T14:05:14.9097224Z logs: /tmp/kg-suite.88bb4u
+suite	UNKNOWN STEP	2026-12-29T14:05:27.0686178Z PASS scripts/actor-state-test.ts 13s 58/0
+suite	UNKNOWN STEP	2026-12-29T14:12:05.7996822Z PASS scripts/goal-test.ts 128s -
+suite	UNKNOWN STEP	2026-12-29T14:21:03.9057974Z PASS scripts/pr-skill-test.ts 9s 83/0
+suite	UNKNOWN STEP	2026-12-29T14:23:16.6849702Z PASS scripts/proof-truth-test.ts 39s 26/0
+suite	UNKNOWN STEP	2026-12-29T14:28:07.6295261Z WALL 1373s
