@@ -194,7 +194,9 @@ async function partA(): Promise<void> {
 
   console.error('\n== R-7: validate names the command rerun names ==');
   for (const [name, json, command] of [
+    ['the plain command', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '42', '--exit-status', '--json', 'headSha,conclusion']],
     ['an answer with no result', '{"headSha":"$GH_SHA"}', ['gh', 'run', 'view', '42', '--json', 'headSha']],
+    ['a command of an attempt', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '42', '--attempt', '1', '--exit-status', '--json', 'headSha,conclusion']],
     ['a command of a job', '{"headSha":"$GH_SHA","conclusion":"success"}', ['gh', 'run', 'view', '--job', '7', '--exit-status', '--json', 'headSha,conclusion']],
   ] as [string, string, string[]][]) {
     const g = await packet();
@@ -218,6 +220,33 @@ async function partA(): Promise<void> {
       newCommit(g);
       await g.resync();
       assert(faults(g).some(l => l.includes('not proven')) && text(rerun(g)).includes(`EV-2 CI run: needs a CI run of ${head(g).slice(0, 7)}`), 'R-7: after a sync lint says not proven and rerun names the commit', faults(g).join('\n'));
+    } finally { g.cleanup(); }
+  }
+
+  console.error('\n== R-6, R-8: gh run view keeps its own reading; a rebase with the same change ==');
+  for (const exit of [0, 1]) {
+    const g = await packet();
+    try {
+      capture(g, `${marker(head(g))}\n`, { exit });
+      const hash = newest(g).diff_hash;
+      const id = newest(g).id;
+      moveTarget(g, true);
+      await g.resync();
+      const before = calls(g);
+      const r = rerun(g);
+      const line = `EV-2 CI run: needs a CI run of ${head(g).slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row EV-2 -- sh ci.sh; or run the test here and kg change evidence retire ${id} --reason TEXT`;
+      assert(!!hash && text(r).includes(line) && calls(g) === before, `R-8: a marker proof with exit ${exit} after a rebase with the same change: rerun prints its line`, `${r.status} ${text(r)}`);
+    } finally { g.cleanup(); }
+  }
+  {
+    const g = await packet();
+    try {
+      const bin = join(g.repo.tmp, 'ghbin');
+      writeExe(join(bin, 'gh'), `#!/bin/sh\necho "ci-run: 42 $GH_SHA"\n`);
+      g.env.PATH = `${bin}:${process.env.PATH}`;
+      g.env.GH_SHA = head(g);
+      g.kg(['change', 'evidence', 'run', '--row', 'EV-2', '--packet', g.id, '--', 'gh', 'run', 'view', '42']);
+      assert(!('ci_run' in newest(g)) && !('ci_head_sha' in newest(g)), 'R-6: the marker printed by gh run view is not read', JSON.stringify(newest(g)));
     } finally { g.cleanup(); }
   }
 

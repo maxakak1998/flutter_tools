@@ -30,7 +30,7 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash, proofHead(root, o.packet, d, r.ci_head_sha)).state); // proofHead: what a CI proof must have tested
 
   // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, or not green, it is listed with the CI line
-  const ciFailed = (r: RunRecord): boolean => !r.old_code && ((!!r.ci_head_sha && r.ci_head_sha !== r.head_sha) || ciNotGreen(r)) && proofState(r, hash).state === 'failed';
+  const ciFailed = (r: RunRecord): boolean => !r.old_code && ((!!r.ci_head_sha && r.ci_head_sha !== r.head_sha) || ciNotGreen(r) || (!!r.ci_run && r.exit_code !== 0)) && proofState(r, hash).state === 'failed';
   const ciLines = new Set<string>();
   const ciLine = (row: string, template: string, p?: RunRecord): string => `${row} CI run: needs a CI run of ${proofHead(root, o.packet, d).slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`
     // a marker proof names a script whose answer may stay a refusal: the test run here is the other way, once this record no longer counts
