@@ -85,17 +85,11 @@ export function exportAttachment(row: AttachmentRow, syncDir: string): void {
 }
 
 /**
- * Remove the sync JSON for a sha (called when the last ref is GC'd).
+ * Remove the sync JSON for a sha (called when the last ref is GC'd). A file that cannot be removed throws: the exporter keeps the removal queued.
  */
 export function removeAttachmentSyncFile(sha256: string, syncDir: string): void {
   const filePath = join(attachmentSyncDir(syncDir), `${sha256}.json`);
-  if (existsSync(filePath)) {
-    try {
-      unlinkSync(filePath);
-    } catch (e) {
-      log('removeAttachmentSyncFile: failed to unlink', filePath, e);
-    }
-  }
+  if (existsSync(filePath)) unlinkSync(filePath);
 }
 
 // ============================================================
@@ -227,7 +221,11 @@ export async function gcOrphanBytesForRefs(
         log('gcOrphanBytesForRefs: failed to unlink bytes', bytesPath, e);
       }
     }
-    removeAttachmentSyncFile(sha, syncDir);
+    try {
+      removeAttachmentSyncFile(sha, syncDir);
+    } catch (e) {
+      log('gcOrphanBytesForRefs: failed to remove the sync file of', sha, e);
+    }
     log(`gcOrphanBytesForRefs: GC'd orphan attachment ${sha.slice(0, 12)}… (0 refs)`);
   }
 

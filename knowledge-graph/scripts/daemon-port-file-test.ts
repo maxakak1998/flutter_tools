@@ -124,10 +124,12 @@ function kg(cwd: string, args: string[], input = ''): { child: ChildProcess; don
   return { child, done: new Promise((r) => child.on('close', (code) => r({ code, out }))) };
 }
 
-/** A project whose number file names a live `sleep` process, with no address file. */
+/** A project whose number file names a live stand-in for its daemon (a `daemon.js` started before the file), with no address file. */
 function numberOnly(name: string): { proj: string; kgDir: string; id: string; sleeper: ChildProcess } {
   const s = scratch(name);
-  const sleeper = track(spawn('sleep', ['300'], { stdio: 'ignore' }));
+  const script = join(s.proj, 'daemon.js');
+  writeFileSync(script, 'setTimeout(() => {}, 300_000);\n');
+  const sleeper = track(spawn(process.execPath, [script], { stdio: 'ignore' }));
   writeFileSync(join(s.kgDir, 'daemon.pid'), String(sleeper.pid));
   return { ...s, sleeper };
 }

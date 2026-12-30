@@ -23,6 +23,8 @@ export interface FakeOllamaControl {
   hangEmbed?: boolean;
   /** /api/embed answers 500. */
   failEmbed?: boolean;
+  /** /api/embed answers 500 when the request holds this text: one store fails, the calls before it do not. */
+  failOn?: string;
   /**
    * /api/embed answers after this many ms. A test widens the window in which the daemon waits for its embedder (the startup
    * import embeds the sync folder under the RPC mutex); the answer comes from THIS process, so it also shows a test that blocks
@@ -43,7 +45,7 @@ export async function startFakeOllama(control: FakeOllamaControl = {}): Promise<
     req.on('end', () => {
       if (!(req.url ?? '').startsWith('/api/tags')) {
         if (control.hangEmbed) return;   // never answer
-        if (control.failEmbed) { res.writeHead(500); res.end('down'); return; }
+        if (control.failEmbed || (control.failOn && body.includes(control.failOn))) { res.writeHead(500); res.end('down'); return; }
       }
       const isTags = (req.url ?? '').startsWith('/api/tags');
       const answer = (): void => {

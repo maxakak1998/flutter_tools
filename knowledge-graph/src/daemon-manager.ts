@@ -1,6 +1,6 @@
-import { fork } from 'child_process';
+import { fork, spawnSync } from 'child_process';
 import { join, dirname } from 'path';
-import { existsSync, readFileSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, statSync, unlinkSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { ProjectInfo } from './project.js';
 import { KnowledgeConfig, CONFIG_PATH } from './config.js';
@@ -142,6 +142,32 @@ async function waitForDaemonExit(project: ProjectInfo): Promise<void> {
     await new Promise((r) => setTimeout(r, 100));
   }
   log('Daemon still shutting down after wait; attempting spawn anyway');
+}
+
+/** `ps -o lstart=,command=` with LC_ALL=C: "Wed Dec 30 12:38:46 2026 <command>". */
+const PS_LINE = /^\s*(\w{3} +\w{3} +\d+ +\d\d:\d\d:\d\d +\d{4}) +(.*?)\s*$/;
+
+/** A process of another user answers EPERM: it is there. */
+function processExists(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
+}
+
+/**
+ * Whose process the number in daemon.pid is (knowle-qmww4fj): the computer gives the number of an ended daemon to a later
+ * program. `ours` is a `daemon.js` that was started before the number file was written.
+ */
+export function pidFileOwner(project: Pick<ProjectInfo, 'daemonPidFile'>): { pid: number; whose: 'none' | 'ours' | 'other' | 'unknown' } {
+  const pid = readIntFile(project.daemonPidFile);
+  if (!(pid > 0) || !processExists(pid)) return { pid, whose: 'none' };
+  // one form of the time on each machine, and a long command is not cut
+  const ps = spawnSync('ps', ['-ww', '-o', 'lstart=,command=', '-p', String(pid)], { encoding: 'utf-8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } });
+  const line = PS_LINE.exec(ps.stdout ?? '');
+  const started = line ? Date.parse(`${line[1]} UTC`) : NaN;
+  // no readable time: the process may have ended since the look above
+  if (!line || Number.isNaN(started)) return { pid, whose: processExists(pid) ? 'unknown' : 'none' };
+  let written: number;
+  try { written = statSync(project.daemonPidFile).mtimeMs; } catch { return { pid, whose: 'none' }; } // the daemon removed it: it ends
+  return { pid, whose: line[2].endsWith('daemon.js') && started <= written ? 'ours' : 'other' };
 }
 
 /** daemon.port/daemon.pid as a number, 0 when absent/unreadable (an exiting daemon deletes them). */

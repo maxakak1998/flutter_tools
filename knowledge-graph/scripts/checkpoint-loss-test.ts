@@ -1335,8 +1335,10 @@ async function resetBehindDaemon(): Promise<void> {
   await one.close();
   const other = sleeper();
   // a stand-in for the daemon: 1.5 s after its shutdown the mark of a repair is there, then it ends
-  const daemon = spawn(process.execPath, ['-e', `const fs = require('fs'); process.on('SIGTERM', () => setTimeout(() => { fs.writeFileSync(process.argv[1], process.argv[2]); process.exit(0); }, 1500)); setInterval(() => {}, 1000); process.stdout.write('up')`,
-    `${db}.repair`, `${other.pid}\n${started(other.pid!)}\n`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  // kg reset-db signals only a `daemon.js` that was started before daemon.pid was written: the command ends with the script's name
+  const script = join(proj, 'daemon.js');
+  writeFileSync(script, `const fs = require('fs'); process.on('SIGTERM', () => setTimeout(() => { fs.writeFileSync(${JSON.stringify(`${db}.repair`)}, ${JSON.stringify(`${other.pid}\n${started(other.pid!)}\n`)}); process.exit(0); }, 1500)); setInterval(() => {}, 1000); process.stdout.write('up')`);
+  const daemon = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'ignore'] });
   await new Promise((r) => daemon.stdout!.once('data', r));
   writeFileSync(join(proj, '.knowledge-graph', 'daemon.pid'), String(daemon.pid));
   const file = () => `${size(db)}:${existsSync(db) ? statSync(db).mtimeMs : 0}`;
@@ -1348,7 +1350,8 @@ async function resetBehindDaemon(): Promise<void> {
 
   // E-20: the daemon is still there when the 15 seconds end
   rmSync(`${db}.repair`, { force: true });
-  const stays = spawn(process.execPath, ['-e', `process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); process.stdout.write('up')`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  writeFileSync(script, `process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); process.stdout.write('up')`);
+  const stays = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'ignore'] });
   await new Promise((r) => stays.stdout!.once('data', r));
   writeFileSync(join(proj, '.knowledge-graph', 'daemon.pid'), String(stays.pid));
   const kept = snapshot(db);

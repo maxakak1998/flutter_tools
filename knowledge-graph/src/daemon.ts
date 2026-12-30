@@ -55,6 +55,7 @@ import { handleStatePrune, handleStateEvictOrphans } from './tools/state-prune.j
 import { handleStateCompact } from './tools/state-compact.js';
 import { handleStateProjection, invalidateProjection } from './engine/projection.js';
 import { createAutoExporter, drainAndFlush, queueEvolveExports } from './sync/auto-export.js';
+import type { IStorage } from './storage/interface.js';
 import { migrateV1toV2 } from './sync/migrate.js';
 import { DEFERRED_RETRY_MS, DeferredRetry, importAllFlushed, importIfNewer, importPulled, ollamaProbe, resolveConflict } from './sync/import.js';
 import { doubtLine, doubtSuffix } from './verdicts.js';
@@ -259,6 +260,50 @@ async function daemonMain(): Promise<void> {
     },
   });
 
+  // A bead write answers after its file is written: a review reads the file when the daemon does not answer (knowle-qmww4fj).
+  // A flush that fails never fails the write; `sync_behind` tells the caller.
+  async function exportBeads(ids: string[]): Promise<{ sync_behind?: string }> {
+    if (ids.length === 0) return {};
+    const behind = "the change is saved, but the bead's file in the sync folder is not up to date, so a review may read the older text";
+    const failed = (message: string) => ({ sync_behind: `${behind} (${message}) | fix: remove that cause; the next KG write then writes the file` });
+    for (const id of ids) autoExporter.queueChunkExport(id);
+    try {
+      await autoExporter.flush();
+    } catch (e) {
+      log('exportBeads: flush failed:', e);
+      return failed(e instanceof Error ? e.message : String(e));
+    }
+    if (autoExporter.emptyTextChunkIds().some((id) => ids.includes(id))) {
+      return { sync_behind: `${behind} (the bead's text in the database is empty) | fix: write its title and description again` };
+    }
+    const error = ids.map((id) => autoExporter.writeError(id)).find((m) => m !== undefined);
+    if (error !== undefined) return failed(error);
+    return autoExporter.pendingChunkIds().some((id) => ids.includes(id)) ? { sync_behind: `${behind} | fix: kg sync status names the cause` } : {};
+  }
+
+  /** A bead write that throws after it saved a bead still writes that bead's file, and says so when it cannot. */
+  async function writingBeads<T>(run: (store: IStorage) => Promise<T>): Promise<T> {
+    const written = new Set<string>();
+    const store = new Proxy(storage, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (typeof value !== 'function') return value;
+        return (...args: any[]) => {
+          if (key === 'createChunk') written.add(args[0].id);
+          if (key === 'updateChunk') written.add(args[0]);
+          return value.apply(target, args);
+        };
+      },
+    });
+    try {
+      return await run(store);
+    } catch (e) {
+      const { sync_behind } = await exportBeads([...written]);
+      if (sync_behind && e instanceof Error) e.message += `; ${sync_behind}`;
+      throw e;
+    }
+  }
+
   // Spec 6: chunks a previous daemon could not export are still in the database; queue them again.
   try {
     const n = await autoExporter.requeueFailed();
@@ -344,8 +389,13 @@ async function daemonMain(): Promise<void> {
   // Dashboard (reuse existing DashboardServer for API routes)
   const dashboard = new DashboardServer(storage, embedder, retriever, eventBus, rpcMutex);
 
-  // Register dashboard triggers for pipeline visualization
-  dashboard.registerTrigger('query', async (params) => {
+  // Register dashboard triggers for pipeline visualization. They do not pass dispatchRpc, so each one retries here, as a call does.
+  const trigger = (name: string, run: Parameters<typeof dashboard.registerTrigger>[1]): void =>
+    dashboard.registerTrigger(name, (params) => {
+      autoExporter.retryFailed();
+      return run(params);
+    });
+  trigger('query', async (params) => {
     const { query, filters } = params as { query: string; filters?: Record<string, unknown> };
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, 'query');
@@ -356,7 +406,7 @@ async function daemonMain(): Promise<void> {
     return result;
   });
 
-  dashboard.registerTrigger('store', async (params) => {
+  trigger('store', async (params) => {
     const { content, metadata } = params as { content: string; metadata: Record<string, unknown> };
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, 'store');
@@ -368,7 +418,7 @@ async function daemonMain(): Promise<void> {
     return result;
   });
 
-  dashboard.registerTrigger('evolve', async (params) => {
+  trigger('evolve', async (params) => {
     const { id, new_content, new_metadata, reason } = params as { id: string; new_content: string; new_metadata?: Record<string, unknown>; reason: string };
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, 'evolve');
@@ -380,7 +430,7 @@ async function daemonMain(): Promise<void> {
     return result;
   });
 
-  dashboard.registerTrigger('validate', async (params) => {
+  trigger('validate', async (params) => {
     const { id, action, evidence, context, evidence_kind } = params as { id: string; action: 'confirm' | 'refute'; evidence?: string; context?: string; evidence_kind?: string };
     const result = await handleValidate(storage, id, action, config.learning, evidence, context, { kind: evidence_kind, by: 'dashboard' });
     scheduleCacheRegen();
@@ -388,20 +438,20 @@ async function daemonMain(): Promise<void> {
     return result;
   });
 
-  dashboard.registerTrigger('promote', async (params) => {
+  trigger('promote', async (params) => {
     const { id, reason, new_category, new_importance } = params as { id: string; reason: string; new_category?: any; new_importance?: any };
     const result = await handlePromote(storage, id, reason, new_category, new_importance);
     scheduleCacheRegen();
     return result;
   });
 
-  dashboard.registerTrigger('briefing', async (params) => {
+  trigger('briefing', async (params) => {
     const topDomains = typeof params.top_domains === 'number' ? params.top_domains : config.briefing.topDomains;
     const recentDays = typeof params.recent_days === 'number' ? params.recent_days : config.briefing.recentDays;
     return await handleBriefing(storage, config.learning.decayRates, topDomains, recentDays, cacheManager);
   });
 
-  dashboard.registerTrigger('ingest', async (params) => {
+  trigger('ingest', async (params) => {
     const { content, source, domain_hint } = params as { content: string; source?: string; domain_hint?: string };
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, 'ingest');
@@ -597,6 +647,8 @@ async function daemonMain(): Promise<void> {
         log(`Daemon: client registered from a call (total: ${activeClientCount()}, session: ${params.client_session_id})`);
       }
     }
+
+    autoExporter.retryFailed(); // work that an error left queued is written by the next call, of any kind
 
     // Auto-import sync files before knowledge tool calls; a call that WRITES imports with no cooldown (R2)
     if (MUTATING_METHODS.has(method)) {
@@ -796,50 +848,54 @@ async function daemonMain(): Promise<void> {
         // Decision record (durable, dedup-bypassed architectural/design decisions)
         case 'decision_record': {
           onStep('start', `Decision: "${(params.summary || '').slice(0, 50)}"`);
-          const drResult = await recordDecisionWithWork(
-            storage, embedder, linker,
-            { work: params.work, open_bead: params.open_bead },
-            projectName,
-            (workTags) => handleDecisionRecord(
-              storage,
-              embedder,
-              linker,
-              params.content,
-              params.summary,
-              params.domain,
-              params.keywords,
-              params.importance,
-              params.supersedes_id,
-              params.rationale,
-              onStep,
-              config.dedup.similarityThreshold,
-              config.learning.hypothesisInitialConfidence,
-              config.domains.aliases,
-              config.domains.canonical,
-              entityRegistry,
-              workTags,
-            ),
-            { dedup: config.dedup.similarityThreshold, autoLinkCeil: config.search.similarityThreshold, meaningFloor: linksSettings(dirname(kgDir!)).meaning_floor },
-          );
-          if (drResult.opened_bead) autoExporter.queueChunkExport((await findByRef(storage, drResult.opened_bead))!.id);
-          scheduleCacheRegen();
-          onStep('complete', `Recorded ${drResult.id}`, { duration_ms: Math.round(performance.now() - t0), id: drResult.id, auto_links: drResult.auto_links.length });
-          // Auto-export: decisions are durable knowledge and never deduped
-          autoExporter.queueChunkExport(drResult.id);
-          // Auto-link the decision to the session's current issue (closed loop).
-          // Surface the outcome on `anchored_issue` (same rationale as knowledge_store).
-          const drLink = await linkDecisionToBeads(
-            storage, embedder, { id: drResult.id, content: params.content }, [...(Array.isArray(params.work) ? params.work.map(String) : []), ...(drResult.opened_bead ? [drResult.opened_bead] : [])], await captureAnchorRef(),
-            linksSettings(dirname(kgDir!)).meaning_floor, NO_ANCHOR_WARNING,
-          );
-          drResult.anchored_issue = drLink.anchored_issue;
-          drResult.linked_issues = drLink.linked_issues;
-          drResult.warnings.push(...drLink.warnings);
-          // If a SUPERSEDES edge or an auto-link was created, refresh edge files too
-          if (drResult.superseded_id || drLink.linked) {
-            autoExporter.queueEdgeRefresh();
-          }
-          result = drResult;
+          // one wrapper for the record and the link: an error of either ends with the line of a bead file that is behind
+          const { drResult, behind } = await writingBeads(async (store) => {
+            const drResult = await recordDecisionWithWork(
+              store, embedder, linker,
+              { work: params.work, open_bead: params.open_bead },
+              projectName,
+              (workTags) => handleDecisionRecord(
+                storage,
+                embedder,
+                linker,
+                params.content,
+                params.summary,
+                params.domain,
+                params.keywords,
+                params.importance,
+                params.supersedes_id,
+                params.rationale,
+                onStep,
+                config.dedup.similarityThreshold,
+                config.learning.hypothesisInitialConfidence,
+                config.domains.aliases,
+                config.domains.canonical,
+                entityRegistry,
+                workTags,
+              ),
+              { dedup: config.dedup.similarityThreshold, autoLinkCeil: config.search.similarityThreshold, meaningFloor: linksSettings(dirname(kgDir!)).meaning_floor },
+            );
+            const behind = await exportBeads(drResult.opened_bead ? [(await findByRef(store, drResult.opened_bead))!.id] : []);
+            scheduleCacheRegen();
+            onStep('complete', `Recorded ${drResult.id}`, { duration_ms: Math.round(performance.now() - t0), id: drResult.id, auto_links: drResult.auto_links.length });
+            // Auto-export: decisions are durable knowledge and never deduped
+            autoExporter.queueChunkExport(drResult.id);
+            // Auto-link the decision to the session's current issue (closed loop).
+            // Surface the outcome on `anchored_issue` (same rationale as knowledge_store).
+            const drLink = await linkDecisionToBeads(
+              store, embedder, { id: drResult.id, content: params.content }, [...(Array.isArray(params.work) ? params.work.map(String) : []), ...(drResult.opened_bead ? [drResult.opened_bead] : [])], await captureAnchorRef(),
+              linksSettings(dirname(kgDir!)).meaning_floor, NO_ANCHOR_WARNING,
+            );
+            drResult.anchored_issue = drLink.anchored_issue;
+            drResult.linked_issues = drLink.linked_issues;
+            drResult.warnings.push(...drLink.warnings);
+            // If a SUPERSEDES edge or an auto-link was created, refresh edge files too
+            if (drResult.superseded_id || drLink.linked) {
+              autoExporter.queueEdgeRefresh();
+            }
+            return { drResult, behind };
+          });
+          result = { ...drResult, ...behind };
           break;
         }
 
@@ -873,8 +929,8 @@ async function daemonMain(): Promise<void> {
         // kg beads — issue tracker (durable, synced, first-class graph nodes)
         case 'issue_create': {
           onStep('start', `Issue: "${(params.title || '').slice(0, 50)}"`);
-          const icResult = await handleIssueCreate(
-            storage, embedder, linker,
+          const icResult = await writingBeads((store) => handleIssueCreate(
+            store, embedder, linker,
             {
               title: params.title,
               description: params.description,
@@ -890,11 +946,10 @@ async function daemonMain(): Promise<void> {
             config.dedup.similarityThreshold,
             config.search.similarityThreshold, // backward-scan auto-link ceiling
             linksSettings(dirname(kgDir!)).meaning_floor, // links 4.3: beads read alike come back as related_beads
-          );
+          ));
           scheduleCacheRegen();
           onStep('complete', `Created ${icResult.issue_ref}`, { duration_ms: Math.round(performance.now() - t0), id: icResult.id, issue_ref: icResult.issue_ref });
-          autoExporter.queueChunkExport(icResult.id); // durable + synced
-          result = icResult;
+          result = { ...icResult, ...await exportBeads([icResult.id]) }; // durable + synced
           break;
         }
 
@@ -917,18 +972,16 @@ async function daemonMain(): Promise<void> {
             const { findByRef } = await import('./tools/issue.js');
             return findByRef(storage, params.issue_ref);
           })();
-          if (updated) autoExporter.queueChunkExport(updated.id);
-          result = iuResult;
+          result = { ...iuResult, ...await exportBeads(updated ? [updated.id] : []) };
           break;
         }
 
         // Step beads (KG decision 6c0e065f): the TODO of an Epic's packet, written by
         // `kg pr todo sync`. Daemon method only, never an MCP tool (an agent edits TODO.md instead).
         case 'issue_steps_sync': {
-          const ssResult = await handleIssueStepsSync(storage, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps });
+          const ssResult = await writingBeads((store) => handleIssueStepsSync(store, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps }));
           if (ssResult.changed_ids.length) scheduleCacheRegen();
-          for (const id of ssResult.changed_ids) autoExporter.queueChunkExport(id); // the team's copy and its ready queue
-          result = ssResult;
+          result = { ...ssResult, ...await exportBeads(ssResult.changed_ids) }; // the team's copy and its ready queue
           break;
         }
 
@@ -945,7 +998,7 @@ async function daemonMain(): Promise<void> {
             const { findByRef } = await import('./tools/issue.js');
             return findByRef(storage, params.issue_ref);
           })();
-          if (closed) autoExporter.queueChunkExport(closed.id);
+          const behind = await exportBeads(closed ? [closed.id] : []);
           // Clear the session anchor if it pointed at the issue we just closed, so
           // later captures don't silently attach to a finished issue (blind-spot #6).
           // An empty current_issue marker clears the anchor (state-context.ts:59-60).
@@ -989,7 +1042,7 @@ async function daemonMain(): Promise<void> {
               log('close capture count failed:', e instanceof Error ? e.message : String(e));
             }
           }
-          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}), ...(capture ?? {}) };
+          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}), ...(capture ?? {}), ...behind };
           break;
         }
 
@@ -1042,8 +1095,7 @@ async function daemonMain(): Promise<void> {
             by: params.by,
           });
           scheduleCacheRegen();
-          autoExporter.queueChunkExport(irResult.id); // the storing bead's sync file carries the link
-          result = irResult;
+          result = { ...irResult, ...await exportBeads([irResult.id]) }; // the storing bead's sync file carries the link
           break;
         }
 
