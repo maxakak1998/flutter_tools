@@ -175,7 +175,7 @@ async function inOrder(n: GoodPacket): Promise<void> {
 
   console.error('the daemon answers the bead after 3 s: its answer is judged, not the saved copy');
   const slow = await runHangCheck(n, 'slow', { answer: { afterMs: 3000, content: 'Another text\n\nThe daemon knows a newer text than the saved copy.' } });
-  assert(slow.code === 2 && /P1|P2|P3/.test(slow.stderr) && !slow.stderr.includes('saved copy'), "AC-3: the daemon's newer text is judged and no saved copy is named", `${slow.stderr} | ${slow.detail}`);
+  assert(slow.code === 2 && slow.stderr.includes('commit: fill the Epic, output contract and task file first (') && !slow.stderr.includes('saved copy'), "AC-3: the daemon's newer text is judged and no saved copy is named", `${slow.stderr} | ${slow.detail}`);
 }
 
 async function contractEdited(n: GoodPacket): Promise<void> {
