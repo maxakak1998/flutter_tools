@@ -7,7 +7,7 @@
  * Usage: npx tsx scripts/repeat-stop-commands-test.ts
  */
 import { spawn } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, relative } from 'path';
 import { standIn, type Stand } from './fixtures/early-read-run.js';
@@ -43,8 +43,8 @@ interface Kit {
 const marks = mkdtempSync(join(tmpdir(), 'kg-stopc-marks-'));
 const KGENV = { TMPDIR: marks } as NodeJS.ProcessEnv;
 
-async function kit(prefix: string): Promise<Kit> {
-  const g = await makeGoodPacketCopy({ prefix });
+async function kit(prefix: string, editTemplates?: (dir: string) => void): Promise<Kit> {
+  const g = await makeGoodPacketCopy({ prefix, editTemplates });
   const s = standIn(g);
   const dir = join(g.repo.tmp, 'stand');
   const sessions = join(g.repo.tmp, 'sessions');
@@ -368,8 +368,27 @@ async function second(): Promise<void> {
   } finally { k.g.cleanup(); }
 }
 
+// ── Part E: a template set whose contract has another name (R-7) ───────────
+async function renamed(): Promise<void> {
+  console.error('\n📋 E: the lines name the contract of the set (R-7)');
+  const k = await kit('kg-stopc-e-', t => {
+    renameSync(join(t, 'OUTPUT.md'), join(t, 'SPEC.md'));
+    renameSync(join(t, 'OUTPUT.roles.json'), join(t, 'SPEC.roles.json'));
+    for (const f of ['set.json', 'SPEC.roles.json', 'PR_BODY.roles.json']) writeFileSync(join(t, f), readFileSync(join(t, f), 'utf-8').replace(/"OUTPUT"/g, '"SPEC"'));
+  });
+  try {
+    writeHistory(k, check('R-1'), check('R-1'));
+    const two = await k.kg(['change', 'validate']);
+    assert(two.status === 2 && two.out.includes('R-1 failed 2 checks: no table of situations in SPEC.md | fix: complete each table in SPEC.md, ') && !two.out.includes('OUTPUT'), 'R-7: the table line names SPEC.md', `${two.out}${two.err}`);
+    const contract = join(k.g.dir, 'SPEC.md');
+    writeFileSync(contract, readFileSync(contract, 'utf-8').split('\n').filter(l => !/^- \[.\] \[R-1\]/.test(l)).join('\n'));
+    const gone = await k.kg(['change', 'validate']);
+    assert(gone.status === 2 && gone.out.includes('R-1 is gone from SPEC.md (put it back, or ask for a split)'), "R-7: the person's line names SPEC.md", `${gone.out}${gone.err}`);
+  } finally { k.g.cleanup(); }
+}
+
 try {
-  const results = await Promise.allSettled([ways(), lines(), question(), second()]);
+  const results = await Promise.allSettled([ways(), lines(), question(), second(), renamed()]);
   for (const r of results) if (r.status === 'rejected') assert(false, 'a part ended with an error', String((r.reason as Error)?.stack ?? r.reason));
 } finally { rmSync(marks, { recursive: true, force: true }); }
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

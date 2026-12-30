@@ -170,8 +170,10 @@ async function partA(): Promise<void> {
     assert(!p.ticks?.['T-1.1'], 'E-1: the untick made during the check is still in effect', JSON.stringify(p.ticks));
     assert(p.bead.version === 2, 'E-1: the bead refresh made during the check is still in packet.json', JSON.stringify(p.bead));
     assert(p.provenance.VALIDATION?.sha256 === sha256Hex(k.read('VALIDATION.md') ?? ''), 'E-1: the new provenance entry stands beside them', JSON.stringify(p.provenance));
-    const others = (x: any): string => JSON.stringify({ ...x, provenance: undefined, updated_at: undefined });
-    assert(existsSync(seen) && others(p) === others(JSON.parse(readFileSync(seen, 'utf-8'))), 'R-1: the check sets provenance only; each other field is as it was on disk', JSON.stringify(p));
+    const others = (x: any): string => JSON.stringify({ ...x, provenance: undefined, check_history: undefined, updated_at: undefined });
+    const history = k.read('verdicts.jsonl') ?? '';
+    assert(existsSync(seen) && others(p) === others(JSON.parse(readFileSync(seen, 'utf-8')))
+      && p.check_history?.bytes === Buffer.byteLength(history) && p.check_history?.sha256 === sha256Hex(history), 'R-1: the check sets provenance and check_history only; each other field is as it was on disk', JSON.stringify(p));
   });
 }
 
