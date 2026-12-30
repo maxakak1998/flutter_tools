@@ -120,7 +120,7 @@ async function daemonMain(): Promise<void> {
   const compacting = compactMarkLine(kgDir);
   if (compacting) {
     logError(compacting);
-    process.exit(1);
+    await endFailedStart(compacting, 1);
   }
   // Project name = basename of the dir containing .knowledge-graph — used as the
   // kg beads issue-ref prefix (e.g. "upcoz-mobile" → "upcozm-a3f9").

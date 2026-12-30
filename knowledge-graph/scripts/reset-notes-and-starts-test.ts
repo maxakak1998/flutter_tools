@@ -6,7 +6,7 @@
  *   R-1 every note back   R-2 a tracked manifest is left alone   R-3 starts at one moment   R-4 another start failure
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
-import { createServer } from 'net';
+import { createServer, type Socket } from 'net';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -225,6 +225,25 @@ async function main(): Promise<void> {
     assert(!!a?.result && !a.result.isError && !!b?.result && !b.result.isError, 'R-3: both server parts answer their first call', `${text(a).slice(0, 150)} | ${text(b).slice(0, 150)}`);
     assert(c.code === 0, 'R-3: the typed command is answered', c.out.slice(0, 300));
     assert(readFileSync(join(t.kgDir, 'daemon.pid'), 'utf-8').trim() === holder, 'R-3: all by the one daemon that held the lock');
+
+    console.error('\n📋 R-3: an old address file that a silent program now answers');
+    const o = project('oldaddress', 1);
+    const silent = createServer(() => {}); // accepts, never answers
+    const sockets: Socket[] = [];
+    silent.on('connection', (c) => sockets.push(c));
+    await new Promise<void>((r) => silent.listen(0, '127.0.0.1', () => r()));
+    writeFileSync(join(o.kgDir, 'daemon.port'), String((silent.address() as { port: number }).port));
+    writeFileSync(join(o.kgDir, 'daemon.pid'), String(spawnSync(process.execPath, ['-e', '0']).pid));
+    // The typed command starts 2 s before its own second look, so its look ends after the server parts have started a daemon.
+    const late = kg(o.proj, ['list']);
+    const p1 = await part(o.proj, 'old-1');
+    const p2 = await part(o.proj, 'old-2');
+    const [r1, r2, r3] = await Promise.all([p1.call('issue_list'), p2.call('issue_list'), late]);
+    assert(!!r1?.result && !r1.result.isError && !!r2?.result && !r2.result.isError, 'R-3: both server parts answer', `${text(r1).slice(0, 150)} | ${text(r2).slice(0, 150)}`);
+    assert(r3.code === 0, 'R-3: the typed command is answered', r3.out.slice(-300));
+    assert(existsSync(join(o.kgDir, 'daemon.port')) && existsSync(join(o.kgDir, 'daemon.pid')), 'R-3: the address and number files of the running daemon are there');
+    for (const c of sockets) c.destroy();
+    silent.close();
 
     console.error('\n📋 E-2, E-6: the database is held by a process that never becomes ready');
     for (const [label, endsAfter] of [['E-2', 0], ['E-6', 4000]] as const) {

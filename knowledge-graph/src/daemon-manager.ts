@@ -32,6 +32,7 @@ export async function ensureDaemon(
   // 1. Check for existing daemon via port file
   if (existsSync(project.daemonPortFile)) {
     const port = readIntFile(project.daemonPortFile);
+    const seenPid = readIntFile(project.daemonPidFile);
     if (port > 0) {
       const url = `http://127.0.0.1:${port}`;
       try {
@@ -50,8 +51,11 @@ export async function ensureDaemon(
         }
       } catch {
         // Daemon is dead or wrong project, clean up
-        log('Stale daemon files found, cleaning up');
-        cleanupDaemonFiles(project);
+        // The check took time: a daemon another program started meanwhile may have written its own files.
+        if (readIntFile(project.daemonPortFile) === port && readIntFile(project.daemonPidFile) === seenPid) {
+          log('Stale daemon files found, cleaning up');
+          cleanupDaemonFiles(project);
+        }
       }
     }
   }
