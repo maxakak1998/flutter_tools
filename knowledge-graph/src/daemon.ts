@@ -1608,8 +1608,14 @@ async function daemonMain(): Promise<void> {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : portRangeStart;
     // the number file first: every program that waits for a start waits for the address file, and may then read the number
-    writeFileWhole(pidFile, String(process.pid));
-    writeFileWhole(portFile, String(actualPort));
+    try {
+      writeFileWhole(pidFile, String(process.pid));
+      writeFileWhole(portFile, String(actualPort));
+    } catch (e) {
+      logError('Daemon: cannot write its number or address file:', e);
+      void endFailedStart(e, 1);
+      return;
+    }
     log(`Daemon: listening on http://127.0.0.1:${actualPort} (project: ${projectId})`);
   });
 
