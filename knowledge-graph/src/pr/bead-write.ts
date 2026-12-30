@@ -78,10 +78,11 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
     return reply.result as T;
   };
   const n = body.length.toLocaleString('en-US');
+  const behind = (r: { sync_behind?: string }): string[] => r.sync_behind ? [`info: ${r.sync_behind}`] : [];
   try {
     if (o.isNew) {
-      const r = await rpc<{ issue_ref: string }>('issue_create', { title, description: body, source: `file:${o.file}`, ...(o.priority ? { priority: o.priority } : {}) });
-      return { lines: [`bead ${r.issue_ref} created, v1, description ${n} characters`], info: [], exit: 0 };
+      const r = await rpc<{ issue_ref: string; sync_behind?: string }>('issue_create', { title, description: body, source: `file:${o.file}`, ...(o.priority ? { priority: o.priority } : {}) });
+      return { lines: [`bead ${r.issue_ref} created, v1, description ${n} characters`], info: behind(r), exit: 0 };
     }
     const shown = await rpc<{ issue: { title: string; version: number } }>('issue_show', { issue_ref: o.ref });
     if (expected === undefined) {
@@ -96,10 +97,10 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
         return fault(`${o.file} starts with the bead's title "${shown.issue.title}" as a plain line | fix: write that line as "${form}" (the title line the Epic template asks for), or remove it`);
       }
     }
-    const r = await rpc<{ version: number }>('issue_update', { issue_ref: o.ref, ...(title ? { title } : {}), description: body, expected_version: expected });
+    const r = await rpc<{ version: number; sync_behind?: string }>('issue_update', { issue_ref: o.ref, ...(title ? { title } : {}), description: body, expected_version: expected });
     return {
       lines: [`bead ${o.ref} v${shown.issue.version} -> v${r.version}, description ${n} characters`],
-      info: title ? [] : [`info: the file has no title line; the bead keeps its title "${shown.issue.title}" (expected "${titleForm(o.roles)}")`],
+      info: [...(title ? [] : [`info: the file has no title line; the bead keeps its title "${shown.issue.title}" (expected "${titleForm(o.roles)}")`]), ...behind(r)],
       exit: 0,
     };
   } catch (e) {

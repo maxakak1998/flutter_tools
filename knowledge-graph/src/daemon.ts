@@ -259,6 +259,21 @@ async function daemonMain(): Promise<void> {
     },
   });
 
+  // A bead write answers after its file is written: a review reads the file when the daemon does not answer (knowle-qmww4fj).
+  // A flush that fails never fails the write; `sync_behind` tells the caller.
+  async function exportBeads(ids: string[]): Promise<{ sync_behind?: string }> {
+    if (ids.length === 0) return {};
+    const behind = "the change is saved, but the bead's file in the sync folder is not up to date, so a review may read the older text";
+    for (const id of ids) autoExporter.queueChunkExport(id);
+    try {
+      await autoExporter.flush();
+    } catch (e) {
+      log('exportBeads: flush failed:', e);
+      return { sync_behind: `${behind} (${e instanceof Error ? e.message : String(e)}) | fix: remove that cause and write the bead again; kg sync status shows the state` };
+    }
+    return autoExporter.pendingChunkIds().some((id) => ids.includes(id)) ? { sync_behind: `${behind} | fix: kg sync status names the cause` } : {};
+  }
+
   // Spec 6: chunks a previous daemon could not export are still in the database; queue them again.
   try {
     const n = await autoExporter.requeueFailed();
@@ -821,7 +836,7 @@ async function daemonMain(): Promise<void> {
             ),
             { dedup: config.dedup.similarityThreshold, autoLinkCeil: config.search.similarityThreshold, meaningFloor: linksSettings(dirname(kgDir!)).meaning_floor },
           );
-          if (drResult.opened_bead) autoExporter.queueChunkExport((await findByRef(storage, drResult.opened_bead))!.id);
+          const behind = await exportBeads(drResult.opened_bead ? [(await findByRef(storage, drResult.opened_bead))!.id] : []);
           scheduleCacheRegen();
           onStep('complete', `Recorded ${drResult.id}`, { duration_ms: Math.round(performance.now() - t0), id: drResult.id, auto_links: drResult.auto_links.length });
           // Auto-export: decisions are durable knowledge and never deduped
@@ -839,7 +854,7 @@ async function daemonMain(): Promise<void> {
           if (drResult.superseded_id || drLink.linked) {
             autoExporter.queueEdgeRefresh();
           }
-          result = drResult;
+          result = { ...drResult, ...behind };
           break;
         }
 
@@ -893,8 +908,7 @@ async function daemonMain(): Promise<void> {
           );
           scheduleCacheRegen();
           onStep('complete', `Created ${icResult.issue_ref}`, { duration_ms: Math.round(performance.now() - t0), id: icResult.id, issue_ref: icResult.issue_ref });
-          autoExporter.queueChunkExport(icResult.id); // durable + synced
-          result = icResult;
+          result = { ...icResult, ...await exportBeads([icResult.id]) }; // durable + synced
           break;
         }
 
@@ -917,8 +931,7 @@ async function daemonMain(): Promise<void> {
             const { findByRef } = await import('./tools/issue.js');
             return findByRef(storage, params.issue_ref);
           })();
-          if (updated) autoExporter.queueChunkExport(updated.id);
-          result = iuResult;
+          result = { ...iuResult, ...await exportBeads(updated ? [updated.id] : []) };
           break;
         }
 
@@ -927,8 +940,7 @@ async function daemonMain(): Promise<void> {
         case 'issue_steps_sync': {
           const ssResult = await handleIssueStepsSync(storage, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps });
           if (ssResult.changed_ids.length) scheduleCacheRegen();
-          for (const id of ssResult.changed_ids) autoExporter.queueChunkExport(id); // the team's copy and its ready queue
-          result = ssResult;
+          result = { ...ssResult, ...await exportBeads(ssResult.changed_ids) }; // the team's copy and its ready queue
           break;
         }
 
@@ -945,7 +957,7 @@ async function daemonMain(): Promise<void> {
             const { findByRef } = await import('./tools/issue.js');
             return findByRef(storage, params.issue_ref);
           })();
-          if (closed) autoExporter.queueChunkExport(closed.id);
+          const behind = await exportBeads(closed ? [closed.id] : []);
           // Clear the session anchor if it pointed at the issue we just closed, so
           // later captures don't silently attach to a finished issue (blind-spot #6).
           // An empty current_issue marker clears the anchor (state-context.ts:59-60).
@@ -989,7 +1001,7 @@ async function daemonMain(): Promise<void> {
               log('close capture count failed:', e instanceof Error ? e.message : String(e));
             }
           }
-          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}), ...(capture ?? {}) };
+          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}), ...(capture ?? {}), ...behind };
           break;
         }
 
@@ -1042,8 +1054,7 @@ async function daemonMain(): Promise<void> {
             by: params.by,
           });
           scheduleCacheRegen();
-          autoExporter.queueChunkExport(irResult.id); // the storing bead's sync file carries the link
-          result = irResult;
+          result = { ...irResult, ...await exportBeads([irResult.id]) }; // the storing bead's sync file carries the link
           break;
         }
 
