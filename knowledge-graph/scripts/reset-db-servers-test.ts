@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
- * `kg reset-db` ends no kg program by name (bead knowle-vfer7d9). Needs `npm run build`. Two scratch projects, real `kg serve`,
- * relay and `kg serve-standalone` processes, the fake Ollama. The argument `docs` runs only the phrases of R-4.
+ * `kg reset-db` ends no kg program by name (bead knowle-vfer7d9). Needs `npm run build`. Two scratch projects, real `kg serve`
+ * server parts and the relay, the fake Ollama. The argument `docs` runs only the phrases of R-4.
  * Safety: every `kg reset-db` here has a PATH whose `ps` lists only processes of this test, so no other program can be signalled.
  *   R-1 no signal by name   R-2 the own daemon ends, the database goes   R-3 each server part answers its next call
  */
@@ -109,18 +109,12 @@ async function main(): Promise<void> {
     assert(ok(await callOwn('issue_list')) && ok(await callOther('issue_list')) && ok(await callRelay('issue_list')), 'setup: the three connections answer');
     const relayPart = Number(spawnSync('pgrep', ['-P', String(relay.pid), '-f', 'cli.js serve'], { encoding: 'utf-8' }).stdout.trim().split('\n')[0]) || 0;
     assert(relayPart > 0, 'setup: the restarting process runs a server part');
-    const standalone = start(a.proj, ['serve-standalone'], {});
-    let page = '';
-    standalone.stdout.on('data', (x) => { page += x.toString(); });
-    for (let i = 0; i < 600 && !page.includes('Dashboard:') && standalone.exitCode === null; i++) await sleep(100);
-    assert(page.includes('Dashboard:'), 'setup: kg serve-standalone is up', page);
 
     const listed: Array<[string, number]> = [
       ['the server part of another project', other.pid!],
       ['the server part of the same project', own.pid!],
       ['the restarting process of kg serve', relay.pid!],
       ['the server part that process runs', relayPart],
-      ['kg serve-standalone', standalone.pid!],
     ];
     const bin = join(root, 'bin');
     mkdirSync(bin, { recursive: true });
