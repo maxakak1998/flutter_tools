@@ -35,7 +35,7 @@
         { "role": "number", "header": "Number" },
         { "role": "call", "header": "The call that performs this effect" },
         { "role": "uses", "header": "Every use of that call as path:line, found with Grep in the whole checkout" },
-        { "role": "reason", "header": "The input that breaks the requirement, or why the effect holds" },
+        { "role": "reason", "header": "The input that breaks it, or why it holds" },
         { "role": "verdict", "header": "holds or breaks" }
       ],
       "words": { "holds": "holds", "breaks": "breaks" } }
