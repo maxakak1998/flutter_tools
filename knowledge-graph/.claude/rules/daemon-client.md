@@ -33,6 +33,7 @@ Detail for editing the daemon, its manager, the MCP client proxy and the respons
 - **Port Management**: When invoked with `kg serve:PORT`, the CLI automatically kills any existing process on that port using `lsof` before starting the daemon. This allows quick port reassignment without manual cleanup.
 - Health endpoint: `GET /health` returns `{ status, project_id, clients, uptime_ms }`
 - Graceful shutdown via `/rpc/shutdown` or SIGTERM/SIGINT. `/rpc/shutdown` takes an optional JSON body: while any client is registered and the body lacks `force: true` it answers HTTP 409 (`{ok:false, error, clients}`) and keeps running; `kg stop` sends `force: true` (F1 of the concurrency design: one session exiting must not kill the daemon the others share)
+- **`kg stop` and `kg reset-db` end only this project's daemon (knowle-qmww4fj)**: `stopProjectDaemon` asks `/health` for the project id before the shutdown post. When no process ended that way, `pidFileOwner` (`src/daemon-manager.ts`) says whose the number in `daemon.pid` is: `ours` (a command ending in `daemon.js`, started no later than the file was written; one `ps` call with `LC_ALL=C`, `TZ=UTC`) gets SIGTERM; `other` is left alone and the files removed; `unknown` (no readable start time) sends nothing and keeps the files; `none` removes them
 
 ### Daemon Manager (`daemon-manager.ts`)
 
