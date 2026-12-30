@@ -19,6 +19,8 @@ export interface ApprovalRecord {
   subject: { hash: string; text?: string; url?: string };
   /** A `recheck` question only: the way it proposes. */
   choice?: RecheckChoice;
+  /** A `recheck` question only: the state of the check history when it was asked (repeat-stop.ts `historyState`). */
+  history_state?: string;
   bead: string;
   packet: string;
   asked_by: string;
@@ -132,6 +134,7 @@ export function closeApproval(kgDir: string, id: string, reason: string): boolea
 export interface NewApproval {
   kind: AskPoint; work: string; subject: { hash: string; text?: string; url?: string };
   choice?: RecheckChoice;
+  history_state?: string;
   bead?: string; packet?: string; askedBy: string;
 }
 
@@ -157,6 +160,7 @@ export function createApproval(kgDir: string, n: NewApproval, now: Date = new Da
     asked_by: n.askedBy, asked_at: now.toISOString(), status: 'pending', reason: '', via: '', answered_at: '', replaced_by: '',
   };
   if (n.choice) rec.choice = n.choice;
+  if (n.history_state) rec.history_state = n.history_state;
   write(kgDir, rec);
   const channel = n.kind === 'release' ? channelOf(n.work) : '';
   for (const old of listApprovals(kgDir)) {

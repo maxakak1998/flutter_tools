@@ -73,7 +73,7 @@ function setContract(text: string): void { writeFileSync(CONTRACT, text); review
 
 const linesHash = (lines: string[]): string => `sha256:${sha256Hex(lines.filter(l => l !== errored).join('\n'))}`;
 function answerFor(hash: string, choice: Record<string, unknown>, status?: 'approved' | 'rejected'): void {
-  const r = createApproval(g.kgDir, { kind: 'recheck', work: g.id, subject: { hash }, choice, bead: g.beadRef, packet: g.id, askedBy: 't' } as any);
+  const r = createApproval(g.kgDir, { kind: 'recheck', work: g.id, subject: { hash }, choice, history_state: stop.historyState(g.dir), bead: g.beadRef, packet: g.id, askedBy: 't' } as any);
   if (status) answerApproval(g.kgDir, r.id, { status, via: 'board', reason: status === 'rejected' ? 'split it first' : '' });
 }
 const noAnswers = (): void => rmSync(approvalsDir(g.kgDir), { recursive: true, force: true });
@@ -280,6 +280,33 @@ async function several(): Promise<void> {
   assert(old[0].startsWith('no further code check: R-1 failed 10 checks, R-2 failed 5 checks, R-3 failed 3 checks | the person decides | ') && old[1].startsWith('no further code check: R-1 failed 10 checks: '), 'E-8: both lines, each requirement with its own number', old.join(' / '));
 }
 
+// ── a yes and a history that was changed afterwards (E-4) ──────────────────
+async function usedYes(): Promise<void> {
+  console.error('\n📋 a yes and a changed history (E-4)');
+  noAnswers();
+  const checks = [check('R-1'), check('R-1'), check('R-1')];
+  setHistory(checks);
+  setContract(`${BASE}\n${tableOf('R-1')}`);
+  answerFor(linesHash(checks), { way: 'go-on' }, 'approved');
+  assert((await run()).length === 0, 'E-4: the yes lifts the line');
+  setHistory([...checks, check('R-1')]); // the check the yes allowed ran: kg added its line and moved the mark
+  const mark = (readPacket(g.dir) as any).check_history;
+  writeFileSync(HISTORY, checks.map(l => `${l}\n`).join(''));
+  const held = await run();
+  assert(held.length === 1 && held[0].includes('verdicts.jsonl was changed (restore it) | the person decides | '), 'E-4: a used yes and the last line deleted: held, although the answered lines are those of the yes', held.join(' / '));
+  assert(mark.bytes > readFileSync(HISTORY).length, 'the fixture: the mark is of the longer file');
+  noAnswers();
+  answerFor(linesHash(checks), { way: 'go-on' }, 'approved');
+  assert((await run()).length === 0, 'E-4: a yes asked after the change lifts');
+  appendFileSync(HISTORY, `${errored}\n`);
+  assert((await run()).length === 1, 'E-4: after one more edit of the changed history that yes counts no more');
+  noAnswers();
+  setHistory(checks);
+  answerFor(linesHash(checks), { way: 'go-on' }, 'approved');
+  setHistory([...checks, errored]); // a check that ended with an error: its line and the new mark
+  assert((await run()).length === 0, 'E-4: a yes is kept after a check that ended with an error');
+}
+
 async function limits(): Promise<void> {
   console.error('\n📋 the sentence of a limit (E-7)');
   const checks = [check('R-1'), check('R-1'), check('R-1')];
@@ -363,6 +390,7 @@ try {
   await faults();
   await several();
   await limits();
+  await usedYes();
   await mark();
 } finally { if (existsSync(g.dir)) g.cleanup(); }
 done();

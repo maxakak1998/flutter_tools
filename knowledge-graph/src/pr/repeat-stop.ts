@@ -30,6 +30,15 @@ export function historyMark(dir: string): HistoryMark {
   return { bytes: data.length, sha256: sha(data) };
 }
 
+/**
+ * The history as it stands now: the mark of packet.json and the size and sha256 of the file. A check moves the mark, so
+ * putting the file back as it was after one does not give the same state again.
+ */
+export function historyState(dir: string): string {
+  const file = existsSync(join(dir, HISTORY_FILE)) ? historyMark(dir) : null;
+  return sha(JSON.stringify([readPacket(dir).check_history ?? null, file]));
+}
+
 /** A packet with a mark has a changed history when the file is missing or is not what the mark says; with no mark it is whole. */
 export function historyChanged(dir: string, mark: HistoryMark | undefined): boolean {
   if (!mark) return false;
@@ -219,10 +228,13 @@ export function tableFault(o: Opened, id: string): string | null {
   return null;
 }
 
-/** The newest question of the kind `recheck` of a packet that no later one replaced, when it was asked for these answered lines. */
-function answerFor(kgDir: string, packetId: string, history: string): ApprovalRecord | null {
+/**
+ * The newest question of the kind `recheck` of a packet that no later one replaced, when it was asked for these answered
+ * lines and, where the history is not whole, for exactly this state of it.
+ */
+function answerFor(kgDir: string, dir: string, packetId: string, history: string, changed: boolean): ApprovalRecord | null {
   const newest = listApprovals(kgDir).filter(r => r.kind === 'recheck' && r.work === packetId && !r.replaced_by).at(-1);
-  return newest && newest.subject.hash === answeredHash(history) ? newest : null;
+  return newest && newest.subject.hash === answeredHash(history) && (!changed || newest.history_state === historyState(dir)) ? newest : null;
 }
 
 const oneSpace = (t: string): string => t.replace(/\s+/g, ' ').trim();
@@ -236,7 +248,7 @@ async function personLine(o: Opened, s: CheckState, sessionId: string): Promise<
   const causes = [...stuck.map(([id, n]) => checksOf(id, n)), ...gone.map(goneCause), ...(s.changed ? [`${HISTORY_FILE} was changed (restore it)`] : [])].join(', ');
   const split = s.fails.size ? '--split <ids>, ' : '';
   const first = (of: string): string => `${STOP_PREFIX}${of} | the person decides | fix: kg change ask recheck ${split}--limit "<sentence>" or --go-on`;
-  const answer = answerFor(o.project.kgDir, o.packet.id, s.history);
+  const answer = answerFor(o.project.kgDir, o.dir, o.packet.id, s.history, s.changed);
   const choice = answer?.choice;
   if (!answer || !choice) return first(causes);
   if (answer.status === 'pending') return `${STOP_PREFIX}${causes} | recheck ${answer.id} waits for the person | fix: kg change wait ${answer.id} in the background`;
@@ -285,7 +297,7 @@ export function packetHold(kgDir: string, dir: string, packet: PacketJson, prefi
   const twice = [...fails].filter(([, n]) => n >= 2);
   const changed = historyChanged(dir, packet.check_history);
   if (!twice.length && !changed) return null;
-  const answer = answerFor(kgDir, packet.id, history);
+  const answer = answerFor(kgDir, dir, packet.id, history, changed);
   if (answer?.status === 'approved' && answer.choice?.way === 'split') return null;
   const why = [...twice.map(([id, n]) => checksOf(id, n)), ...(changed ? [`${HISTORY_FILE} was changed`] : [])].join(', ');
   const way = fails.size ? `go on in packet ${packet.id}, or ask for a split: kg change ask recheck --split ${[...fails.keys()].join(',')} --packet ${packet.id}` : `go on in packet ${packet.id}`;

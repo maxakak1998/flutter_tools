@@ -7,7 +7,7 @@ import { resolve } from 'path';
 import { createApproval, answerApproval, readApproval, listApprovals, type ApprovalRecord } from './store.js';
 import { approvalCheck, approvalLine, approvalWho } from './check.js';
 import { epicSubject, packetSubject, recheckSubject, releaseSubject, type Asked } from './subject.js';
-import { checkState, type CheckState } from '../pr/repeat-stop.js';
+import { checkState, historyState, type CheckState } from '../pr/repeat-stop.js';
 import { waitForApproval } from './wait.js';
 import { answersWith, namesId, replyAnswer } from './words.js';
 import { readPersonPrompts } from '../pr/person-prompt.js';
@@ -112,7 +112,7 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
     }
     const { project } = d.requireAdopted();
     const subject = recheckSubject(o, s, choice);
-    const rec = createApproval(project.kgDir, { kind: 'recheck', work: o.packet.id, subject, choice, bead: o.packet.bead.ref, packet: o.packet.id, askedBy: d.rootSessionOf(d.cliSessionId()) });
+    const rec = createApproval(project.kgDir, { kind: 'recheck', work: o.packet.id, subject, choice, history_state: historyState(o.dir), bead: o.packet.bead.ref, packet: o.packet.id, askedBy: d.rootSessionOf(d.cliSessionId()) });
     d.out(askedLine(rec.id, 'recheck', o.packet.id));
     d.out(rec.subject.text);
     return 0;
