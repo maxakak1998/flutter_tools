@@ -87,12 +87,12 @@ async function runHangCheck(n: GoodPacket, name: string, opts: HangOpts = {}): P
   let child: ReturnType<typeof spawn> | undefined;
   const srv = createServer((req, res) => {
     if (req.url === '/health') {
-      healthAt = wall();
+      healthAt ??= wall(); // the first question: several commits on a line can ask again
       if (opts.deaf) return;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ status: 'ok', project_id: 'fixture' }));
     } else {
-      receivedAt = wall(); // /rpc never answers, unless the case gives an answer
+      receivedAt ??= wall(); // /rpc never answers, unless the case gives an answer
       if (opts.answer) {
         const { afterMs, content } = opts.answer;
         setTimeout(() => res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { issue: { content, version: 1, source: '', modules: [] } } })), afterMs);
