@@ -275,6 +275,11 @@ async function queue(): Promise<void> {
   const edgesDir = join(syncDir, 'edges');
   const logFile = join(fx.kgDir, 'logs', 'daemon.log');
   const control: { failOn?: string } = {};
+  // every daemon of this part loads the fixture; it does nothing while the flag file is missing
+  const failFlag = join(fx.repo.tmp, 'fail-after-write');
+  process.env.KG_TEST_FAIL_AFTER_WRITE = failFlag;
+  const nodeOptions = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `${nodeOptions ?? ''} --import ${new URL('./fixtures/fail-after-write.mjs', import.meta.url).href}`.trim();
   let d = await startTempDaemon(fx.root, control);
 
   const rpc = async (method: string, params: Record<string, unknown>): Promise<Answer> => await d.rpc(method, params) as Answer;
@@ -345,6 +350,38 @@ async function queue(): Promise<void> {
     await nextWrite('After timer', 'Night deliveries are billed with a surcharge agreed in the union contract.');
     assert(!!noteOf('Timer note'), "R-4: what the timer's flush had taken out is written");
 
+    console.error('\n📋 R-4 (queue): the next write comes through the dashboard route');
+    let dashStep = '';
+    breakEdges();
+    try {
+      dashStep = (await rpc('issue_steps_sync', { epic_ref: epic, packet_id: 'q5', steps: steps('write by the dashboard') })).created[0];
+    } finally { fixEdges(); }
+    const posted = await fetch(`${d.url}/api/trigger/store`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Parcel lockers are emptied at night so that the morning delivery finds them free.', metadata: { summary: 'Lockers at night', domain: 'export', category: 'rule', importance: 'medium', keywords: ['locker'], source: 'human:test', layer: 'core-domain' } }) });
+    assert(posted.ok, 'setup: the dashboard route stored a note', `${posted.status}`);
+    await until(() => !!beadOf(dashStep));
+    assert(!!beadOf(dashStep), 'R-4: a store through the dashboard route writes the left-out files', dashStep);
+
+    console.error('\n📋 R-4 (queue): the record of a picture cannot be removed');
+    if (process.getuid?.() === 0) console.error('  ⏭️  running as root: chmod cannot force a write failure, skipped');
+    else {
+      const holder = await store('Picture note', 'A photo of the damaged box is attached before the claim is sent to the carrier.');
+      const other = join(fx.repo.tmp, 'other.png');
+      writeFileSync(other, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWmMIQAAAABJRU5ErkJggg==', 'base64'));
+      const picture = (await rpc('attachment_add', { source: other, chunk_id: holder })).sha256 as string;
+      const attachDir = join(syncDir, 'attachments');
+      const record = join(attachDir, `${picture}.json`);
+      await until(() => existsSync(record));
+      const mode = statSync(attachDir).mode;
+      chmodSync(attachDir, 0o555);
+      try {
+        await rpc('knowledge_delete', { id: holder, reason: 'test' });
+        await rpc('issue_update', { issue_ref: epic, description: 'Flushes the removal.' }); // a bead write flushes before it answers
+      } finally { chmodSync(attachDir, mode); }
+      assert(existsSync(record), 'setup: the record is still there');
+      await nextWrite('After picture', 'A refund over five hundred needs the second signature of a shift lead.');
+      assert(!existsSync(record), 'R-4: a picture record whose removal failed is removed by the next write', record);
+    }
+
     console.error('\n📋 R-4 (queue): the next write stores a lesson, which has no file of its own');
     let lifeStep = '';
     breakEdges();
@@ -392,18 +429,59 @@ async function queue(): Promise<void> {
     const kept = /the bead (\S+) was created/.exec(message)?.[1] ?? '';
     assert(!!kept && !!beadOf(kept), 'R-1: the bead kept after a failed decision_record has its file when the call answers', message);
 
+    if (process.getuid?.() !== 0) {
+      const mode = statSync(chunksDir).mode;
+      chmodSync(chunksDir, 0o555);
+      control.failOn = 'EMBEDFAILS';
+      let protectedMessage = '';
+      try {
+        await rpc('decision_record', { content: 'EMBEDFAILS: invoices are printed on Fridays because the courier collects them then.', summary: 'Invoices on Friday', domain: 'export', keywords: ['invoice', 'friday'], importance: 'medium', open_bead: { title: 'Opened while protected', description: 'Kept as well.' } });
+      } catch (e) { protectedMessage = (e as Error).message; } finally { delete control.failOn; chmodSync(chunksDir, mode); }
+      assert(protectedMessage.endsWith(`; ${LINE}`), 'R-4: a failed decision_record whose bead file cannot be written says so at the end', protectedMessage);
+    }
+
+    const failing = async (method: string, params: Record<string, unknown>): Promise<string> => {
+      writeFileSync(failFlag, '');
+      try { await rpc(method, params); return ''; } catch (e) { return (e as Error).message; } finally { rmSync(failFlag, { force: true }); }
+    };
+    const halfCreate = await failing('issue_create', { title: 'Saved then failed', description: 'Kept too.', modules: ['M01'] });
+    assert(/injected/.test(halfCreate) && chunkFiles().some((f) => String(f.content).startsWith('Saved then failed')), 'R-1: a bead saved by an issue_create that then fails has its file when the call answers', halfCreate);
+    const halfSteps = await failing('issue_steps_sync', { epic_ref: epic, packet_id: 'q4', steps: steps('write the half') });
+    assert(/injected/.test(halfSteps) && !!beadOf(`${epic}/q4/T-1.1`), 'R-1: the step saved by an issue_steps_sync that then fails has its file when the call answers', halfSteps);
+
     console.error('\n📋 R-4 (queue): a normal stop with the cause still there');
+    const stopFrom = await store('Stop from', 'Gift wrapping is free above the loyalty level that the yearly spend gives.');
+    const stopTo = await store('Stop to', 'A courier may leave a parcel at the neighbour only with a written permission.');
+    await until(() => !!noteOf('Stop to'));
     let stopStep = '';
     breakEdges();
     try {
       stopStep = (await rpc('issue_steps_sync', { epic_ref: epic, packet_id: 'q2', steps: steps('write the docs') })).created[0];
       await store('Stop note', 'Prices shown to business buyers leave out tax because they reclaim it themselves.');
+      await rpc('knowledge_link', { source_id: stopFrom, target_id: stopTo, relation: 'relates_to' });
       await d.stop();
     } finally { fixEdges(); }
     d = await startTempDaemon(fx.root, control);
     await until(() => !!noteOf('Stop note') && !!beadOf(stopStep));
     assert(!!beadOf(stopStep) && !!beadOf(epic)?.blocked_by?.includes(stopStep), 'R-4: after a restart the step file and the Epic blocked_by are written', JSON.stringify(beadOf(epic)?.blocked_by));
     assert(!!noteOf('Stop note'), "R-4: after a restart the note's file is written");
+    assert(!linked(noteOf('Stop from'), noteOf('Stop to')), 'R-4: after a restart the edge file is not written by itself');
+    const resync = await new Promise<number | null>((resolve) => spawn(process.execPath, [DIST_CLI, 'sync', 'export'], { cwd: fx.root, env, stdio: 'ignore' }).on('close', resolve));
+    assert(resync === 0 && linked(noteOf('Stop from'), noteOf('Stop to')), 'R-4: kg sync export writes the edge file', `exit ${resync}`);
+
+    console.error('\n📋 R-4 (queue): a normal stop with the whole sync folder write-protected');
+    if (process.getuid?.() === 0) console.error('  ⏭️  running as root: chmod cannot force a write failure, skipped');
+    else {
+      const modes = [syncDir, chunksDir].map((p) => ({ p, mode: statSync(p).mode }));
+      modes.forEach((m) => chmodSync(m.p, 0o555));
+      try {
+        await rpc('issue_update', { issue_ref: epic, description: 'Text while the folder was protected.' });
+        await d.stop();
+      } finally { modes.forEach((m) => chmodSync(m.p, m.mode)); }
+      d = await startTempDaemon(fx.root, control);
+      const code = await new Promise<number | null>((resolve) => spawn(process.execPath, [DIST_CLI, 'sync', 'export'], { cwd: fx.root, env, stdio: 'ignore' }).on('close', resolve));
+      assert(code === 0 && String(beadOf(epic)?.content).endsWith('Text while the folder was protected.'), 'R-4: kg sync export writes the bead file after a protected stop', `exit ${code}, ${beadOf(epic)?.content}`);
+    }
 
     console.error('\n📋 R-4 (queue): SIGKILL, then kg sync export');
     breakEdges();
@@ -441,6 +519,8 @@ async function queue(): Promise<void> {
   } finally {
     await d.stop();
     fx.cleanup();
+    delete process.env.KG_TEST_FAIL_AFTER_WRITE;
+    if (nodeOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = nodeOptions;
   }
 }
 

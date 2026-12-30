@@ -290,6 +290,26 @@ async function main(): Promise<void> {
     }
   });
 
+  await caseOf('R-9: the noted port answers /health and never the shutdown post', async () => {
+    const o = await ownDaemon();
+    let posts = 0;
+    const half = createHttp((req, res) => {
+      if (req.url === '/health') { res.end(JSON.stringify({ status: 'ok', project_id: o.p.id })); return; }
+      posts++; // never answered
+    });
+    await new Promise<void>((r) => half.listen(0, '127.0.0.1', () => r()));
+    try {
+      notePort(o.p, (half.address() as AddressInfo).port);
+      const run = await kg(o.p, 'stop');
+      assert(posts === 1 && run.status === 0 && only(run, `Daemon stopped (killed PID ${o.pid})`), 'R-9: stopped by SIGTERM when the shutdown post is never answered', `posts ${posts} ${show(run)}`);
+      assert(await gone(o.pid), 'R-9: the process is gone (post never answered)');
+    } finally {
+      half.closeAllConnections();
+      half.close();
+      if (existsSync(o.p.portFile)) notePort(o.p, o.port);
+    }
+  });
+
   await caseOf('R-9: a long command that ends in daemon.js', async () => {
     const p = makeProject();
     const folder = join(base, 'x'.repeat(100), 'y'.repeat(100), 'z'.repeat(100));
