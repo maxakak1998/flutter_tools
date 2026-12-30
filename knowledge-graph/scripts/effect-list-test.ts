@@ -352,7 +352,7 @@ function templates(): void {
   };
   const cases: Array<[string, (e: any) => void]> = [
     ['both forms', e => { e.none_word = 'none'; }], ['neither form', e => { delete e.words; }],
-    ['a missing word', e => { delete e.words.breaks; }], ['a word used twice', e => { e.words.breaks = 'holds'; }],
+    ['a missing word', e => { e.words = { holds: 'holds' }; }], ['a word used twice', e => { e.words = { holds: 'holds', breaks: 'holds' }; }],
   ];
   for (const [name, edit] of cases) assert(/VALIDATION_PROMPT\.roles\.json: .*effects/.test(refused(edit)), `R-8: ${name} is refused with the file and the reason`, refused(edit));
 }
@@ -421,6 +421,7 @@ function docs(): void {
 }
 
 (async () => {
+  await verdictWords();
   templates();
   await firstRun();
   await theList();
@@ -428,7 +429,6 @@ function docs(): void {
   await brokenFirstRun();
   await theTable();
   await shortRows();
-  await verdictWords();
   await brokenRows();
   await oldForm();
   await history();
