@@ -1,7 +1,7 @@
 /**
  * The effect list of the code check (knowle-8jfznq8): the question of the first run, which sees no code; the reading of
  * its list; the reading of the table the check answers it with; and the rule that a broken effect does not stand beside
- * a passed requirement. The heading, the columns and the none word of the table come from the step prompt's roles (PR5).
+ * a passed requirement. The heading, the columns and the verdict words of the table come from the step prompt's roles (PR5).
  * No I/O, prints nothing.
  */
 import { splitRow } from './roles-parse.js';
@@ -44,19 +44,32 @@ const plain = (cell: string): string => cell.replace(/[*_`]/g, '').trim();
 /** The number a row is for; of two numbers in one cell only the first counts. */
 const ROW_NUMBER = /^\[?(F-\d+)/;
 
-/** Not broken: the none word, alone or followed by a reason that starts with `(`, `;`, `:` or `.`. */
+/** The older form. Not broken: the none word, alone or followed by a reason that starts with `(`, `;`, `:` or `.`. */
 function isNone(cell: string, word: string): boolean {
   return cell.toLowerCase().startsWith(word.toLowerCase()) && /^\s*(?:$|[(;:.])/.test(cell.slice(word.length));
 }
 
+/** What may stand around a verdict word. */
+const AROUND_WORD = /^[\s"'()[\].]+|[\s"'()[\].!]+$/g;
+
+/** Whether a last cell breaks the effect; null when the declared words are in use and the cell is neither of them. */
+function breaks(cell: string, table: EffectTable): boolean | null {
+  if (!table.words) return !isNone(cell, table.none_word ?? '');
+  const word = cell.replace(AROUND_WORD, '').toLowerCase();
+  if (word === table.words.breaks.toLowerCase()) return true;
+  return word === table.words.holds.toLowerCase() ? false : null;
+}
+
 /**
- * The table under its heading, up to the next heading of the answer: the numbers that have no full row, and the numbers
+ * The table under its heading, up to the next heading of the answer: the numbers still to be answered, and the numbers
  * with a broken row. A full row has at least the declared columns and no empty cell; a `|` inside backticks is code and
- * splits no cell.
+ * splits no cell. With the declared words a number is also unanswered when one of its rows ends in another text, and a
+ * broken row answers it: nothing more is asked about an effect that is broken.
  */
 export function readEffectTable(answer: string, table: EffectTable, headings: string[], effects: Effect[]): { missing: string[]; broken: Set<string> } {
   const full = new Set<string>();
   const broken = new Set<string>();
+  const unread = new Set<string>();
   let inside = false;
   for (const line of answer.split('\n').map(l => l.trim())) {
     if (line === table.heading) inside = true;
@@ -66,10 +79,13 @@ export function readEffectTable(answer: string, table: EffectTable, headings: st
     const number = ROW_NUMBER.exec(plain(cells[0]))?.[1];
     const last = plain(cells[cells.length - 1]);
     if (!number || cells.length < 2 || !last) continue;
-    if (!isNone(last, table.none_word)) broken.add(number);
+    const verdict = breaks(last, table);
+    if (verdict === null) { unread.add(number); continue; }
+    if (verdict) broken.add(number);
     if (cells.length >= table.columns.length && cells.every(c => c)) full.add(number);
   }
-  return { missing: effects.map(e => e.number).filter(n => !full.has(n)), broken };
+  const answered = (n: string): boolean => (table.words && broken.has(n)) || (full.has(n) && !unread.has(n));
+  return { missing: effects.map(e => e.number).filter(n => !answered(n)), broken };
 }
 
 /** A passed requirement with a broken effect becomes not_proven, with the numbers in front of its reason. Other rows are unchanged. */
