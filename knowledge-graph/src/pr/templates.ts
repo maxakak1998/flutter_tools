@@ -260,6 +260,7 @@ function checkEffectWords(file: string, effects: NonNullable<OutputDecl['effects
   const { none_word: none, words } = effects;
   if ((none === undefined) === (words === undefined)) push('T5', file, 'effects declares none_word or words, exactly one of them');
   if (none === '') push('T5', file, 'effects none_word is empty');
+  if (!effects.columns?.length) push('T5', file, 'effects declares no columns');
   if (words === undefined) return;
   const [holds, breaks] = [words?.holds, words?.breaks].map(w => (typeof w === 'string' ? w.toLowerCase() : ''));
   if (!holds || !breaks) push('T5', file, 'effects words has no word for holds or for breaks');

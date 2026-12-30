@@ -231,6 +231,8 @@ async function shortRows(): Promise<void> {
     assert(r.exit === 0 && r.checks === 1 && results(r).startsWith('pass'), 'E-3: a number alone, and an empty last box, are neither broken nor full', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
     r = await run({ effects: [ONE], answers: [checked([row(1, '')]), checked([row(1)])] });
     assert(r.checks === 2 && r.exit === 0, 'E-3: an empty last box alone: asked again', `${r.checks} ${r.exit}`);
+    r = await run({ effects: [ONE], answers: [checked([row(1, 'holds', '')])] });
+    assert(r.checks === 2 && r.exit === 4 && r.verdict.error?.code === 'malformed_output' && r.verdict.error.message.includes('F-1'), 'R-5: a holds row that is not full in both answers is the error that names the number', `${r.checks} ${r.exit} ${JSON.stringify(r.verdict?.error)}`);
     for (const last of ['holds', 'the bulk path']) {
       r = await run({ effects: [ONE], answers: [checked([`| F-1 | save | ${last} |`]), checked([row(1)])] });
       assert(r.checks === 2 && r.exit === 0 && results(r).startsWith('pass'), `R-5: a short row "${last}" and no full row: asked again, the second answer alone counts`, `${r.checks} ${r.exit} ${results(r)}`);
@@ -359,6 +361,7 @@ function templates(): void {
     ['a missing word', e => { e.words = { holds: 'holds' }; }], ['a word used twice', e => { e.words = { holds: 'holds', breaks: 'holds' }; }],
     ['one word in two letter cases', e => { e.words = { holds: 'holds', breaks: 'Holds' }; }], ['an empty none word beside the words', e => { e.none_word = ''; }],
     ['an empty block', e => { for (const k of Object.keys(e)) delete e[k]; }], ['words that are not text', e => { e.words = { holds: 1, breaks: 2 }; }],
+    ['no columns', e => { delete e.columns; }],
   ];
   for (const [name, edit] of cases) assert(/VALIDATION_PROMPT\.roles\.json: .*effects/.test(refused(edit)), `R-8: ${name} is refused with the file and the reason`, refused(edit));
 }
