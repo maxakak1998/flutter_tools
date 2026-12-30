@@ -26,6 +26,8 @@ export interface AutoExporter {
   queueAttachmentRemoval(sha256: string): void;
   /** Local chunk ids still queued (a write refused or held). */
   pendingChunkIds(): string[];
+  /** Local chunk ids whose file kept its text because the text in the database is empty; not queued. */
+  emptyTextChunkIds(): string[];
   /** Spec 6: queue again the chunks the status file lists as not exported (a previous daemon's). Returns how many. */
   requeueFailed(): Promise<number>;
   /** Spec 6: record every chunk still queued (except held ones) in the status file's export_failed. Called before destroy. */
@@ -71,6 +73,7 @@ export function createAutoExporter(
   const pendingAttachExports = new Set<string>();  // attachment sha256s to export
   const pendingAttachRemovals = new Set<string>(); // attachment sha256s to remove
   let edgeRefreshNeeded = false;
+  const emptyText = new Set<string>();             // local chunk IDs refused as 'refused_empty'
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
 
@@ -106,18 +109,46 @@ export function createAutoExporter(
     }, DEBOUNCE_MS);
   }
 
+  /** What a flush took out of the queues and has not yet written or removed. */
+  interface Work { chunks: Set<string>; removals: Set<string>; attachExports: Set<string>; attachRemovals: Set<string>; edges: boolean }
+
+  function putBack(w: Work): void {
+    for (const id of w.chunks) pendingExports.add(id);
+    for (const sid of w.removals) pendingRemovals.add(sid);
+    for (const sha of w.attachExports) pendingAttachExports.add(sha);
+    for (const sha of w.attachRemovals) pendingAttachRemovals.add(sha);
+    if (w.edges) edgeRefreshNeeded = true;
+  }
+
   async function runFlush(): Promise<void> {
     // Snapshot and clear pending sets atomically
-    const chunkIds = [...pendingExports];
-    const removalSyncIds = [...pendingRemovals];
-    const attachExports = [...pendingAttachExports];
-    const attachRemovals = [...pendingAttachRemovals];
-    const doEdgeRefresh = edgeRefreshNeeded;
+    const left: Work = {
+      chunks: new Set(pendingExports),
+      removals: new Set(pendingRemovals),
+      attachExports: new Set(pendingAttachExports),
+      attachRemovals: new Set(pendingAttachRemovals),
+      edges: edgeRefreshNeeded,
+    };
     pendingExports.clear();
     pendingRemovals.clear();
     pendingAttachExports.clear();
     pendingAttachRemovals.clear();
     edgeRefreshNeeded = false;
+
+    try {
+      await write(left);
+    } catch (e) {
+      putBack(left); // a flush that throws loses no work
+      throw e;
+    }
+  }
+
+  async function write(left: Work): Promise<void> {
+    const chunkIds = [...left.chunks];
+    const removalSyncIds = [...left.removals];
+    const attachExports = [...left.attachExports];
+    const attachRemovals = [...left.attachRemovals];
+    const doEdgeRefresh = left.edges;
 
     if (
       chunkIds.length === 0 &&
@@ -133,11 +164,7 @@ export function createAutoExporter(
     // (No scheduleFlush here: the next queue call or flush retries; a timer would spin.)
     const refusal = opts.writeGuard?.() ?? null;
     if (refusal) {
-      for (const id of chunkIds) pendingExports.add(id);
-      for (const sid of removalSyncIds) pendingRemovals.add(sid);
-      for (const sha of attachExports) pendingAttachExports.add(sha);
-      for (const sha of attachRemovals) pendingAttachRemovals.add(sha);
-      if (doEdgeRefresh) edgeRefreshNeeded = true;
+      putBack(left);
       refreshStatus(syncDir, { exportRefused: refusal });
       log(`AutoExporter: export refused — ${refusal}`);
       return;
@@ -167,6 +194,7 @@ export function createAutoExporter(
     for (const syncId of removals) {
       try {
         await removeChunkFile(syncId, syncDir);
+        left.removals.delete(syncId);
         touched.push(chunkRelPath(syncId));
         removedCount++;
       } catch (e) {
@@ -206,6 +234,8 @@ export function createAutoExporter(
     // 3. Export pending chunks
     for (const chunkId of chunkIds) {
       let sid = '';
+      left.chunks.delete(chunkId); // every outcome below, the catch too, keeps it queued where it must stay
+      emptyText.delete(chunkId);
       try {
         const chunk = await storage.getChunk(chunkId);
         if (!chunk) {
@@ -224,7 +254,8 @@ export function createAutoExporter(
         if (held.has(sid)) { pendingExports.add(chunkId); continue; }
         const out = await exportChunkToFile(chunk, syncDir, { base, stamps });
         if (out === 'written') { touched.push(chunkRelPath(sid)); exportedCount++; failures.delete(sid); }
-        else if (out === 'unchanged' || out === 'refused_empty') failures.delete(sid);
+        else if (out === 'unchanged') failures.delete(sid);
+        else if (out === 'refused_empty') { failures.delete(sid); emptyText.add(chunkId); }
         else if (out === 'refused_marker') { pendingExports.add(chunkId); markers.push(chunkRelPath(sid)); }
       } catch (e) {
         // Spec 6: never dropped; kept queued (and so protected from the import's delete pass) and reported.
@@ -243,12 +274,14 @@ export function createAutoExporter(
       } catch (e) {
         log('AutoExporter: edge refresh failed:', e);
       }
+      left.edges = false;
     }
 
     // 3b. Export / remove attachment byte-metadata JSON files.
     // On add: publish sync/attachments/<sha>.json so teammates can rebuild the row.
     // On GC/remove: drop the JSON (bytes are content-addressed & GC'd separately).
     for (const sha of attachExports) {
+      left.attachExports.delete(sha);
       try {
         const row = await storage.getAttachment(sha);
         if (row) {
@@ -263,6 +296,7 @@ export function createAutoExporter(
       }
     }
     for (const sha of attachRemovals) {
+      left.attachRemovals.delete(sha);
       try {
         removeAttachmentSyncFile(sha, syncDir);
         touched.push(`attachments/${sha}.json`);
@@ -322,6 +356,10 @@ export function createAutoExporter(
 
     pendingChunkIds(): string[] {
       return [...pendingExports];
+    },
+
+    emptyTextChunkIds(): string[] {
+      return [...emptyText];
     },
 
     async requeueFailed(): Promise<number> {

@@ -269,7 +269,10 @@ async function daemonMain(): Promise<void> {
       await autoExporter.flush();
     } catch (e) {
       log('exportBeads: flush failed:', e);
-      return { sync_behind: `${behind} (${e instanceof Error ? e.message : String(e)}) | fix: remove that cause and write the bead again; kg sync status shows the state` };
+      return { sync_behind: `${behind} (${e instanceof Error ? e.message : String(e)}) | fix: remove that cause; the next KG write then writes the file` };
+    }
+    if (autoExporter.emptyTextChunkIds().some((id) => ids.includes(id))) {
+      return { sync_behind: `${behind} (the bead's text in the database is empty) | fix: write its title and description again` };
     }
     return autoExporter.pendingChunkIds().some((id) => ids.includes(id)) ? { sync_behind: `${behind} | fix: kg sync status names the cause` } : {};
   }
