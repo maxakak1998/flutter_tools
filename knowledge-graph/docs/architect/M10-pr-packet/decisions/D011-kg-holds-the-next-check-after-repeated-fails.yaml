@@ -1,0 +1,15 @@
+id: D011
+title: "kg holds the next code check after repeated fails"
+status: DECIDED
+date: "2026-12-30"
+decided_by: "the owner (\"chắn cứng đi\"), bead knowle-6ce0k8n (KG decision 1f6dfc25)"
+global_ref: null
+context: "A change of the project Paddock failed 18 checks in 16.5 hours; the printed advice after a repeated fail was passed over and each repair added one more single case."
+options:
+  - {id: A, summary: "Keep advising: print a line after a repeated fail", pros: ["nothing is ever held"], cons: ["it was passed over, check after check"]}
+  - {id: B, summary: "Hold the next check: a complete table of situations from the second fail, the person from the third", pros: ["a single repaired case buys no further check"], cons: ["the table takes work before the next check", "the person is asked more often"]}
+chosen: B
+consequences: ["kg change validate and the gate start no runner while a packet is held", "packet.json marks the check history, so a changed history is the person's to decide", "kg change ask recheck is the person's whatever pr.approvals says"]
+evidence: ["scripts/repeat-stop-test.ts", "scripts/repeat-stop-commands-test.ts"]
+supersedes: null
+superseded_by: null

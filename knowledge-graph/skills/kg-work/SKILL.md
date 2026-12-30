@@ -65,6 +65,7 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 | proof is stale (the code changed after the run or the attach) | commit, run block 6 again |
 | the Epic or the output contract must change | stop, `kg change bead write <ref> --file F --version N` (N: the bead version your text is based on, from `issue_show`), then `kg change bead refresh` moves the open packet onto it, review again; where its point is `owner`, ask the person again |
 | a tool or hook blocks | load `kg-troubleshooting`, never bypass |
+| a line starts with `no further code check` | do what its `fix:` says: a table of situations for the requirement (every combination one row, a `Test:` line that runs them all), `kg change output review`, then the code for each situation; where the person decides, `kg change ask recheck` with `--split`, `--limit` or `--go-on`, show them the question and end your turn; never edit `verdicts.jsonl` |
 | the hook blocks a code commit | no packet: open it (`kg change new`); packet unfilled: fill it, `kg change lint`; no current agent review: `kg change epic review <ref>` or `kg change output review` (an edit of the text makes the old review stale) |
 | `kg change tick` refuses (no proof, or an earlier task is open) | prove or finish the earlier task, tick again |
 | a proof run fails | write a `- [PB-n]` item in the task file's problem list that names the run id (`r-xxxxxxxx`), fix the code, prove again; `kg change lint --complete` fails (E8) until it does |

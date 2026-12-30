@@ -14,7 +14,7 @@ You can read and search files only (Read, Grep, Glob): you cannot run a command,
 2. Use EPIC.md to understand the original business intent.
 3. Use TODO.md to check whether expected implementation work was completed.
 4. Treat EVIDENCE.md and TODO.md as the author's claims: a list of things to check. What they say is not a reason for a PASS.
-5. DO NOT trust a PASS status in EVIDENCE.md without independently verifying it against:
+5. DO NOT trust a PASS status in EVIDENCE.md without independently verifying it against: A requirement with a table of situations (`### Situations of <id>`) is PASS only when the test its `Test:` line names builds each combination of the table and compares the result with the table's; else it is FAIL.
    * the code changes in the diff
    * the tests in the checkout: read them to judge whether they test the requirement
    * the captured runs and attached files in the proof folder
