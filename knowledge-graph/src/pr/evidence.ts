@@ -178,9 +178,16 @@ export function ciRunNumber(command: string | undefined): string | null {
   return ciCommand(command)?.number ?? null;
 }
 
-/** A run that only asks about a CI run (`gh run view ...`): its exit code is the question's or the build's, not a test's. */
-export function isCiQuestion(p: Pick<RunRecord, 'command'>): boolean {
-  return !!ciCommand(p.command);
+/** Words that only start another program: what follows them, their options and numbers is the program. */
+const STARTERS = ['env', 'nice', 'nohup', 'time', 'timeout', 'caffeinate', 'command'];
+
+/** A run whose program is `gh` or `glab`: it asks a server and runs no test, so its exit code is the question's or the build's. */
+export function isServerQuestion(p: Pick<RunRecord, 'command'>): boolean {
+  if (ciCommand(p.command)) return true;
+  let words: string[];
+  try { words = splitCommand(p.command ?? ''); } catch { return false; }
+  const program = words.find(w => !STARTERS.includes(w.replace(/^.*\//, '')) && !/^-|^[A-Za-z_]\w*=|^\d+[smh]?$/.test(w));
+  return /(^|\/)(gh|glab)$/.test(program ?? '');
 }
 
 /** A CI answer as text: without colour codes and byte order marks. */
@@ -669,7 +676,7 @@ export interface ProofJudgement { state: ProofState; /** why the proof does not 
  * The one judge of a proof record, shared by the row status, W4, E2, E8 and rerun. `hash` is the diff hash the proof must
  * match; null skips the staleness check (a tick judges the proof of the moment).
  * A current-code proof: failed on a non-zero exit, a commit mismatch or a CI result that is not `success`, dirty when it ran
- * in a dirty tree, stale when captured for another diff (a non-zero exit and a CI result are stale then, not failed). An old-code proof (`old_code`) is never stale: a run counts for exit 1 to 125 and fails for 0 (the test
+ * in a dirty tree, stale when captured for another diff (a non-zero exit and a CI result are stale then, not failed). An old-code proof (`old_code`) is never stale: a run counts for exit 1 to 125 and fails for a command that asks a server (`isServerQuestion`), for 0 (the test
  * passed on the old code), 126 or 127 (the command did not start) and 128 or more (stopped); an attached file counts.
  * A dirty proof of either kind never proves. `reason` names the first fault in the order exit (with the CI result behind it), commit, CI result, dirty, stale.
  * `head` (the current head commit; lint E2 and rerun pass it, a tick and the evidence file do not): a current-code CI proof that
@@ -679,7 +686,7 @@ export function proofState(p: RunRecord, hash: string | null, head?: string): Pr
   const what = `${p.kind} ${p.id}`;
   if (p.old_code && p.kind === 'run') {
     const e = p.exit_code;
-    if (isCiQuestion(p)) return { state: 'failed', reason: `old-code run ${p.id} asks about CI run ${proofRunNumber(p)}: how that ends does not show which test failed on the old code` };
+    if (isServerQuestion(p)) return { state: 'failed', reason: `old-code run ${p.id} asks a server and runs no test: how it ends does not show which test failed on the old code` };
     // a CI proof says which tests passed on a commit; its failing exit code is the wrapper's, not a test that failed on the old code
     if (p.ci_run && e !== 0) return { state: 'failed', reason: `old-code run ${p.id} is a CI proof with exit ${e}: it shows no failing test` };
     if (e === 0) return { state: 'failed', reason: `old-code run ${p.id} exit 0: the test passed on the old code` };

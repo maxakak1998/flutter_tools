@@ -75,7 +75,7 @@ It is silent without a `pr` section unless the change flow is required. `KG_PR_G
 | How often an equal command runs when one `$(...)` holds a comment with a bracket and a text with a coded `$'...'` end mark | kg does not decode the mark, so two equal commands count as one. |
 | Mark ready through `glab api` (a new title or state with PUT) | From an api call kg reads two things: opening a change (POST) and the merge address of a change (PUT). |
 | A merge train or another address that merges, through `gh api` / `glab api` | As above: only `.../merge_requests/<n>/merge` and `.../pulls/<n>/merge` count. |
-| A merge through `glab api` that names a project number (`projects/7/...`) | It passes with a note: kg asks no server, so it cannot tell which project the number means. `projects/:fullpath/...` is checked. |
+| A command that names its project by a project number, a variable, or a name mixed with a placeholder: `projects/7/...`, `repos/acme/{repo}/...` | It passes with a note: kg asks no server and fills nothing in. The full name, or placeholders alone (`:fullpath`, `{owner}/{repo}`), is checked. |
 | A push, commit or merge inside a script file (`bash merge.sh`) | kg sees only the command that starts the script. |
 | A change opened, merged or readied through `graphql` | kg does not read the query language. |
 | `GIT_DIR=` in front of the command | The command is judged by its folder. |

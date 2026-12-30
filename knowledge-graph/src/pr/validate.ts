@@ -17,7 +17,7 @@ import { readBead } from './bead.js';
 import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
 import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
-import { evidenceFilePath, hashFile, loadLedger, latestProofs, proofRunNumber, ciAgain, evidenceTable, RUNS_DIR, type RunRecord } from './evidence.js';
+import { evidenceFilePath, hashFile, loadLedger, latestProofs, proofRunNumber, proofState, ciAgain, evidenceTable, RUNS_DIR, type RunRecord } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
@@ -123,7 +123,7 @@ function attachedFileLine(o: Opened): string {
 export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string; proof: ProofFile[]; /** The sealed copy that takes the diff file; none under --print-prompt. */ copyDir?: string; /** The lines between the instructions and the first packet file. */ effects?: string[]; /** The question of the early read: no lint, proofs, runs or notes. */ early?: boolean }
 
 function runLine(r: RunRecord, hash: string, note: string | undefined): string {
-  const forDiff = `for the current diff: ${r.old_code ? `old code at ${(r.head_sha ?? '').slice(0, 7)}, counts at later commits` : r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
+  const forDiff = `for the current diff: ${r.old_code ? `old code at ${(r.head_sha ?? '').slice(0, 7)}, ${proofState(r, null).state === 'failed' ? 'does not count' : 'counts at later commits'}` : r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
   // an attached file ran no command: no exit code, and the question says kg did not read it (knowle-frcnol9 R-3)
   if (r.kind === 'file') return `  - ${r.id} attached file ${r.file_name} (sha256 ${(r.file_sha256 ?? '').slice(0, 12)}; replay: ${r.steps}), kg did not read its content, rows ${r.rows.join(', ')}, ${forDiff}`;
   const what = r.kind === 'manual' ? `manual check (steps: ${r.steps}; saw: ${r.observed})` : `\`${r.command}\``;

@@ -12,7 +12,7 @@ import { getSetting } from './settings.js';
 import { architectDocFolders } from './modules.js';
 import { runBoundaries, type GraphSetting } from './boundaries.js';
 import { LOG_FORMAT, parseLog, refsCase, describeCase } from './trailer-check.js';
-import { computeRows, evidenceFor, loadLedger, latestProofs, rowFault, testResultFault, renderRelated, sectionOf, DIFF_LINE, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, isCiQuestion, type RunRecord } from './evidence.js';
+import { computeRows, evidenceFor, loadLedger, latestProofs, rowFault, testResultFault, renderRelated, sectionOf, DIFF_LINE, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, isServerQuestion, type RunRecord } from './evidence.js';
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Citation, type Item, type ParsedFile } from './roles-parse.js';
@@ -974,10 +974,10 @@ function ruleB5(ctx: Ctx): void {
 }
 
 const OLD_CODE_FIX = 'change the test until it fails on the old code, then record it again on the commit before the fix';
-const oldCodeFix = (p: RunRecord): string => isCiQuestion(p)
+const oldCodeFix = (p: RunRecord): string => isServerQuestion(p)
   ? `run the test itself on the commit before the fix with --old-code, or attach the log of the red build with kg change evidence attach --old-code, then kg change evidence retire ${p.id} --reason TEXT` : OLD_CODE_FIX;
 /** The suggestion that ends the fix of a current-code run with a non-zero exit: the run may have been meant to fail on the old code. None for a CI question: it never counts there. */
-const oldCodeHint = (p: RunRecord, rows: string): string => (isCiQuestion(p) ? '' : `, or kg change evidence run --old-code --row ${rows} -- ${p.command ?? '<command>'} when the run was meant to fail on the old code`);
+const oldCodeHint = (p: RunRecord, rows: string): string => (isServerQuestion(p) ? '' : `, or kg change evidence run --old-code --row ${rows} -- ${p.command ?? '<command>'} when the run was meant to fail on the old code`);
 /** The fix of a proof that does not count: an old-code run that failed is a test to change; a current-code run with a non-zero exit may be an old-code run. */
 function failFix(p: RunRecord, state: string, fix: string, rows: string): string {
   if (p.old_code && state === 'failed') return oldCodeFix(p);

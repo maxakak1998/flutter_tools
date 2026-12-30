@@ -13,7 +13,7 @@ import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, updat
 import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
-import { readings, answerAddressRefusal, type Analysis, type CommitInfo, type HookAction } from './hook-commands.js';
+import { readings, answerAddressRefusal, type Analysis, type CommitInfo, type HookAction, unclearProject } from './hook-commands.js';
 import { repoPath, resolveFolder, folderTold, asJudged, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
@@ -647,6 +647,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
    * GH_REPO, else the folder. What kg cannot tell counts as another repository. Only this question asks what kg can tell (R-15).
    */
   const onThisRepo = (x: HookAction): boolean => {
+    if (x.repo && unclearProject(x.repo)) return false;
     if (thisRepo) {
       const named = namedRepo(x);
       if (named) return named === thisRepo;
@@ -724,7 +725,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     const folder = folderOf(act);
     const elsewhere = folder.kind === 'other-repo' ? `${act.tool} runs outside this repository: ${folder.dir} is a different repository`
       : folder.kind === 'unknown' ? `${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}`
-      : act.repo && thisRepo && /^\d+$/.test(act.repo) ? `${act.repo} is a project number, and kg cannot tell which project that is | fix: write projects/:fullpath/ in the address of ${act.tool}, then it is checked`
+      : act.repo && unclearProject(act.repo) ? `kg cannot tell which project ${act.repo} is | fix: write the project's full name, or in an api address only the placeholder ${act.tool.startsWith('glab') ? ':fullpath' : '{owner}/{repo}'}, then the command is checked`
       : act.repo && thisRepo && repoPath(act.repo) !== thisRepo ? `${act.repo} is not this repository's ${remote}` : null;
     // opening, marking ready and merging act on the repository they name, from any folder; a commit and a push act on their folder
     const byName = act.kind !== 'commit' && act.kind !== 'push' && onThisRepo(act);

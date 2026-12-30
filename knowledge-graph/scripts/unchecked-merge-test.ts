@@ -67,13 +67,16 @@ async function partMerge(): Promise<void> {
   reads('gh api -X PUT https://api.github.com/repos/acme/app/pulls/23/merge', '23', 'acme/app');
   reads('if true; then r=$(glab api -X PUT projects/:id/merge_requests/23/merge | cat); fi', '23', null);
   reads('gh api -X PUT repos/{owner}/{repo}/pulls/$N/merge', null, null, '$N');
+  reads('glab api -X PUT projects/:namespace%2F:repo/merge_requests/23/merge', '23', null);
+  for (const [address, project] of [['repos/acme/{repo}', 'acme/{repo}'], ['repos/{owner}/other', '{owner}/other'], ['repos/$R', '$R'], ['repos/$O/$R', '$O/$R']]) reads(`gh api -X PUT ${address}/pulls/23/merge`, '23', project);
+  for (const [address, project] of [['projects/acme%2F:repo', 'acme/:repo'], ['projects/:group%2Fapp', ':group/app'], ['projects/$PID', '$PID']]) reads(`glab api -X PUT ${address}/merge_requests/23/merge`, '23', project);
   for (const c of [
     'glab api projects/:id/merge_requests/23/merge', // no method: a read
     'glab api projects/:id/merge_requests/23', 'gh api repos/acme/app/pulls/23/merge', // GitHub answers whether it is merged
     'glab api -X PUT projects/:id/merge_requests/23 -f description=x', 'glab api -X PUT projects/:id/merge_requests/23/rebase',
     'glab api -X POST projects/:id/merge_requests/23/cancel_merge_when_pipeline_succeeds',
     'gh api -X PUT repos/acme/app/pulls/23/update-branch', 'gh api -X PUT repos/acme/app/pulls/23/merge --help',
-    'gh api -X PUT "$URL/merge"', 'gh api -X PUT "repos/$R/pulls/23/merge"', // E-3: a word kept in a variable
+    'gh api -X PUT "$URL/merge"', // E-3: the whole address in a variable
     'echo glab api -X PUT projects/:id/merge_requests/23/merge',
   ]) assert(analyzeCommand(c).actions.length === 0, `R-4: no action: ${c}`, JSON.stringify(analyzeCommand(c).actions));
 
@@ -88,6 +91,8 @@ async function partMerge(): Promise<void> {
       for (const c of [command, ...requests]) { const r = await decide(g, c); assert(r.code === 0 && r.lines.length === 0, `R-2: a change in order goes through with no line: ${c}`, r.lines.join('\n')); }
       const none = await decide(g, unknown);
       assert(none.code === 2 && none.lines.length === 1 && /^change [!#]24: no work packet recorded it /.test(none.lines[0]), `R-2: a change no packet recorded is stopped: ${unknown}`, none.lines.join('\n'));
+      const [byCommand, byRequest] = [await decide(g, command.replace('23', '$N')), await decide(g, requests[0].replace('/23/', '/$N/'))];
+      assert(byRequest.code === 2 && byRequest.lines.length > 0 && byRequest.lines.join('\n') === byCommand.lines.join('\n'), 'R-2: a variable for the number is stopped as in the merge command', byRequest.lines.join('\n'));
       breakPacket(g);
       const want = await decide(g, command);
       assert(want.code === 2 && want.lines.length > 0, `R-2: the control ${command} is stopped`, want.lines.join('\n'));
@@ -96,10 +101,17 @@ async function partMerge(): Promise<void> {
       assert(skip.code === 0 && readPacket(g.dir).gate_bypass.at(-1)?.reason === 'test skip', 'E-2: a skip with a reason passes and is recorded in the packet', skip.lines.join('\n'));
       const o = await decide(g, other);
       assert(o.code === 0 && o.lines.length === 1 && o.lines[0] === "kg-pr-gate: not gated: acme/other is not this repository's origin", `R-3: another project is not judged here: ${other}`, o.lines.join('\n'));
-      if (url === GL) {
-        const n = await decide(g, 'glab api -X PUT projects/7/merge_requests/23/merge');
-        assert(n.code === 0 && n.lines.length === 1 && n.lines[0] === 'kg-pr-gate: not gated: 7 is a project number, and kg cannot tell which project that is | fix: write projects/:fullpath/ in the address of glab api, then it is checked', 'R-3: a project number runs with a line that names the checked form', n.lines.join('\n'));
+      const unclear = url === GL ? [['7', 'glab api -X PUT projects/7/merge_requests/23/merge'], ['7', 'glab api -X PUT projects/7/merge_requests/$N/merge'], ['7', 'glab mr merge 23 -R 7'], ['acme/:repo', 'glab api -X PUT projects/acme%2F:repo/merge_requests/23/merge'], ['$PID', 'glab api -X PUT projects/$PID/merge_requests/23/merge']]
+        : [['acme/{repo}', 'gh api -X PUT repos/acme/{repo}/pulls/23/merge'], ['{owner}/other', 'gh api -X PUT repos/{owner}/other/pulls/23/merge'], ['$R', 'gh api -X PUT repos/$R/pulls/23/merge']];
+      for (const [project, c] of unclear) {
+        const n = await decide(g, c);
+        const form = url === GL ? ':fullpath' : '{owner}/{repo}';
+        assert(n.code === 0 && n.lines.length === 1 && n.lines[0] === `kg-pr-gate: not gated: kg cannot tell which project ${project} is | fix: write the project's full name, or in an api address only the placeholder ${form}, then the command is checked`, `R-3: a project kg cannot tell runs with a line that names the checked forms: ${c}`, n.lines.join('\n'));
       }
+      gitc(g.root, 'remote', 'rename', 'origin', 'elsewhere');
+      const bare = await decide(g, unclear[0][1]);
+      assert(bare.code === 0 && bare.lines.length === 1 && bare.lines[0].includes(`kg cannot tell which project ${unclear[0][0]} is`), `R-3: the same without a pull-request remote: ${unclear[0][1]}`, bare.lines.join('\n'));
+      gitc(g.root, 'remote', 'rename', 'elsewhere', 'origin');
       for (const c of ['glab api projects/7/merge_requests/110', 'gh api repos/acme/app/pulls/23/merge']) { const r = await decide(g, c); assert(r.code === 0 && r.lines.length === 0, `R-4: a read is silent: ${c}`, r.lines.join('\n')); }
       const cli = g.kg(['change', 'gate', '--hook'], JSON.stringify({ session_id: 'H1', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: g.root, tool_input: { command: requests[0] } }));
       assert(cli.status === 2 && cli.errOut.includes('kg-pr-gate: blocked'), 'R-2: the hook command stops it with exit 2', text(cli));
@@ -224,7 +236,7 @@ async function partProof(part: 'result' | 'question'): Promise<void> {
 
     for (const [name, answer, exit] of [['a wrong run number', 'could not find any workflow run with ID 12', 1], ['a red build', `{"conclusion":"failure","headSha":"${head}"}`, 1], ['a green build', `{"conclusion":"success","headSha":"${head}"}`, 0]] as const) {
       const x = record(answer, exit, view('headSha,conclusion'), ['--old-code']);
-      const reason = `old-code run ${x.rec.id} asks about CI run 12: how that ends does not show which test failed on the old code`;
+      const reason = `old-code run ${x.rec.id} asks a server and runs no test: how it ends does not show which test failed on the old code`;
       assert(x.r.status === 1 && last(x.r) === `kg change evidence: ${x.rec.id} does not prove its row: ${reason}`, `R-9: ${name} is no old-code proof`, `${x.r.status} ${text(x.r)}`);
       const j = proofState(x.rec, null);
       assert(j.state === 'failed' && j.reason === reason && !show().split('\n').includes('EV-2 pass'), `R-9: ${name}: the judge and the row say so`, show());
@@ -233,6 +245,9 @@ async function partProof(part: 'result' | 'question'): Promise<void> {
         const lint = g.kg(['change', 'lint', '--complete', '--packet', g.id]);
         const fix = `run the test itself on the commit before the fix with --old-code, or attach the log of the red build with kg change evidence attach --old-code, then kg change evidence retire ${x.rec.id} --reason TEXT`;
         assert(text(lint).split('\n').some(l => l.includes(x.rec.id) && l.endsWith(`| fix: ${fix}`)), 'R-9: lint names the way out', text(lint));
+        const q = join(g.repo.tmp, 'question.md');
+        const asked = g.kg(['change', 'validate', '--packet', g.id, '--print-prompt', q]);
+        assert(readFileSync(q, 'utf-8').split('\n').some(l => l.includes(x.rec.id) && /old code at [0-9a-f]{7}, does not count/.test(l)), 'R-9: the question of the validator says that the run does not count', text(asked));
       }
       retire(x.rec.id);
     }
@@ -241,10 +256,12 @@ async function partProof(part: 'result' | 'question'): Promise<void> {
     const hint = text(g.kg(['change', 'lint', '--complete', '--packet', g.id])).split('\n').filter(l => l.includes(plain.rec.id));
     assert(hint.length > 0 && !hint.some(l => l.includes('--old-code')), 'R-9: lint does not suggest --old-code for a failed question', hint.join('\n'));
     retire(plain.rec.id);
-    const env = record('gone', 1, ['env', 'A=b', 'gh', 'run', 'view', '12'], ['--old-code']);
-    assert(proofState(env.rec, null).state === 'failed', 'R-9: words in front of gh change nothing');
-    retire(env.rec.id);
     const red = record('', 0, ['make', 'no-such-target'], ['--old-code']);
+    const env0 = red.rec;
+    for (const c of ['env A=b gh run view 12', 'gh run view abc', 'gh run watch 12 --exit-status', 'gh pr checks 23', 'nice -n 10 gh api repos/a/b/actions/runs/12', 'timeout 30s /opt/bin/gh run list', 'glab ci status', 'glab api projects/1/pipelines/2'])
+      assert(proofState({ ...env0, command: c } as RunRecord, null).state === 'failed', `R-9: no old-code proof: ${c}`);
+    for (const c of ['npx tsx scripts/gh-test.ts', 'npx tsx scripts/a-test.ts gh', 'grep -q gh docs/cli.md', 'env A=gh make gate', 'make gh'])
+      assert(proofState({ ...env0, command: c } as RunRecord, null).state === 'ok', `R-9: still an old-code proof: ${c}`);
     assert(red.rec.exit_code > 0 && proofState(red.rec, null).state === 'ok', 'R-9: a failing test run counts as before', JSON.stringify(red.rec));
   } finally { g.cleanup(); }
 }
@@ -254,7 +271,7 @@ function partDocs(): void {
   const doc = (f: string) => readFileSync(join(ROOT, f), 'utf-8');
   const table = doc('docs/hooks-deep-dive.md');
   assert(!table.includes('Merge or ready through') && !table.includes('Only opening a change is read from an api call'), 'R-10: the limits table no longer says that merges through an api call are unchecked');
-  for (const w of ['inside a script file', 'project number', 'Mark ready through `glab api`', 'merge train']) assert(table.split('\n').some(l => l.startsWith('|') && l.includes(w)), `R-10: the limits table names: ${w}`);
+  for (const w of ['inside a script file', 'project number', 'mixed with a placeholder', 'Mark ready through `glab api`', 'merge train']) assert(table.split('\n').some(l => l.startsWith('|') && l.includes(w)), `R-10: the limits table names: ${w}`);
   const rules = doc('.claude/rules/pr-flow.md');
   for (const w of ['account_hash', 'unchecked-merge-test.ts', 'names no commit']) assert(rules.includes(w), `R-10: pr-flow.md names ${w}`);
   for (const f of ['docs/testing.md', 'docs/key-files.md']) assert(doc(f).includes('scripts/unchecked-merge-test.ts'), `R-10: ${f} names the test`);

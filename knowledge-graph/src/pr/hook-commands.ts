@@ -240,6 +240,9 @@ function canonicalCommand(words: string[]): string[] {
   return [words[0], words[at[0]], words[at[1]], ...words.filter((_, i) => i > 0 && !at.includes(i) && !host.includes(i))];
 }
 
+/** A project kg cannot compare, because it asks no server and fills nothing in: a project number, a variable, a name mixed with a placeholder. */
+export const unclearProject = (repo: string): boolean => /^\d+$|\$|(^|\/)[:{]/.test(repo);
+
 /** A project name of an api path; one that cannot be decoded is taken as written. */
 function decoded(name: string): string { try { return decodeURIComponent(name); } catch { return name; } }
 
@@ -300,12 +303,13 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     const fields = fieldsOf(words);
     const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (fieldValues(words).length || flag(API_VALUE_FLAGS, '--input', '--form') !== null ? 'POST' : 'GET')).toUpperCase();
     if (method === 'PUT') { // the merge address of a change; a number in place of the change is a reference, any other word is read as the merge command reads it
-      const m = (w0 === 'glab' ? /(?:^|\/)projects\/([^/]+)\/merge_requests\/([^/]+)\/merge$/ : /(?:^|\/)repos\/([^/]+\/[^/]+)\/pulls\/([^/]+)\/merge$/).exec(path);
+      const m = (w0 === 'glab' ? /(?:^|\/)projects\/([^/]+)\/merge_requests\/([^/]+)\/merge$/ : /(?:^|\/)repos\/([^/]+(?:\/[^/]+)?)\/pulls\/([^/]+)\/merge$/).exec(path);
       if (!m) return null;
-      const own = /^[{:]/.test(m[1]); // `:id`, `:fullpath`, `{owner}/{repo}`, `:owner/:repo`: the folder's
+      const project = decoded(m[1]);
+      const own = (w0 === 'glab' ? /^:(id|fullpath|namespace\/:repo)$/ : /^(\{owner\}|:owner)\/(\{repo\}|:repo)$/).test(project); // placeholders alone: the folder's
       const isRef = /^\d+$/.test(m[2]);
       return base({ kind: 'merge', tool: `${w0} api`, index, dir, changeRef: isRef ? m[2] : null, branch: isRef ? null : m[2],
-        repo: !own ? decoded(m[1]) : w0 === 'glab' ? flag(API_VALUE_FLAGS, '-R', '--repo') : env.GH_REPO ?? null });
+        repo: !own ? project : w0 === 'glab' ? flag(API_VALUE_FLAGS, '-R', '--repo') : env.GH_REPO ?? null });
     }
     if (method !== 'POST') return null;
     if (w0 === 'glab' && path.endsWith('/merge_requests')) {
