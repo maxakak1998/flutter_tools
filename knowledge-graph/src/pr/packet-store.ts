@@ -29,6 +29,8 @@ export interface PacketJson {
   template: { name: string; version: number; files: string[]; roles_hash: string };
   grounding: { kg: 'used' | 'empty' | 'unavailable'; architect_docs: string[] };
   provenance: Record<string, unknown>;
+  /** The history of the code check (verdicts.jsonl) as kg left it after its last line (repeat-stop.ts); absent in a packet of an older kg. */
+  check_history?: { bytes: number; sha256: string };
   change: { url: string; opened_at: string };
   /** `account_hash`: the account the last written description holds (`accountHash`); absent before the first one and in packets of an older kg. */
   handed_over: { head?: string; at: string; diff_hash: string; packet_hash: string; account_hash?: string; draft: boolean; ready: { at: string; diff_hash: string; packet_hash: string } };

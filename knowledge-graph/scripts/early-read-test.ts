@@ -566,19 +566,24 @@ async function statusLine(): Promise<void> {
     const failing = answer({ rows: [['[R-1] a', 'FAIL', 'no handling'], ...IDS_REST] });
     await s.run({ validate: { early: false }, answers: [failing] });
     const twice = await s.run({ validate: { early: false }, answers: [failing] });
-    assert(twice.r.lines.some(l => l.startsWith('failed again: ')), 'the fixture: the full check names a requirement that failed again', twice.r.lines.join('; '));
+    assert(twice.r.lines.some(l => l.startsWith('no further code check: ')), 'the fixture: the full check names a requirement that failed again', twice.r.lines.join('; '));
     const quiet = await s.run({ answers: [early({ rows: [['[R-1] a', 'FAIL', 'no handling'], ...IDS_REST] })] });
-    assert(quiet.r.exitCode === 1 && !quiet.r.lines.some(l => l.startsWith('failed again')), 'an early read prints no repeat notice', quiet.r.lines.join('; '));
+    assert(quiet.r.exitCode === 1 && !quiet.r.lines.some(l => l.startsWith('no further code check: ')), 'an early read prints no repeat notice', quiet.r.lines.join('; '));
     assert(lineOf(g) === undefined, 'a current full check that failed gives V3: no early read line', lineOf(g));
     writeFileSync(join(g.dir, 'OUTPUT.md'), `${contract}- [E-4] another case (R-1)\n`);
     const both = linesOf(g);
     const top = both.findIndex(l => l.startsWith('validation:'));
-    assert(top >= 0 && both[top + 1]?.startsWith('early read:') && both[top + 2]?.startsWith('failed again: '), 'the early read line stands between the validation line and the repeat notice', both.join('\n'));
+    assert(top >= 0 && both[top + 1]?.startsWith('early read:') && both[top + 2]?.startsWith('no further code check: '), 'the early read line stands between the validation line and the repeat notice', both.join('\n'));
     writeFileSync(join(g.dir, 'OUTPUT.md'), contract);
     rmSync(join(g.dir, 'verdict.json'));
     gitc(g.root, 'reset', '-q', '--hard', 'HEAD~1');
     await g.capture(['EV-1', 'EV-2', 'EV-3', 'EV-4', 'EV-5'], ['make', 'gate']);
     await g.resync();
+    // the two fails would hold the last full check (repeat-stop.ts): the history and its mark go
+    rmSync(join(g.dir, 'verdicts.jsonl'));
+    const kept = JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8'));
+    delete kept.check_history;
+    writeFileSync(join(g.dir, 'packet.json'), `${JSON.stringify(kept, null, 2)}\n`);
     const full = await s.run({ validate: { early: false }, answers: [answer()] });
     assert(full.r.exitCode === 0 && lineOf(g) === undefined, 'a current full check: no line', `${full.r.lines.join('; ')} / ${lineOf(g)}`);
     rmSync(join(g.dir, 'verdict.json'));

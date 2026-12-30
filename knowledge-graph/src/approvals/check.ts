@@ -4,13 +4,14 @@
  */
 import { listApprovals, type ApprovalRecord } from './store.js';
 import { getSetting, type LoadedSettings } from '../pr/settings.js';
-import type { ApprovalPoint } from '../pr/config.js';
+import type { ApprovalPoint, AskPoint } from '../pr/config.js';
 
 export type CheckStatus = 'pass' | 'missing' | 'pending' | 'rejected' | 'stale';
 export interface CheckResult { status: CheckStatus; record: ApprovalRecord | null }
 
-/** Who answers this point here: `owner` or `agent`. An urgent packet's hand-over is the owner's whatever the setting says (BR-3). */
-export function approvalWho(settings: LoadedSettings, point: ApprovalPoint, urgent = false): 'agent' | 'owner' {
+/** Who answers this point here: `owner` or `agent`. An urgent packet's hand-over and `recheck` are the owner's whatever the setting says (BR-3). */
+export function approvalWho(settings: LoadedSettings, point: AskPoint, urgent = false): 'agent' | 'owner' {
+  if (point === 'recheck') return 'owner';
   if (urgent && point === 'handover') return 'owner';
   return getSetting(settings, `pr.approvals.${point}`) === 'owner' ? 'owner' : 'agent';
 }

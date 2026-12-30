@@ -6,17 +6,21 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, statSync, writeFileSync } from 'fs';
 import { randomBytes } from 'crypto';
 import { join } from 'path';
-import type { ApprovalPoint } from '../pr/config.js';
+import type { AskPoint, RecheckChoice } from '../pr/config.js';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'stale';
 
 export interface ApprovalRecord {
   schema: 'kg-approval/1';
   id: string;
-  kind: ApprovalPoint;
+  kind: AskPoint;
   /** What the record is about: the bead ref (epic), the packet id (output, handover) or the subject string (release). */
   work: string;
   subject: { hash: string; text?: string; url?: string };
+  /** A `recheck` question only: the way it proposes. */
+  choice?: RecheckChoice;
+  /** A `recheck` question only: the state of the check history when it was asked (repeat-stop.ts `historyState`). */
+  history_state?: string;
   bead: string;
   packet: string;
   asked_by: string;
@@ -128,7 +132,9 @@ export function closeApproval(kgDir: string, id: string, reason: string): boolea
 }
 
 export interface NewApproval {
-  kind: ApprovalPoint; work: string; subject: { hash: string; text?: string; url?: string };
+  kind: AskPoint; work: string; subject: { hash: string; text?: string; url?: string };
+  choice?: RecheckChoice;
+  history_state?: string;
   bead?: string; packet?: string; askedBy: string;
 }
 
@@ -153,6 +159,8 @@ export function createApproval(kgDir: string, n: NewApproval, now: Date = new Da
     schema: 'kg-approval/1', id, kind: n.kind, work: n.work, subject, bead: n.bead ?? '', packet: n.packet ?? '',
     asked_by: n.askedBy, asked_at: now.toISOString(), status: 'pending', reason: '', via: '', answered_at: '', replaced_by: '',
   };
+  if (n.choice) rec.choice = n.choice;
+  if (n.history_state) rec.history_state = n.history_state;
   write(kgDir, rec);
   const channel = n.kind === 'release' ? channelOf(n.work) : '';
   for (const old of listApprovals(kgDir)) {

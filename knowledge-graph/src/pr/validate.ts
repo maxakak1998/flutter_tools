@@ -11,6 +11,7 @@ import { tmpdir } from 'os';
 import { basename, dirname, join } from 'path';
 import { changedPaths, changeToCheck, git, NothingToCheckError, proofHead, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
 import { impactFacts, verdictAnswerLine } from './module-impact.js';
+import { HISTORY_FILE, historyMark, repeatStop } from './repeat-stop.js';
 import { fullTemplateCheck, runLint } from './lint.js';
 import { openPacket, OpenError, updatePacket, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
@@ -309,6 +310,11 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     if (v.early ? openedPlanHash(o, sha) !== startPlan : packetHash(o, sha) !== startHash) throw new TextChanged(`validate: the ${v.early ? 'plan' : 'text'} of packet ${o.packet.id} changed since this command read it; nothing was saved | fix: ${rerun}`);
   };
   const info = [...o.notes];
+  // Epic knowle-6ce0k8n: a packet that keeps failing is held before anything is read for the runner; the early read and the printed question are not
+  if (!v.early && !v.printPrompt) {
+    const held = await repeatStop(o, v.sessionId);
+    if (held.length) return { exitCode: 2, lines: held, info };
+  }
   const name = o.set.set.step_prompts.validate;
   const out = name ? o.set.roles[name]?.output : undefined;
   if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no validate step prompt with an output block'], info };
@@ -458,20 +464,23 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     updatePacket(o.dir, p => {
       // a stale text never sits beside a new verdict (index deviation 12)
       if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
-      // every verdict is kept: one line per finished check, with the full answer; repeatNotice counts its fails, and no command reads it as a verdict (knowle-nj1tn3i, knowle-28ctmpl)
-      appendFileSync(join(o.dir, 'verdicts.jsonl'), line);
+      // every verdict is kept: one line per finished check, with the full answer; repeat-stop.ts counts its fails, and no command reads it as a verdict (knowle-nj1tn3i, knowle-6ce0k8n)
+      // a line cut off in the middle (a killed write, an edit) must not swallow this one
+      const history = join(o.dir, HISTORY_FILE);
+      const cut = existsSync(history) && !/(^|\n)$/.test(readFileSync(history, 'utf-8'));
+      appendFileSync(history, cut ? `\n${line}` : line);
+      p.check_history = historyMark(o.dir);
       writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
       if (!parsed) {
-        if (!p.provenance[vName]) return false;
         delete p.provenance[vName]; // the entry of the earlier run goes with its text
         return;
       }
       p.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
     });
     const head = `validation ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened, 7.7)` : ''}: runner ${run.resolved.name} via ${run.resolved.launcher_program}, model ${run.resolved.model}, ${Math.round(run.durationMs / 1000)} s`;
-    const again = repeatNotice(o);
+    const held = await repeatStop(o, v.sessionId);
     const lines = [head, ...(listed?.value ? [`effect list: ${effects.length} effects in ${listSeconds} s`] : []), parsed ? `wrote ${vPath} and verdict.json` : `no ${vName}.md: ${error?.code} (${error?.message}); verdict.json records it`,
-      ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`), ...(again ? [again] : [])];
+      ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`), ...held];
     return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, info: [...info, ...lint.info] };
   } catch (e) {
     if (e instanceof RunnerError || e instanceof TextChanged) return { exitCode: 2, lines: [e.message], info };
@@ -479,33 +488,6 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   } finally {
     for (const sig of SIGNALS) process.off(sig, onSignal);
   }
-}
-
-/**
- * The requirements among `ids` that failed two checks or more and failed the newest one (knowle-28ctmpl). `history`
- * is the text of verdicts.jsonl; a line without requirement results is no answered check and is passed over.
- */
-export function repeatFails(history: string, ids: string[]): { id: string; checks: number }[] {
-  const answered = history.split('\n').flatMap(line => {
-    try {
-      const rows: unknown = JSON.parse(line)?.requirements;
-      return Array.isArray(rows) && rows.length ? [new Set(rows.filter(r => r?.result === 'fail').map(r => r.id))] : [];
-    } catch { return []; }
-  });
-  const newest = answered.at(-1);
-  return ids.filter(id => newest?.has(id))
-    .map(id => ({ id, checks: answered.filter(failed => failed.has(id)).length }))
-    .filter(r => r.checks > 1);
-}
-
-/** The one line that says which requirements of the contract failed again, and what to do; null when none did. */
-export function repeatNotice(o: Opened): string | null {
-  const path = join(o.dir, 'verdicts.jsonl');
-  if (!existsSync(path)) return null;
-  const again = repeatFails(readFileSync(path, 'utf-8'), (o.model?.byRole.requirements ?? []).map(x => x.id));
-  if (!again.length) return null;
-  const which = again.map(r => `${r.id} failed ${r.checks} checks`).join(', ');
-  return `failed again: ${which} | fix: rewrite each in ${fileDeclaring(o.set, 'requirements')}.md as one rule or a closed list of cases, not for one more case, then kg change output review, then change the code; where it is one already, try the code on each case it covers | reasons of all checks: ${path}`;
 }
 
 /** Spec 7.7: `kg pr status` shows the tightened status and the model's, and whether the verdict is stale. */
