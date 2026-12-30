@@ -113,7 +113,7 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
    ├─ Check daemon.port file → health check existing daemon (verifies `status === 'ok'` AND `project_id` matches current project)
    │   └─ `status === 'shutting_down'` → never adopted: wait (≤15s) for that pid to exit, then spawn
    ├─ Check daemon.pid file → detect zombie processes
-   └─ If no valid daemon → fork() new daemon, poll for daemon.port file (15s timeout → "Daemon startup timed out", classified daemon_unreachable)
+   └─ If no valid daemon → fork() new daemon, poll for daemon.port file (15s timeout → "Daemon startup timed out", classified daemon_unreachable); a daemon that ends first is reported with its reason, except one that lost the database lock (`LOCK_LOST_EXIT`): then the healthy daemon of this project is waited for, within the same limit. Stale daemon files are removed only when they still hold what was read before the health check
 4. clientMain(daemonUrl, projectId):
    ├─ session_id = CLAUDE_CODE_SESSION_ID (no fallback: missing => every tool call returns a validation error); register in session dictionary (fill-empty-only, teammate parent detection)
    ├─ POST /rpc/connect { session_id, pid } to register with daemon (pid lets the daemon reap it if it dies silently)
@@ -132,14 +132,14 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
    ├─ Health check Ollama (GET /api/tags, verify configured model)
    │   └─ If fails: log warning, continue (embedding will fail until Ollama ready)
    └─ Initialize storage (create dirs, load vector extension, create schema)
-       └─ If fails: log error, process.exit(1)
+       └─ If fails: log error, send the reason to the starter, exit 1 (`LOCK_LOST_EXIT` when another process holds the database)
 3. Create DashboardServer (hosts API routes + SSE)
 4. Register dashboard triggers for query, store, evolve, validate, promote
 5. Create HTTP server on `127.0.0.1` (port 0 = OS auto-assign, or set `daemon.port_range_start` in `.knowledge-graph/config.json`)
    Endpoints: POST /rpc (tool dispatch), POST /rpc/connect, POST /rpc/disconnect, POST /rpc/shutdown, GET /health (returns { status ('ok' | 'shutting_down'), project_id, clients, sessions[], uptime_ms, rpc_queue_depth, rpc_locked, startup_import ('pending' | 'running' | 'done') }), all other routes → dashboard
    All HTTP routes apply localhost-only origin checks (`127.0.0.1`, `localhost`, `::1`). POST routes use the shared request body reader in `src/http-utils.ts` with a 1 MB limit.
 6. Write daemon.pid, then daemon.port (listen callback): every program that waits for a start waits for the address file, so the number file is there when it reads it
-7. Startup sync delta import (only if sync/ has changes newer than manifest.last_import_at that are not this daemon's own exports — see the self-write ledger in `src/sync/self-writes.ts`) — runs AFTER listen, inside the RPC mutex. Before 2026-10-27 it ran before listen and took 48-127s on ~3000 sync files, so clients hit the 15s spawn timeout. RPCs arriving meanwhile queue FIFO behind it (KuzuDB cannot overlap queries on one connection, so letting them run concurrently would race the import); /health answers immediately and reports `startup_import`.
+7. Startup sync delta import (only if sync/ has changes newer than manifest.last_import_at that are not this daemon's own exports — see the self-write ledger in `src/sync/self-writes.ts`; or if the database holds no shared note or `<db>.reading` marks an unfinished reading, judged before anything of the start writes: then every file is read) — runs AFTER listen, inside the RPC mutex. Before 2026-10-27 it ran before listen and took 48-127s on ~3000 sync files, so clients hit the 15s spawn timeout. RPCs arriving meanwhile queue FIFO behind it (KuzuDB cannot overlap queries on one connection, so letting them run concurrently would race the import); /health answers immediately and reports `startup_import`.
 8. Start idle timer (auto-shutdown after configurable timeout, default 300s) and the session reaper (every 60s, `KG_SESSION_REAP_MS`)
 ```
 

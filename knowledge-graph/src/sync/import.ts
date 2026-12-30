@@ -85,6 +85,8 @@ function readJsonDir<T>(dirPath: string, present?: Set<string>, unparseable?: st
 // ============================================================
 
 export interface ImportOptions {
+  /** Read every file without asking the gate (the start of a daemon whose database holds no shared note). */
+  all?: boolean;
   /** sync_ids of pending local exports; shields only those without a base entry (index decision 4). */
   protectSyncIds?: Iterable<string>;
   /** R9: refusal of the merge re-export when this kg is older than the project. */
@@ -161,7 +163,7 @@ export async function importPulled(
   opts: ImportOptions = {},
 ): Promise<ImportResult | null> {
   const m = readManifestOrEmpty(syncDir);
-  if (!checkForNewerSyncFiles(syncDir, m.last_import_at, m.self_writes)) return null;
+  if (!opts.all && !checkForNewerSyncFiles(syncDir, m.last_import_at, m.self_writes)) return null;
   return importAllFlushed(exporter, syncDir, storage, embedder, linker, config, opts);
 }
 

@@ -2,7 +2,7 @@
 /**
  * knowle-9599g1l: the daemon writes daemon.port and daemon.pid so that a reader never meets an empty file.
  * knowle-jnl3vog: the number file is there before the address file (R-1), a removal at the stop goes address first (E-1), and each
- * command answers as today when it finds the number of a live process and no address file (R-2).
+ * command answers as today when it finds the number of a live process and no address file (R-2; the answer of R-2 (h) changed with knowle-8d0lid5).
  * The daemon runs with scripts/fixtures/slow-write.cjs (a write creates the file empty and waits 400 ms), so a plain
  * write is seen every time. Needs `npm run build`: a temp daemon from dist/, the fake Ollama, temp HOME and KG_SESSIONS_DIR.
  */
@@ -187,7 +187,10 @@ async function numberWithoutAddress(root: string): Promise<void> {
   }
 }
 
-/** R-2 (h): the number is that of a real daemon that holds the database, and its address file is gone. */
+/**
+ * R-2 (h): the number is that of a real daemon that holds the database, and its address file is gone. Its own daemon loses
+ * the database lock, so the command waits for the holder to the start limit (knowle-8d0lid5 AC-5, E-2).
+ */
 async function heldDatabase(): Promise<void> {
   const s = scratch('held');
   const pidFile = join(s.kgDir, 'daemon.pid');
@@ -195,12 +198,19 @@ async function heldDatabase(): Promise<void> {
   const daemon = Number(read(pidFile));
   try {
     unlinkSync(join(s.kgDir, 'daemon.port'));
-    const q = await kg(s.proj, ['query', 'anything']).done;
+    const asked = kg(s.proj, ['query', 'anything']);
+    const second = new Set<number>(); // the daemons the command itself forked
+    const watch = setInterval(() => {
+      for (const n of spawnSync('pgrep', ['-P', String(asked.child.pid), '-f', 'daemon.js'], { encoding: 'utf-8' }).stdout.split('\n')) if (Number(n)) second.add(Number(n));
+    }, 20);
+    const q = await asked.done;
+    clearInterval(watch);
+    const left = [...second].filter((n) => { try { return process.kill(n, 0); } catch { return false; } });
     let alive = false;
     try { alive = process.kill(daemon, 0); } catch { /* gone */ }
-    assert(daemon > 0 && q.code === 1 && q.out.includes('the daemon exited (code 1) before it was ready') && alive && read(pidFile) === String(daemon),
-      'R-2 (h): with a real daemon holding the database and no address file, kg query ends with the daemon exited (code 1), and that daemon goes on with its number in daemon.pid',
-      `daemon ${daemon}, alive ${alive}, pid file ${read(pidFile)}, list ${list.code}, code ${q.code}, ${q.out.slice(-300)}`);
+    assert(daemon > 0 && q.code === 1 && q.out.includes('Daemon startup timed out after 15s') && alive && read(pidFile) === String(daemon) && left.length === 0,
+      'R-2 (h): with a real daemon holding the database and no address file, kg query ends with Daemon startup timed out after 15s, that daemon goes on with its number in daemon.pid, and no second daemon is left',
+      `daemon ${daemon}, alive ${alive}, second ${[...second]} left ${left}, pid file ${read(pidFile)}, list ${list.code}, code ${q.code}, ${q.out.slice(-300)}`);
   } finally {
     if (daemon > 0) try { process.kill(daemon, 'SIGKILL'); } catch { /* gone */ }
   }

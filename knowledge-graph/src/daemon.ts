@@ -8,13 +8,13 @@
  */
 
 import { createServer, IncomingMessage, ServerResponse } from 'http';
-import { unlinkSync, existsSync, readFileSync, readdirSync, statSync } from 'fs';
+import { unlinkSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'fs';
 import { join, basename, dirname } from 'path';
 import { createCore, CoreComponents } from './core.js';
 import { parseRpcRequest, formatResult, formatError } from './rpc.js';
 import { startupAnswer, IMPORTING_ERROR_CODE, type ImportProgress } from './import-progress.js';
 import { KnowledgeConfig } from './config.js';
-import { log, logError, setFileLogger, DAEMON_SHUTTING_DOWN_MESSAGE, type DomainStatsCache } from './types.js';
+import { log, logError, setFileLogger, DAEMON_SHUTTING_DOWN_MESSAGE, LOCK_LOST_EXIT, type DomainStatsCache } from './types.js';
 import { FileLogger, parseLogLevel } from './logger.js';
 import { randomUUID } from 'crypto';
 import { createCacheManager } from './cache.js';
@@ -87,6 +87,13 @@ const STARTUP_IMPORT_TEST_DELAY_MS = parseInt(process.env.KG_TEST_STARTUP_IMPORT
 // Main daemon entry point
 // ============================================================
 
+/** The program that started this daemon has no other view of it: it gets the reason before the end. */
+async function endFailedStart(e: unknown, code: number): Promise<never> {
+  const startError = e instanceof Error ? e.message : String(e);
+  if (process.send && process.connected) await new Promise<void>((sent) => { process.send!({ startError }, () => sent()); });
+  process.exit(code);
+}
+
 async function daemonMain(): Promise<void> {
   const configJson = process.env.KG_DAEMON_CONFIG;
   const kgDir = process.env.KG_PROJECT_DIR;
@@ -113,7 +120,7 @@ async function daemonMain(): Promise<void> {
   const compacting = compactMarkLine(kgDir);
   if (compacting) {
     logError(compacting);
-    process.exit(1);
+    await endFailedStart(compacting, 1);
   }
   // Project name = basename of the dir containing .knowledge-graph — used as the
   // kg beads issue-ref prefix (e.g. "upcoz-mobile" → "upcozm-a3f9").
@@ -129,7 +136,9 @@ async function daemonMain(): Promise<void> {
     core = await createCore(config, process.env.KG_CONFIG_PATH);
   } catch (e) {
     logError('Daemon: failed to initialize core:', e);
-    process.exit(1);
+    // Another process holds the database (kuzu names it): the starter then waits for that one (daemon-manager.ts).
+    await endFailedStart(e, /Could not set lock on file/.test(String(e)) ? LOCK_LOST_EXIT : 1);
+    return;
   }
 
   const { storage, embedder, retriever, linker, eventBus, entityRegistry } = core;
@@ -140,6 +149,22 @@ async function daemonMain(): Promise<void> {
 
   const cacheManager = createCacheManager(kgDir);
   cacheManager.ensureDir();
+
+  // A database that holds no shared note reads every shared file, whatever the manifest says (`kg reset-db`, a database
+  // removed by hand). Judged before anything of this start writes into it. The mark stays until a reading has ended, so
+  // one that was cut short is finished at the next start.
+  const readingMark = `${config.db.path}.reading`;
+  let readAll = false;
+  try {
+    const chunkFiles = join(kgDir, 'sync', 'chunks');
+    if (existsSync(chunkFiles) && readdirSync(chunkFiles).some((f) => f.endsWith('.json'))) {
+      readAll = existsSync(readingMark)
+        || !(await storage.listChunks({}, ALL_ITEMS)).some((c) => c.layer !== 'operational' && c.layer !== 'entity-index');
+      if (readAll) writeFileWhole(readingMark, '');
+    }
+  } catch (e) {
+    log('Sync: could not judge whether the database holds the shared notes (non-fatal):', e);
+  }
 
   // Upgrade: fields an older build kept in sync_extra move into their columns, before any request or import reads them.
   try {
@@ -206,10 +231,12 @@ async function daemonMain(): Promise<void> {
       // R7: a missing manifest means "never imported" (a fresh clone imports everything).
       const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, {
         writeGuard,
+        all: readAll,
         // "importing N of M": stored as given; startupAnswer decides whether it is long. The first report (done 0) means the count is known.
         onProgress: (p) => { startupProgress = p; settleImportKnown(); },
       });
       deferredRetry.noteImport(importResult);
+      if (readAll && importResult && importResult.deferred.length === 0) rmSync(readingMark, { force: true });
       if (!importResult) {
         log('Sync: no newer sync files detected, skipping import');
         return;
@@ -1569,14 +1596,26 @@ async function daemonMain(): Promise<void> {
     }
   });
 
+  // A port another program holds ends the start with its reason.
+  server.once('error', (e) => {
+    logError('Daemon: cannot listen:', e);
+    void endFailedStart(e, 1);
+  });
+
   // Listen on configured port or auto-assign
   const portRangeStart = parseInt(process.env.KG_PORT_RANGE_START || '0', 10);
   server.listen(portRangeStart, '127.0.0.1', () => {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : portRangeStart;
     // the number file first: every program that waits for a start waits for the address file, and may then read the number
-    writeFileWhole(pidFile, String(process.pid));
-    writeFileWhole(portFile, String(actualPort));
+    try {
+      writeFileWhole(pidFile, String(process.pid));
+      writeFileWhole(portFile, String(actualPort));
+    } catch (e) {
+      logError('Daemon: cannot write its number or address file:', e);
+      void endFailedStart(e, 1);
+      return;
+    }
     log(`Daemon: listening on http://127.0.0.1:${actualPort} (project: ${projectId})`);
   });
 
@@ -1682,5 +1721,5 @@ function isPidAlive(pid: number): boolean {
 
 daemonMain().catch((e) => {
   log('Daemon: fatal error:', e);
-  process.exit(1);
+  void endFailedStart(e, 1);
 });
