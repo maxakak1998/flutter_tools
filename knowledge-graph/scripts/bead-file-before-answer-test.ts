@@ -28,6 +28,9 @@ function assert(condition: boolean, name: string, detail?: string): void {
 const DIST_CLI = join(new URL('..', import.meta.url).pathname, 'dist', 'cli.js');
 const BEHIND = "the change is saved, but the bead's file in the sync folder is not up to date, so a review may read the older text";
 const LINE = `${BEHIND} | fix: kg sync status names the cause`;
+/** The form after an error of the write: the message of that error. */
+const hasError = (line: unknown, message: RegExp): boolean => String(line).startsWith(`${BEHIND} (`) && message.test(String(line))
+  && String(line).endsWith(') | fix: remove that cause; the next KG write then writes the file');
 
 type Answer = Record<string, any>;
 interface Run { status: number | null; out: string; errOut: string }
@@ -96,13 +99,15 @@ async function writes(): Promise<void> {
     if (n === 1) assert(linked.length === 1, 'R-1: issue_relate: the file holds the link', JSON.stringify(linked)); // round 2 cannot write
     await check('issue_relate', relate);
 
-    const stepRefs = (a: Answer): string[] => [...a.created, ...a.updated, ...(a.epic_blocked_by_changed ? [epic] : [])];
+    const stepRefs = (a: Answer): string[] => [...a.created, ...a.updated, ...a.dropped, ...(a.epic_blocked_by_changed ? [epic] : [])];
     const steps = [{ tid: 'T-1.1', text: `write the code ${n}`, phase: 1, done: false }, { tid: 'T-1.2', text: `write the docs ${n}`, phase: 1, done: false }];
     await check('issue_steps_sync that creates steps', await write('issue_steps_sync', { epic_ref: epic, packet_id: `pk${n}`, steps }, stepRefs));
     const changed = [{ ...steps[0], text: `write the new code ${n}` }, { ...steps[1], done: true }];
     await check('issue_steps_sync that changes steps', await write('issue_steps_sync', { epic_ref: epic, packet_id: `pk${n}`, steps: changed }, stepRefs));
     const same = await d.rpc('issue_steps_sync', { epic_ref: epic, packet_id: `pk${n}`, steps: changed }) as Answer;
     assert(same.changed_ids.length === 0 && same.sync_behind === undefined, `E-3: issue_steps_sync that changes nothing has no sync_behind (${n})`, JSON.stringify(same));
+
+    await check('issue_steps_sync that drops a step', await write('issue_steps_sync', { epic_ref: epic, packet_id: `pk${n}`, steps: [changed[0]] }, stepRefs));
 
     await check('decision_record with open_bead', await write('decision_record', {
       content: `Decision ${n}: invoices are exported in one file per month because the accountant reads them by month.`,
@@ -122,7 +127,7 @@ async function writes(): Promise<void> {
     assert(done.answer.sync_behind === undefined, `R-5: ${name}: no sync_behind in a normal write`, JSON.stringify(done.answer.sync_behind));
   };
   const saysBehind = async (name: string, done: Done): Promise<void> => {
-    assert(done.answer.sync_behind === LINE, `R-4: ${name}: the answer has sync_behind with the line`, JSON.stringify(done.answer));
+    assert(hasError(done.answer.sync_behind, /EACCES/), `R-4: ${name}: the answer has sync_behind with the message of the error`, JSON.stringify(done.answer));
   };
 
   const runKg = (cwd: string, args: string[]): Promise<Run> => new Promise((resolve) => {
@@ -193,11 +198,11 @@ async function writes(): Promise<void> {
       try {
         await eachWrite(saysBehind);
         const shown = await d.rpc('issue_update', { issue_ref: a, description: 'Saved, not exported.' }) as Answer;
-        assert(shown.sync_behind === LINE && (await show(a)).description === 'Saved, not exported.', 'R-4: the change is saved in the database', JSON.stringify(shown));
+        assert(hasError(shown.sync_behind, /EACCES/) && (await show(a)).description === 'Saved, not exported.', 'R-4: the change is saved in the database', JSON.stringify(shown));
         let run = await runKg(fx.root, ['--new', '--file', put('n.md', '# Protected new\n\nBody.\n')]);
-        assert(run.status === 0 && run.errOut.includes(`info: ${LINE}`) && /created, v1/.test(run.out), 'R-5: --new prints the info line and exits 0', JSON.stringify(run));
+        assert(run.status === 0 && run.errOut.includes(`info: ${BEHIND} (`) && /EACCES/.test(run.errOut) && /created, v1/.test(run.out), 'R-5: --new prints the info line and exits 0', JSON.stringify(run));
         run = await runKg(fx.root, [a, '--file', put('e.md', '# Protected edit\n\nBody.\n'), '--version', String((await show(a)).version)]);
-        assert(run.status === 0 && run.errOut.includes(`info: ${LINE}`) && / -> v/.test(run.out), 'R-5: an existing bead: the info line and exit 0', JSON.stringify(run));
+        assert(run.status === 0 && run.errOut.includes(`info: ${BEHIND} (`) && /EACCES/.test(run.errOut) && / -> v/.test(run.out), 'R-5: an existing bead: the info line and exit 0', JSON.stringify(run));
       } finally {
         chmodSync(chunksDir, mode);
       }
@@ -437,7 +442,16 @@ async function queue(): Promise<void> {
       try {
         await rpc('decision_record', { content: 'EMBEDFAILS: invoices are printed on Fridays because the courier collects them then.', summary: 'Invoices on Friday', domain: 'export', keywords: ['invoice', 'friday'], importance: 'medium', open_bead: { title: 'Opened while protected', description: 'Kept as well.' } });
       } catch (e) { protectedMessage = (e as Error).message; } finally { delete control.failOn; chmodSync(chunksDir, mode); }
-      assert(protectedMessage.endsWith(`; ${LINE}`), 'R-4: a failed decision_record whose bead file cannot be written says so at the end', protectedMessage);
+      assert(hasError(protectedMessage.split('; ').slice(1).join('; '), /EACCES/), 'R-4: a failed decision_record whose bead file cannot be written says so at the end', protectedMessage);
+
+      const known = (await rpc('issue_create', { title: 'Known work', description: 'Already there.' })).issue_ref as string;
+      chmodSync(chunksDir, 0o555);
+      writeFileSync(failFlag, 'link');
+      let linkMessage = '';
+      try {
+        await rpc('decision_record', { content: 'Returned goods are checked in the shop before the refund is paid out.', summary: 'Check before refund', domain: 'export', keywords: ['refund', 'check'], importance: 'medium', work: [known], open_bead: { title: 'Opened before the link', description: 'Linked.' } });
+      } catch (e) { linkMessage = (e as Error).message; } finally { rmSync(failFlag, { force: true }); chmodSync(chunksDir, mode); }
+      assert(/injected: the read after the first link/.test(linkMessage) && hasError(linkMessage.split('; ').slice(1).join('; '), /EACCES/), 'R-4: a decision_record that fails while it links says that the bead file is behind', linkMessage);
     }
 
     const failing = async (method: string, params: Record<string, unknown>): Promise<string> => {
@@ -466,6 +480,10 @@ async function queue(): Promise<void> {
     assert(!!beadOf(stopStep) && !!beadOf(epic)?.blocked_by?.includes(stopStep), 'R-4: after a restart the step file and the Epic blocked_by are written', JSON.stringify(beadOf(epic)?.blocked_by));
     assert(!!noteOf('Stop note'), "R-4: after a restart the note's file is written");
     assert(!linked(noteOf('Stop from'), noteOf('Stop to')), 'R-4: after a restart the edge file is not written by itself');
+    await rpc('knowledge_link', { source_id: stopTo, target_id: stopFrom, relation: 'depends_on' });
+    await until(() => linked(noteOf('Stop from'), noteOf('Stop to')));
+    assert(linked(noteOf('Stop from'), noteOf('Stop to')), 'R-4: after a restart the next edge refresh writes the left-out edge file');
+    for (const name of itemFiles(edgesDir)) rmSync(join(edgesDir, name));
     const resync = await new Promise<number | null>((resolve) => spawn(process.execPath, [DIST_CLI, 'sync', 'export'], { cwd: fx.root, env, stdio: 'ignore' }).on('close', resolve));
     assert(resync === 0 && linked(noteOf('Stop from'), noteOf('Stop to')), 'R-4: kg sync export writes the edge file', `exit ${resync}`);
 
@@ -475,7 +493,8 @@ async function queue(): Promise<void> {
       const modes = [syncDir, chunksDir].map((p) => ({ p, mode: statSync(p).mode }));
       modes.forEach((m) => chmodSync(m.p, 0o555));
       try {
-        await rpc('issue_update', { issue_ref: epic, description: 'Text while the folder was protected.' });
+        const running = await rpc('issue_update', { issue_ref: epic, description: 'Text while the folder was protected.' });
+        assert(hasError(running.sync_behind, /EACCES/), 'R-4: the whole sync folder write-protected: the line holds the message', JSON.stringify(running.sync_behind));
         await d.stop();
       } finally { modes.forEach((m) => chmodSync(m.p, m.mode)); }
       d = await startTempDaemon(fx.root, control);
@@ -493,6 +512,26 @@ async function queue(): Promise<void> {
     d = await startTempDaemon(fx.root, control);
     const exported = await new Promise<number | null>((resolve) => spawn(process.execPath, [DIST_CLI, 'sync', 'export'], { cwd: fx.root, env, stdio: 'ignore' }).on('close', resolve));
     assert(exported === 0 && String(beadOf(epic)?.content).endsWith('Text before the kill.'), 'R-4: kg sync export writes the file with the new text', `exit ${exported}, ${beadOf(epic)?.content}`);
+
+    console.error('\n📋 R-4 (queue): a new bead left out, SIGKILL, and another file changed before the next start');
+    let fresh = '';
+    breakEdges();
+    try {
+      fresh = (await rpc('issue_create', { title: 'New and left out', description: 'Never had a file.' })).issue_ref as string;
+      process.kill(Number(readFileSync(join(fx.kgDir, 'daemon.pid'), 'utf-8').trim()), 'SIGKILL');
+      await d.stop();
+    } finally { fixEdges(); }
+    assert(!beadOf(fresh), 'setup: the new bead has no file', JSON.stringify(beadOf(fresh)));
+    // what a `git pull` brings: a changed file of another item
+    const pulled = noteOf('Linked from');
+    writeFileSync(join(chunksDir, `${pulled.sync_id}.json`), JSON.stringify({ ...pulled, content: `${pulled.content} Changed by a teammate.`, version: pulled.version + 1, updated_at: new Date().toISOString() }, null, 2) + '\n');
+    d = await startTempDaemon(fx.root, control);
+    const inDb = (await rpc('issue_show', { issue_ref: fresh })).issue;
+    const held = json(join(syncDir, '.conflicts.json')) as Array<{ sync_id: string }> | null;
+    const id = (held ?? []).map((c) => c.sync_id).find((x) => !existsSync(join(chunksDir, `${x}.json`)));
+    assert(!!inDb && !!id && !beadOf(fresh), 'R-4: the new bead is in the database and in .conflicts.json, with no file', `${JSON.stringify(held)} ${inDb?.title}`);
+    const resolved = await new Promise<number | null>((resolve) => spawn(process.execPath, [DIST_CLI, 'sync', 'resolve', String(id), 'keep-local'], { cwd: fx.root, env, stdio: 'ignore' }).on('close', resolve));
+    assert(resolved === 0 && !!beadOf(fresh), 'R-4: kg sync resolve keep-local writes its file', `exit ${resolved}`);
 
     console.error('\n📋 R-4 (queue): the folder is writable again');
     if (process.getuid?.() === 0) console.error('  ⏭️  running as root: chmod cannot force a write failure, skipped');
