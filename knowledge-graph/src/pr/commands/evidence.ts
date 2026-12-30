@@ -4,7 +4,7 @@ import { getSetting } from '../settings.js';
 import { packetDiffHash, git } from '../diff-hash.js';
 import { rerunEvidence } from '../rerun.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, syncEvidence, evidenceShowLines, attachFile, detachFile, hiddenCaptureLines, fileProofs, loadLedger, retireRecord, ciNotGreen, proofState, dirtyPaths, rowIdProblem, AttachError, DirtyTreeError, CommandRefusedError } from '../evidence.js';
+import { captureRun, recordManual, syncEvidence, evidenceShowLines, attachFile, detachFile, hiddenCaptureLines, fileProofs, loadLedger, retireRecord, ciNotGreen, isCiQuestion, proofState, dirtyPaths, rowIdProblem, AttachError, DirtyTreeError, CommandRefusedError } from '../evidence.js';
 import { type Opened } from '../packet-store.js';
 import { cliSessionId } from '../../session-store.js';
 import { EXIT, out, err, UsageError, parseFlags, open, openParsed, stepsAfter, type Handler } from './shared.js';
@@ -33,7 +33,7 @@ export const commands: Record<string, Handler> = {
           onOutput: (c, s) => (s === 'out' ? process.stdout : process.stderr).write(c),
         });
         err(`kg change evidence: recorded ${r.record.id} (exit ${r.exitCode})`);
-        if (ciNotGreen(r.record)) {
+        if (ciNotGreen(r.record) || (r.record.old_code && isCiQuestion(r.record))) {
           err(`kg change evidence: ${r.record.id} does not prove its row: ${proofState(r.record, null).reason}`); // the judge's order: a commit mismatch is named before the result
           return r.exitCode || EXIT.NEGATIVE;
         }

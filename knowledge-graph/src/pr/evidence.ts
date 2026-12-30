@@ -178,6 +178,11 @@ export function ciRunNumber(command: string | undefined): string | null {
   return ciCommand(command)?.number ?? null;
 }
 
+/** A run that only asks about a CI run (`gh run view ...`): its exit code is the question's or the build's, not a test's. */
+export function isCiQuestion(p: Pick<RunRecord, 'command'>): boolean {
+  return !!ciCommand(p.command);
+}
+
 /** A CI answer as text: without colour codes and byte order marks. */
 const plainAnswer = (text: string): string => text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\ufeff/g, '');
 
@@ -235,16 +240,16 @@ export function ciNamesPart(command: string | undefined): boolean {
   return !!ciCommand(command)?.namesPart;
 }
 
-/** A current-code CI proof with the field `ci_conclusion` that is not green: the result `success` together with exit code 0. */
+/** A current-code CI proof with the field `ci_conclusion` that is not green: the result `success` of a named commit together with exit code 0. */
 export function ciNotGreen(p: RunRecord): boolean {
-  return !p.old_code && p.ci_conclusion !== undefined && (p.ci_conclusion !== 'success' || p.exit_code !== 0);
+  return !p.old_code && p.ci_conclusion !== undefined && (p.ci_conclusion !== 'success' || p.exit_code !== 0 || !p.ci_head_sha);
 }
 
 /** What the result of its CI run holds against a current-code proof, whatever its exit code; null when nothing. */
 function ciResultReason(p: RunRecord): string | null {
-  if (p.old_code || p.ci_conclusion === undefined || p.ci_conclusion === 'success') return null;
+  if (p.old_code || p.ci_conclusion === undefined || (p.ci_conclusion === 'success' && p.ci_head_sha)) return null;
   const run = `CI run ${ciRunNumber(p.command) ?? '?'}`;
-  if (p.ci_conclusion === null) return `the answer of ${run} names no result; record it with --json headSha,conclusion, then kg change evidence retire ${p.id} --reason TEXT`;
+  if (p.ci_conclusion === null || p.ci_conclusion === 'success') return `the answer of ${run} names no ${p.ci_conclusion === null ? 'result' : 'commit'}; record it with --json headSha,conclusion, then kg change evidence retire ${p.id} --reason TEXT`;
   return p.ci_conclusion === '' ? `${run} has not finished` : `${run} ended ${p.ci_conclusion}`;
 }
 
@@ -267,13 +272,13 @@ export function proofRunNumber(p: Pick<RunRecord, 'command' | 'ci_run'>): string
 
 /**
  * The one rule for the command to run again for an out-of-date or failed CI proof, asked by rerun and `validate`; null for any
- * other record. `asks`: the recorded command cannot prove the row (its answer named no result, or it names a job or an
+ * other record. `asks`: the recorded command cannot prove the row (its answer named no result or no commit, or it names a job or an
  * attempt), so the command that asks for the result stands in its place. A marker proof's command holds no run number.
  */
 export function ciAgain(p: RunRecord): { command: string; asks: boolean } | null {
   const recorded = ciCommandTemplate(p.command) ?? (p.ci_run ? p.command ?? null : null);
   if (!recorded) return null;
-  const asks = p.ci_conclusion === null || (p.ci_conclusion !== undefined && ciNamesPart(p.command));
+  const asks = p.ci_conclusion === null || (p.ci_conclusion !== undefined && (!p.ci_head_sha || ciNamesPart(p.command)));
   return { command: asks ? ciAskTemplate(p.command) as string : recorded, asks };
 }
 
@@ -674,6 +679,7 @@ export function proofState(p: RunRecord, hash: string | null, head?: string): Pr
   const what = `${p.kind} ${p.id}`;
   if (p.old_code && p.kind === 'run') {
     const e = p.exit_code;
+    if (isCiQuestion(p)) return { state: 'failed', reason: `old-code run ${p.id} asks about CI run ${proofRunNumber(p)}: how that ends does not show which test failed on the old code` };
     // a CI proof says which tests passed on a commit; its failing exit code is the wrapper's, not a test that failed on the old code
     if (p.ci_run && e !== 0) return { state: 'failed', reason: `old-code run ${p.id} is a CI proof with exit ${e}: it shows no failing test` };
     if (e === 0) return { state: 'failed', reason: `old-code run ${p.id} exit 0: the test passed on the old code` };

@@ -135,7 +135,7 @@ console.error('\n== R-1 to R-3: the result of the run decides ==');
     assert(test.r.status === 0 && test.rec.ci_conclusion === undefined && !text(test.r).includes(NO_PROOF) && rowPasses(g), 'E-7: a program other than gh is an ordinary run (both)', `${text(test.r)} ${JSON.stringify(test.rec)}`);
     retire(g, test.rec.id);
     const oldCode = record(g, one('failure', h), cmd(123), ['--old-code']);
-    assert(oldCode.r.status === 0 && !text(oldCode.r).includes(NO_PROOF), 'R-3: an old-code record: output and exit code as before (both)', text(oldCode.r));
+    assert(oldCode.r.status === 1 && lastLine(oldCode.r).includes(`${NO_PROOF}: old-code run ${oldCode.rec.id} asks about CI run 123`), 'R-3: a CI question saved with --old-code shows no failing test (knowle-imlklpv)', text(oldCode.r));
   } finally { g.cleanup(); }
 }
 

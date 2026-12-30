@@ -22,6 +22,7 @@ import { folderOfBranch } from '../close-gate.js';
 import { defaultOwnPackageDir, ownCommit, qualify } from '../build-stamp.js';
 import { blockIds, noAnswerText, recordLift, runChild, short7, splitLines } from '../newer-build.js';
 import { readBead } from './bead.js';
+import { accountChanged } from './pr-body.js';
 import { flowRequired, FLOW_MISSING_LINE } from './setup.js';
 import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
 export { packetHash, rulesV, rulesAgentReview, modelFamily, repoPath };
@@ -112,7 +113,8 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   // an autonomy packet's V1 to V5 come from `kg pr lint --complete` (one implementation, validation-rules.ts); the setting-driven V1 to V3 are added here
   if (o.packet.review_mode !== 'agent') v.push(...rulesV(o, diff, beadSha));
   if (!go.skipReview) v.push(...rulesU(o, diff, beadSha), ...rulesA(o, diff, beadSha));
-  return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info: lint.info, opened: o, diff };
+  const info = !go.skipReview && accountChanged(o) ? [...lint.info, `info: ${o.set.set.account}.md changed after the last export; the next kg change export writes it into the description`] : lint.info;
+  return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info, opened: o, diff };
 }
 
 /** `sessionDir`: the folder the agent's session was started in (CLAUDE_PROJECT_DIR), when the harness says one. */
@@ -722,6 +724,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     const folder = folderOf(act);
     const elsewhere = folder.kind === 'other-repo' ? `${act.tool} runs outside this repository: ${folder.dir} is a different repository`
       : folder.kind === 'unknown' ? `${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}`
+      : act.repo && thisRepo && /^\d+$/.test(act.repo) ? `${act.repo} is a project number, and kg cannot tell which project that is | fix: write projects/:fullpath/ in the address of ${act.tool}, then it is checked`
       : act.repo && thisRepo && repoPath(act.repo) !== thisRepo ? `${act.repo} is not this repository's ${remote}` : null;
     // opening, marking ready and merging act on the repository they name, from any folder; a commit and a push act on their folder
     const byName = act.kind !== 'commit' && act.kind !== 'push' && onThisRepo(act);
@@ -798,6 +801,8 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       ?? await runGate({ root, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env }); // no such branch: the lookup says so
     if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg change templates check` }); continue; }
     const lines = g.exitCode === 0 ? [] : [...g.lines];
+    // S4: the reviewer reads the account the last export wrote
+    if (g.opened && accountChanged(g.opened)) lines.push(`S4 ${g.opened.set.set.account}.md: changed after the last export, so the description of the change is an old one | fix: kg change export${g.opened.packet.change.url ? ' --url <address>' : ''}, run the command it prints, then run this command again`);
     // S2: the change must show the content the evidence describes
     const pushesHere = (x: HookAction): boolean => x.pushes && folderOf(x).kind === 'ok'; // a push from another repository's folder sends other commits
     const pushedEarlier = pushesHere(act) || actions.some(x => x.index < act.index && pushesHere(x) && targetsOf(x, branchOf(x)).some(t => t.branch === branch));

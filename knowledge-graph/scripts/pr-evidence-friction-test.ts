@@ -167,7 +167,7 @@ console.error('\n== a CI proof must belong to its commit (R-2) ==');
     g.kg(['pr', 'evidence', 'run', '--row', 'EV-3', '--packet', g.id, '--', 'gh', 'run', 'view', '125', '--exit-status', '--json', 'headSha,conclusion']);
     const none = runs(g).find(x => x.command?.startsWith('gh run view 125'));
     const { id: _id, ...fields } = (none ?? {}) as unknown as Record<string, unknown>; void _id;
-    assert(!!none && !('ci_head_sha' in none) && recordId(fields) === none.id && proofState(none, none.diff_hash).state === 'ok', 'E-6: no headSha in the output: no field, own id, judged as before (passes on both codes)', JSON.stringify(none));
+    assert(!!none && !('ci_head_sha' in none) && recordId(fields) === none.id && proofState(none, none.diff_hash).state === 'failed' && proofState(none, none.diff_hash).reason.includes('names no commit'), 'E-6: no headSha in the output: no field, own id, and no proof (knowle-imlklpv)', JSON.stringify(none));
     assert(calls().split('\n').filter(Boolean).length === 3, 'setup: the stand-in gh was called once per run', calls());
   } finally { g.cleanup(); }
 }

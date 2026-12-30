@@ -12,7 +12,7 @@ import { getSetting } from './settings.js';
 import { architectDocFolders } from './modules.js';
 import { runBoundaries, type GraphSetting } from './boundaries.js';
 import { LOG_FORMAT, parseLog, refsCase, describeCase } from './trailer-check.js';
-import { computeRows, evidenceFor, loadLedger, latestProofs, rowFault, testResultFault, renderRelated, sectionOf, DIFF_LINE, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, type RunRecord } from './evidence.js';
+import { computeRows, evidenceFor, loadLedger, latestProofs, rowFault, testResultFault, renderRelated, sectionOf, DIFF_LINE, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, isCiQuestion, type RunRecord } from './evidence.js';
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Citation, type Item, type ParsedFile } from './roles-parse.js';
@@ -926,7 +926,7 @@ function rulesH(ctx: Ctx): void {
     for (const r of ctx.records.filter(x => x.kind === 'run' && (x.old_code ? proofState(x, null).state === 'failed' : x.exit_code !== 0))) {
       if (named.includes(r.id)) continue;
       const note = `add "- [PB-n] <what failed and why> (${r.id})" under ${where} in ${file}, or kg change evidence retire ${r.id} --reason TEXT when the run itself was wrong`;
-      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no problem item names it`, fix: r.old_code ? OLD_CODE_FIX : `${note}${oldCodeHint(r.rows.join(','), r.command ?? '<command>')}` });
+      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no problem item names it`, fix: r.old_code ? oldCodeFix(r) : `${note}${oldCodeHint(r.rows.join(','), r.command ?? '<command>')}` });
     }
   }
   if (canRun(ctx, 'E9')) {
@@ -974,11 +974,13 @@ function ruleB5(ctx: Ctx): void {
 }
 
 const OLD_CODE_FIX = 'change the test until it fails on the old code, then record it again on the commit before the fix';
+const oldCodeFix = (p: RunRecord): string => isCiQuestion(p)
+  ? `run the test itself on the commit before the fix with --old-code, or attach the log of the red build with kg change evidence attach --old-code, then kg change evidence retire ${p.id} --reason TEXT` : OLD_CODE_FIX;
 /** The suggestion that ends the fix of a current-code run with a non-zero exit: the run may have been meant to fail on the old code. */
 const oldCodeHint = (rows: string, command: string): string => `, or kg change evidence run --old-code --row ${rows} -- ${command} when the run was meant to fail on the old code`;
 /** The fix of a proof that does not count: an old-code run that failed is a test to change; a current-code run with a non-zero exit may be an old-code run. */
 function failFix(p: RunRecord, state: string, fix: string, rows: string): string {
-  if (p.old_code && state === 'failed') return OLD_CODE_FIX;
+  if (p.old_code && state === 'failed') return oldCodeFix(p);
   return p.kind === 'run' && !p.old_code && p.exit_code !== 0 ? `${fix}${oldCodeHint(rows, p.command ?? '<command>')}` : fix;
 }
 
