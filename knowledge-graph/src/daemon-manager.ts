@@ -119,7 +119,10 @@ function spawnDaemon(project: ProjectInfo, config: KnowledgeConfig, port?: numbe
 
     // A daemon that dies before it writes daemon.port (a data folder it cannot create) says so at once, not after the timeout.
     // One that only lost the database lock is no error: another daemon of this project is starting, and it is waited for.
-    child.once('exit', (code, signal) => {
+    let reason = '';
+    child.on('message', (msg) => { reason = (msg as { startError?: string }).startError ?? reason; });
+    // 'close', not 'exit': it comes after the channel is read to its end.
+    child.once('close', (code, signal) => {
       clearInterval(interval);
       if (code === LOCK_LOST_EXIT) {
         if (timeout.aborted) return;
@@ -132,7 +135,7 @@ function spawnDaemon(project: ProjectInfo, config: KnowledgeConfig, port?: numbe
         return;
       }
       const logFile = join(project.kgDir, 'logs', 'daemon.log');
-      reject(new Error(`the daemon exited (${signal ?? `code ${code}`}) before it was ready${existsSync(logFile) ? '\nCheck logs: kg logs' : ''}`));
+      reject(new Error(`the daemon exited (${signal ?? `code ${code}`}) before it was ready${reason ? `: ${reason}` : ''}${existsSync(logFile) ? '\nCheck logs: kg logs' : ''}`));
     });
 
     let interval = setInterval(() => {
@@ -143,7 +146,7 @@ function spawnDaemon(project: ProjectInfo, config: KnowledgeConfig, port?: numbe
         // fork() opens an IPC channel that child.unref() leaves ref'd: without this a short command (kg list) that
         // started the daemon would not exit until the daemon idled out. Nothing sends on that channel.
         if (child.connected) child.disconnect();
-        child.removeAllListeners('exit');
+        child.removeAllListeners('close');
         resolve(`http://127.0.0.1:${port}`);
       }
     }, 100);

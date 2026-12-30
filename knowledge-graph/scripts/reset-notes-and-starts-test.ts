@@ -136,7 +136,8 @@ async function main(): Promise<void> {
     const s = project('small', 3);
     assert(await listed(s, 'small') === 3, 'setup: the three notes are taken in');
     assert((await kg(s.proj, ['reset-db'])).code === 0 && !existsSync(s.db), 'setup: kg reset-db removed the database');
-    assert(await listed(s, 'small') === 3, 'R-1: after the reset all 3 notes are listed');
+    const first = await kg(s.proj, ['list']);
+    assert(first.code === 0 && [1, 2, 3].every((i) => first.out.includes(`note small ${i}.`)), 'R-1: the first call after the reset lists all 3 notes', first.out.slice(0, 300));
 
     console.error('\n📋 E-4: the database removed by hand, the record beside it kept');
     assert((await kg(s.proj, ['stop'])).code === 0 && existsSync(`${s.db}.synced.json`), 'setup: the daemon is stopped and <db>.synced.json is there');
@@ -235,7 +236,8 @@ async function main(): Promise<void> {
       const ms = Date.now() - t1;
       if (early) clearTimeout(early);
       assert(waited.code !== 0 && /startup timed out/i.test(waited.out) && ms >= 14_000, `${label}: the request ends at the start limit with an error that says so`, `${ms} ms code ${waited.code} ${waited.out.slice(-300)}`);
-      assert(!existsSync(join(h.kgDir, 'daemon.pid')), `${label}: the waiting program started no second daemon`);
+      const starts = readFileSync(join(h.kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').filter((l) => l.includes('Starting — project=')).length;
+      assert(starts === 1, `${label}: the waiting program started no second daemon`, `daemon starts ${starts}`);
       await release();
       assert((await kg(h.proj, ['list'])).code === 0, `${label}: a later request is answered`);
     }
@@ -245,7 +247,7 @@ async function main(): Promise<void> {
     writeFileSync(join(x.kgDir, 'data'), 'a file where the data folder belongs');
     const t0 = Date.now();
     const broken = await kg(x.proj, ['list']);
-    assert(broken.code !== 0 && /daemon exited|ENOTDIR|EEXIST/.test(broken.out) && Date.now() - t0 < 15_000, 'R-4: an error that names it, in under 15 seconds', `${Date.now() - t0} ms code ${broken.code} ${broken.out.slice(-300)}`);
+    assert(broken.code !== 0 && /ENOTDIR|EEXIST/.test(broken.out) && Date.now() - t0 < 15_000, 'R-4: an error that names it, in under 15 seconds', `${Date.now() - t0} ms code ${broken.code} ${broken.out.slice(-300)}`);
   } catch (err) {
     console.error(`  💥 ${err instanceof Error ? err.stack : err}`);
     failed++;

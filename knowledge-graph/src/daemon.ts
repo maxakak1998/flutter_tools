@@ -129,8 +129,11 @@ async function daemonMain(): Promise<void> {
     core = await createCore(config, process.env.KG_CONFIG_PATH);
   } catch (e) {
     logError('Daemon: failed to initialize core:', e);
+    // The starter has no other view of this process: it gets the reason before the end.
+    const reason = e instanceof Error ? e.message : String(e);
+    if (process.send) await new Promise<void>((sent) => { process.send!({ startError: reason }, () => sent()); });
     // Another process holds the database (kuzu names it): the starter then waits for that one (daemon-manager.ts).
-    process.exit(/Could not set lock on file/.test(e instanceof Error ? e.message : String(e)) ? LOCK_LOST_EXIT : 1);
+    process.exit(/Could not set lock on file/.test(reason) ? LOCK_LOST_EXIT : 1);
   }
 
   const { storage, embedder, retriever, linker, eventBus, entityRegistry } = core;
