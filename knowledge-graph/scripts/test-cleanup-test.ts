@@ -37,13 +37,14 @@ const pids: number[] = []; // every pid this test started and must not leave beh
 const script = join(TMP, 'child.ts');
 const info = join(TMP, 'info.json');
 const killLog = join(TMP, 'kill.log');
-writeFileSync(script, `import { appendFileSync, writeFileSync } from 'fs';
+writeFileSync(script, `import { appendFileSync, renameSync, writeFileSync } from 'fs';
 import { spawn } from 'child_process';
 import { tempDir, track } from ${JSON.stringify(join(pkg, 'scripts', 'fixtures', 'test-cleanup.js'))};
 const d = tempDir('kg-tc-');
 const k = track(spawn('sleep', ['60'], { stdio: 'ignore' }));
 track({ exitCode: null, signalCode: null, kill: () => { appendFileSync(${JSON.stringify(killLog)}, 'kill\\n'); return true; } });
-writeFileSync(${JSON.stringify(info)}, JSON.stringify({ dir: d, pid: k.pid }));
+writeFileSync(${JSON.stringify(`${info}.tmp`)}, JSON.stringify({ dir: d, pid: k.pid }));
+renameSync(${JSON.stringify(`${info}.tmp`)}, ${JSON.stringify(info)});
 const mode = process.argv[2];
 if (mode === 'exit') process.exit(0);
 if (mode === 'throw') throw new Error('stop');
