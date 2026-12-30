@@ -96,7 +96,7 @@ export async function readBeadFromDaemon(project: BeadProject, ref: string, sess
   try {
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_show', params: { issue_ref: ref, client_session_id: sessionId }, id: 1 }),
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_show', params: { issue_ref: ref, text_only: true, client_session_id: sessionId }, id: 1 }),
       signal: daemonLimit(project, 5000),
     });
     const body = await res.json() as { result?: { issue?: { content?: string; version?: number; source?: string; modules?: unknown } }; error?: { message?: string } };

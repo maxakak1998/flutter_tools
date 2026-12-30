@@ -236,16 +236,20 @@ npx tsx scripts/issue-briefs-test.ts
 # pr-hook-hang-test.ts use it; the hang check runs the built dist/cli.js, so run `npm run build` first. This test needs no daemon and no Ollama.
 # Timeline (Epic knowle-lfi0bfa): the preload's third mode, switched on by `KG_TEST_HOOK_TIMELINE` (a log file, set by `timelineEnv`; deleted from process.env, so a child Node process writes none). It appends one line per
 # event at once, `<wall clock ms> <kind> <rest>` (`readTimeline` reads them): `spawn start|end` (spawnSync, execFileSync, spawn; the first three words), `fetch start|end|error <path>`, `timer set|fired <ms>` (setTimeout of
-# 1000 ms or more, such as the 2000 ms read limit of the commit hook), `limit <ms> spawn|fetch` (the time limit of a `spawnSync` and of `AbortSignal.timeout`), `freeze <N>` (the stand-in clock stops) and `stall <ms>` (the event loop did not run for over 500 ms). A killed process keeps every line it wrote. It records what happened; it proves no cause.
+# 1000 ms or more, such as the 5000 ms read limit of the commit hook), `limit <ms> spawn|fetch` (the time limit of a `spawnSync` and of `AbortSignal.timeout`), `freeze <N>` (the stand-in clock stops) and `stall <ms>` (the event loop did not run for over 500 ms; looked at every 100 ms and once more at the exit). A killed process keeps every line it wrote. It records what happened; it proves no cause.
 # `clockLine({spawnedAt, clockMs, delayMs, timeline})` (fixtures/hook-clock.ts) is the failure line of a timed hook run: `hook clock <ms|none> | start delay <ms> | start-up <ms|unknown> | timeline: <events|none>`, events as `<ms after the spawn> <kind> <rest>`;
 # start-up is the first event's time minus the spawn time minus the start delay. goal-test Part N2 (through `judgeE21`) and the slow-lookup checks of consult-push-test (through `clockDetail`) print it when a timed check fails.
 npx tsx scripts/hook-clock-test.ts
 
-# U5c hang check (Epic knowle-lfi0bfa): a daemon that answers /health and hangs on /rpc must not keep the commit hook alive (exit within the 2 s read limit plus 1 s of the work call). It lives here, not in pr-hook-test.ts, and runs
+# U5c hang check (Epic knowle-lfi0bfa): a daemon that answers /health and hangs on /rpc must not keep the commit hook alive (its own wait, from /health to the exit without the `stall` events, is under the 5 s read limit plus 1 s, with one /health and one /rpc request), and must not switch the check off either (knowle-i1ijone): a slow answer within the limit is judged, after it the saved copy is, with the line about it on a stopped commit; the cases with an edited contract and without a saved copy. It lives here, not in pr-hook-test.ts, and runs
 # in seconds (the load runner loops this file). On a failure `hangLine()` (fixtures/hook-clock.ts) says where the time went: `health <ms|never>, work <ms|never>, exit <code> at <ms>` (or `killed at <ms>`), the hook's last stderr
 # line, its timeline, and after a kill its live children and last event, all in ms after the test spawned the hook. Three controls inject one fault on purpose (a reproduction, not a fix) through the same `runHangCheck()`:
-# /health answered 2,500 ms late (the read limit runs out before /rpc), a hung stand-in git first on PATH (the hook is killed once it has started), and a hook stopped for 3,500 ms after the work call. Run `npm run build` first.
+# /health answered 2,500 ms late (over its own 2 s, so /rpc is never sent), a hung stand-in git first on PATH (the hook is killed once it has started), and a hook stopped for 6,500 ms after the work call. Four groups of cases run side by side, each on its own copy of the packet. Run `npm run build` first.
 npx tsx scripts/pr-hook-hang-test.ts
+
+# The light bead read (Epic knowle-i1ijone): `issue_show` with `text_only` answers the bead alone and asks the embedder nothing (temp daemon, fake Ollama), an older daemon's whole view reads the same, and no other reader of the
+# change flow asks for the whole view. `docs` runs the source and docs part alone. Run `npm run build` first.
+npx tsx scripts/bead-text-test.ts
 
 # Daemon-call wrapper (Epic knowle-lfi0bfa): goal-test part C sends its daemon calls through `makeDaemonCaller()` (fixtures/daemon-call-diag.ts). A failed call prints one line (method, error chain, time since the previous call and
 # since the daemon started (the pid file's modification time, printed as `(pid file time)`), the daemon pid and whether it runs, the last 20 lines of daemon.log) and rethrows. This test drives it against a stand-in server that resets the connection and a pid that never runs. Run `npm run build` first.

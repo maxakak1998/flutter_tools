@@ -698,11 +698,22 @@ export async function handleIssueShow(
     .map(c => ({ issue_ref: c.issue_ref, title: c.summary, status: c.issue_status, blocked_by: c.blocked_by, dropped: (c.tags ?? []).includes(DROPPED_TAG) }));
 
   return {
-    issue: { ...toIssueSummary(issue), content: issue.content, description: descriptionOf(issue.content), source: issue.source ?? '' },
+    issue: issueWithText(issue),
     linked,
     attachments,
     steps,
   };
+}
+
+function issueWithText(issue: StoredChunk): ReturnType<typeof toIssueSummary> & { content: string; description: string; source: string } {
+  return { ...toIssueSummary(issue), content: issue.content, description: descriptionOf(issue.content), source: issue.source ?? '' };
+}
+
+/** `issue_show` with `text_only`: the bead alone, read once. Its links, steps and related beads cost several reads of every bead and an embedding call. */
+export async function handleIssueText(storage: IStorage, args: { issue_ref: string }): Promise<{ issue: ReturnType<typeof issueWithText> }> {
+  const issue = await findByRef(storage, args.issue_ref);
+  if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
+  return { issue: issueWithText(issue) };
 }
 
 /** The text of a bead after its title and the blank line (empty for a title-only bead). */
