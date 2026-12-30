@@ -465,7 +465,10 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
       // a stale text never sits beside a new verdict (index deviation 12)
       if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
       // every verdict is kept: one line per finished check, with the full answer; repeat-stop.ts counts its fails, and no command reads it as a verdict (knowle-nj1tn3i, knowle-6ce0k8n)
-      appendFileSync(join(o.dir, HISTORY_FILE), line);
+      // a line cut off in the middle (a killed write, an edit) must not swallow this one
+      const history = join(o.dir, HISTORY_FILE);
+      const cut = existsSync(history) && !/(^|\n)$/.test(readFileSync(history, 'utf-8'));
+      appendFileSync(history, cut ? `\n${line}` : line);
       p.check_history = historyMark(o.dir);
       writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
       if (!parsed) {

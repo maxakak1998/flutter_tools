@@ -277,7 +277,7 @@ function tableLines(o: Opened, s: CheckState): string[] {
   if (!held.length) return [];
   const line = `${STOP_PREFIX}${held.map(h => `${checksOf(h.id, h.n)}: ${h.fault}`).join('; ')} | fix: complete each table in ${s.contractName}, then kg change output review, then repair the code for each situation | reasons of all checks: ${s.historyPath}`;
   const bare = held.find(h => h.fault.startsWith(NO_TABLE));
-  return [line, ...(bare ? [`### Situations of ${bare.id}`, 'Test: <path of the test>', '| <what it depends on>: <value>, <value> | Result |', '| --- | --- |'] : [])];
+  return [line, ...(bare ? [`### Situations of ${bare.id}`, 'Test: <path of the test>', '| <what it depends on>: <value>, <value> | <result> |', '| --- | --- |'] : [])];
 }
 
 /** The lines that hold the next code check of this packet; empty when nothing is held. */

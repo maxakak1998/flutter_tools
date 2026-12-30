@@ -258,7 +258,7 @@ async function several(): Promise<void> {
   const [person, table] = lines;
   assert(person === 'no further code check: R-1 failed 3 checks, R-2 failed 3 checks, R-3 is gone from OUTPUT.md (put it back, or ask for a split) | the person decides | fix: kg change ask recheck --split <ids>, --limit "<sentence>" or --go-on', "R-4: the person's line names each cause", person);
   assert(table === `no further code check: R-1 failed 3 checks: no table of situations in OUTPUT.md; R-2 failed 3 checks: no table of situations in OUTPUT.md | fix: complete each table in OUTPUT.md, then kg change output review, then repair the code for each situation | reasons of all checks: ${HISTORY}`, 'R-4: the table line names each requirement with its fault', table);
-  assert(lines.slice(2).join('\n') === '### Situations of R-1\nTest: <path of the test>\n| <what it depends on>: <value>, <value> | Result |\n| --- | --- |', 'R-4: the form follows with the first requirement that has no table', lines.slice(2).join('\n'));
+  assert(lines.slice(2).join('\n') === '### Situations of R-1\nTest: <path of the test>\n| <what it depends on>: <value>, <value> | <result> |\n| --- | --- |', 'R-4: the form follows with the first requirement that has no table', lines.slice(2).join('\n'));
   answerFor(linesHash(checks), { way: 'go-on' }, 'approved');
   assert((await run())[0] === `no further code check: R-3 is gone from OUTPUT.md (put it back, or ask for a split) | the person decides | fix: kg change ask recheck --split <ids>, --limit "<sentence>" or --go-on`, 'R-4: go-on with a gone requirement: the first form with the gone id', (await run()).join(' / '));
   noAnswers();
@@ -363,6 +363,18 @@ async function mark(): Promise<void> {
   writePacket(g.dir, p);
   writeFileSync(HISTORY, '');
   assert(!changed() && (await run()).length === 0, 'E-3: a packet without a mark is whole');
+
+  // a last line cut off in the middle, as a killed write leaves it: the next check's line stands alone
+  const answeredNow = (): number => readFileSync(HISTORY, 'utf-8').split('\n').filter(l => { try { return JSON.parse(l).requirements.length > 0; } catch { return false; } }).length;
+  writeFileSync(HISTORY, good.slice(0, -40));
+  writePacket(g.dir, { ...p, check_history: markOf(good) } as any);
+  const before = answeredNow();
+  noAnswers();
+  answerFor(stop.answeredHash(readFileSync(HISTORY, 'utf-8')), { way: 'go-on' }, 'approved');
+  assert(await real([answer()]) === 0 && answeredNow() === before + 1 && whole(), 'E-1: a check after a line cut off in the middle is counted', `${before} -> ${answeredNow()}`);
+  noAnswers();
+  writeFileSync(HISTORY, good);
+  writePacket(g.dir, { ...p, check_history: markOf(good) } as any);
 
   // E-4: the yes survives an error check and is used up by an answered one
   writeFileSync(HISTORY, good);
