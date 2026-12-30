@@ -536,6 +536,8 @@ npx tsx scripts/bead-file-before-answer-test.ts
 npx tsx scripts/stop-own-daemon-test.ts
 # kg reset-db leaves other kg programs running (needs build); argument `docs`: the doc phrases only
 npx tsx scripts/reset-db-servers-test.ts
+# shared notes come back after reset-db; daemon starts at one moment (needs build); argument `docs`: the doc phrases only
+npx tsx scripts/reset-notes-and-starts-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)

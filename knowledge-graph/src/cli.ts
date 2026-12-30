@@ -834,6 +834,8 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
     console.log(`  Removed ${p}`);
     removed = true;
   }
+  // The mark of an unfinished reading of the shared notes belongs to the database too
+  rmSync(`${dbPath}.reading`, { force: true });
   // The sync base map belongs to the database (team readiness, index decision 1)
   const basePath = dbPath + '.synced.json';
   if (existsSync(basePath)) {

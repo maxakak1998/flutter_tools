@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync, unlinkSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { ProjectInfo } from './project.js';
 import { KnowledgeConfig, CONFIG_PATH } from './config.js';
-import { log, DAEMON_STARTUP_TIMEOUT_MESSAGE } from './types.js';
+import { log, DAEMON_STARTUP_TIMEOUT_MESSAGE, LOCK_LOST_EXIT } from './types.js';
 import { compactMarkLine, CompactionRunningError, repairAwareTimeout } from './storage/compact.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -66,6 +66,19 @@ export async function ensureDaemon(
   return spawnDaemon(project, config, port);
 }
 
+/** The address of a healthy daemon of this project, null while there is none. */
+async function healthyDaemonUrl(project: ProjectInfo): Promise<string | null> {
+  const port = readIntFile(project.daemonPortFile);
+  if (port <= 0) return null;
+  const url = `http://127.0.0.1:${port}`;
+  try {
+    const health = await (await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) })).json() as { status: string; project_id: string };
+    return health.status === 'ok' && health.project_id === project.projectId ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 function spawnDaemon(project: ProjectInfo, config: KnowledgeConfig, port?: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const daemonScript = join(__dirname, 'daemon.js');
@@ -105,13 +118,24 @@ function spawnDaemon(project: ProjectInfo, config: KnowledgeConfig, port?: numbe
     });
 
     // A daemon that dies before it writes daemon.port (a data folder it cannot create) says so at once, not after the timeout.
+    // One that only lost the database lock is no error: another daemon of this project is starting, and it is waited for.
     child.once('exit', (code, signal) => {
       clearInterval(interval);
+      if (code === LOCK_LOST_EXIT) {
+        if (timeout.aborted) return;
+        interval = setInterval(async () => {
+          const url = await healthyDaemonUrl(project);
+          if (!url) return;
+          clearInterval(interval);
+          resolve(url);
+        }, 200);
+        return;
+      }
       const logFile = join(project.kgDir, 'logs', 'daemon.log');
       reject(new Error(`the daemon exited (${signal ?? `code ${code}`}) before it was ready${existsSync(logFile) ? '\nCheck logs: kg logs' : ''}`));
     });
 
-    const interval = setInterval(() => {
+    let interval = setInterval(() => {
       if (existsSync(project.daemonPortFile)) {
         clearInterval(interval);
         const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);

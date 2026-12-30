@@ -513,6 +513,8 @@ export const EMBEDDING_DIMENSIONS = 1024;
 // transport-level failure the client self-heals from, not a caller mistake.
 export const DAEMON_SHUTTING_DOWN_MESSAGE = 'Daemon is shutting down';
 export const DAEMON_STARTUP_TIMEOUT_MESSAGE = 'Daemon startup timed out';
+/** Exit code of a daemon that found the database held by another process (src/daemon-manager.ts waits for that one). */
+export const LOCK_LOST_EXIT = 75;
 
 // === Knowledge relation type to KuzuDB table name mapping ===
 
