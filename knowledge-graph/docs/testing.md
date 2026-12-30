@@ -533,6 +533,8 @@ npx tsx scripts/search-filter-test.ts
 npx tsx scripts/bead-file-before-answer-test.ts
 # kg stop / reset-db end only this project's daemon (needs build); argument `docs`: the doc phrases only
 npx tsx scripts/stop-own-daemon-test.ts
+# kg reset-db leaves other kg programs running (needs build); argument `docs`: the doc phrases only
+npx tsx scripts/reset-db-servers-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)
