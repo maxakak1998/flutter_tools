@@ -72,12 +72,13 @@ export function recheckSubject(o: Opened, s: CheckState, choice: RecheckChoice):
     `${o.packet.title} (packet ${o.packet.id})`,
     `${s.answered} answered checks, ${s.failedChecks} failed.`,
     ...(s.changed ? [`verdicts.jsonl was removed or changed after kg wrote it; the numbers come from the lines that are left.`] : []),
+    // before the list of requirements, so a long list cannot cut them off the stored text
+    `The agent proposes: ${way}.`,
+    'A yes allows one more code check. A no can say why and name another of the three ways (split, limit, go on).',
     ...[...s.fails].flatMap(([id, n]) => [
       `${id} failed ${n}: ${short(s.requirements.get(id)?.text ?? `no longer in ${s.contractName}`)}`,
       `  last reason: ${short(s.reasons.get(id) ?? '')}`,
     ]),
-    `The agent proposes: ${way}.`,
-    'A yes allows one more code check. A no can say why and name another of the three ways (split, limit, go on).',
   ].join('\n');
   return { hash: answeredHash(s.history), text };
 }

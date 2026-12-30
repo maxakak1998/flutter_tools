@@ -227,6 +227,10 @@ async function question(): Promise<void> {
     forget();
     changed('edited');
     assert(asked(await ask(['--split', 'R-2'])) !== '', 'R-8: --split with an edited history whose newest check failed the named requirement');
+    forget();
+    writeHistory(k, ...three);
+    const order = readApproval(k.g.kgDir, asked(await ask(['--go-on'])))?.subject.text ?? '';
+    assert(order.indexOf('The agent proposes') < order.indexOf('R-1 failed') && order.indexOf('one more code check') < order.indexOf('R-1 failed'), 'R-8: the proposed way and what a yes means stand before the list, where no cut reaches them', order);
 
     // answered in the chat, by id and on the board
     forget();

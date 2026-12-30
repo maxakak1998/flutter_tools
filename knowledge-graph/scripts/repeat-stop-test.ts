@@ -165,6 +165,8 @@ function counting(): void {
   const noise = ['', '{"requirements":[{"id":"R-1","res', 'null', '{}', '{"requirements":[]}', '7', '"x"', '{"requirements":"R-1"}', '{"requirements":[null]}'];
   const mixed = [check('R-1'), ...noise, check('R-1')].join('\n');
   assert(counts(mixed) === '[["R-1",2]]', 'E-1: lines that are no answered check are passed over', counts(mixed));
+  const phased = JSON.stringify({ requirements: [{ id: 'R-1.2', result: 'fail' }] });
+  assert(counts([phased, phased].join('\n')) === '[["R-1.2",2]]', 'R-2: an id with a phase number is counted', counts([phased, phased].join('\n')));
   const others = JSON.stringify({ requirements: [{ id: 'E-2', result: 'fail' }, { id: 'EV-1', result: 'fail' }, { id: 'R-1', result: 'pass' }] });
   assert(counts([others, others, others].join('\n')) === '[]', 'E-2: E-2 and EV-1 that failed three times are not counted');
 }
@@ -224,6 +226,19 @@ async function faults(): Promise<void> {
   is('(t9) E-12: a file of the working folder that is not committed', fault('', undefined, undefined, `${BASE.replace(PROOF, `${PROOF}\n- [ ] [EV-91] \`test/new_test.dart\` passes (R-1)`)}\n${tableOf('R-1', undefined, undefined, 'Test: test/new_test.dart')}`), /not a file of the commit/);
   rmSync(join(g.root, 'test', 'new_test.dart'));
   assert(fault(`${tableOf('R-1')}\n## Another heading\n| not | a row |\n`) === null, 'R-3: the table ends at the next heading');
+
+  // the order of the faults: a table with two faults names the earlier one
+  writeFileSync(join(g.root, 'test', 'new_test.dart'), '// not committed\n');
+  const wideRows = (header: number): string => `| ${Array(header).fill('any').join(' | ')} | a |`;
+  const wideHeader = `| ${Array.from({ length: 17 }, (_, i) => `c${i}: x, y`).join(' | ')} | Result |`;
+  is('(t2) before (t3)', fault(`${tableOf('R-1', [], '| count: few | Result |')}\n${tableOf('R-1')}`), /two tables/);
+  is('(t3) before (t4)', fault(tableOf('R-1', ['| few | a | b |'], '| count: few | Result |')), /the header/);
+  is('(t4) before (t5)', fault(tableOf('R-1', [`${wideRows(17)} b |`], wideHeader)), /cells/);
+  is('(t5) before (t6)', fault(tableOf('R-1', [], wideHeader)), /more than 100000/);
+  is('(t7) before (t8)', fault(tableOf('R-1', ['| any | a |', '| many | a |'])), /two rows for/);
+  is('(t8) before (t9)', fault(tableOf('R-1', ['| any | a |'], undefined, '')), /same result/);
+  is('(t9) before (t10)', fault(tableOf('R-1', undefined, undefined, ''), { converged: false }), /Test:/);
+  rmSync(join(g.root, 'test', 'new_test.dart'));
 
   // E-10: a requirement kg cannot read is gone
   for (const [name, text] of [['the contract is missing', null], ['the line has no checkbox', BASE.replace(/^- \[.\] \[R-1\]/m, '- [R-1]')]] as Array<[string, string | null]>) {

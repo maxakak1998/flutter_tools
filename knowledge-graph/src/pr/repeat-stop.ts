@@ -54,7 +54,7 @@ export function answeredHash(history: string): string {
 }
 
 const failedIds = (entries: Entry[], prefix: string): Set<string> => {
-  const own = new RegExp(`^${prefix}-\\d+$`);
+  const own = new RegExp(`^${prefix}-\\d+(\\.\\d+)?$`); // a set may number by phase, such as R-1.2
   return new Set(entries.filter(e => e.result === 'fail' && typeof e.id === 'string' && own.test(e.id)).map(e => e.id as string));
 };
 
