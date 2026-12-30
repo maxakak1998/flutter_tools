@@ -253,6 +253,7 @@ async function writes(): Promise<void> {
     gitc(fx.root, 'worktree', 'add', '-q', '-b', 'linked', tree);
     const run = await runKg(tree, [a, '--file', put('w.md', '# From the worktree\n\nThe worktree text.\n'), '--version', String((await show(a)).version)]);
     assert(run.status === 0 && fileOf(a)?.f.content === 'From the worktree\n\nThe worktree text.', 'R-6: the file in the main checkout holds the new text', JSON.stringify(run));
+    assert(!run.errOut.includes(BEHIND), 'R-5: a normal command run prints no info line', run.errOut);
   } catch (e) {
     assert(false, 'no unexpected error', e instanceof Error ? e.stack : String(e));
   } finally {
@@ -273,7 +274,8 @@ async function queue(): Promise<void> {
   const chunksDir = join(syncDir, 'chunks');
   const edgesDir = join(syncDir, 'edges');
   const logFile = join(fx.kgDir, 'logs', 'daemon.log');
-  let d = await startTempDaemon(fx.root);
+  const control: { failOn?: string } = {};
+  let d = await startTempDaemon(fx.root, control);
 
   const rpc = async (method: string, params: Record<string, unknown>): Promise<Answer> => await d.rpc(method, params) as Answer;
   const json = (path: string): any => { try { return JSON.parse(readFileSync(path, 'utf-8')); } catch { return null; } };
@@ -343,6 +345,53 @@ async function queue(): Promise<void> {
     await nextWrite('After timer', 'Night deliveries are billed with a surcharge agreed in the union contract.');
     assert(!!noteOf('Timer note'), "R-4: what the timer's flush had taken out is written");
 
+    console.error('\n📋 R-4 (queue): the next write stores a lesson, which has no file of its own');
+    let lifeStep = '';
+    breakEdges();
+    try {
+      lifeStep = (await rpc('issue_steps_sync', { epic_ref: epic, packet_id: 'q3', steps: steps('write the notes') })).created[0];
+    } finally { fixEdges(); }
+    await rpc('life_store', { content: 'A test that waits on a timer must wait for the file, not for a fixed time.', metadata: { summary: 'Wait for the file', domain: 'testing', category: 'insight', keywords: ['test', 'timer'], importance: 'low', tags: ['life:gotcha'], source: 'agent:test' } });
+    await until(() => !!beadOf(lifeStep));
+    assert(!!beadOf(lifeStep), 'R-4: life_store as the next write writes the left-out files', lifeStep);
+
+    console.error('\n📋 R-4 (queue): one file of the flush cannot be removed or written');
+    if (process.getuid?.() === 0) console.error('  ⏭️  running as root: chmod cannot force a write failure, skipped');
+    else {
+      const doomed = await store('Doomed note', 'A rented bike must be returned to the same station before midnight.');
+      const left = await store('Edge left', 'Loyalty points expire at the end of the second year after they are earned.');
+      const right = await store('Edge right', 'A deposit is kept until the damage report has been checked by a person.');
+      await until(() => !!noteOf('Edge right'));
+      const doomedFile = join(chunksDir, `${noteOf('Doomed note').sync_id}.json`);
+      const failedLog = (what: string): number => readFileSync(logFile, 'utf-8').split(what).length - 1;
+      for (const [dir, what, act] of [
+        [chunksDir, 'failed to remove sync file', () => rpc('knowledge_delete', { id: doomed, reason: 'test' })],
+        [edgesDir, 'edge refresh failed', () => rpc('knowledge_link', { source_id: left, target_id: right, relation: 'relates_to' })],
+      ] as const) {
+        const mode = statSync(dir).mode;
+        const seen = failedLog(what);
+        chmodSync(dir, 0o555);
+        try {
+          await act();
+          for (let i = 0; i < 200 && failedLog(what) === seen; i++) await new Promise((r) => setTimeout(r, 50));
+          assert(failedLog(what) > seen, `setup: ${what}`);
+        } finally { chmodSync(dir, mode); }
+      }
+      await nextWrite('After caught', 'Staff discounts are booked on the cost centre of the person who buys.');
+      assert(!existsSync(doomedFile), 'R-4: a removal that failed is done by the next write');
+      assert(linked(noteOf('Edge left'), noteOf('Edge right')), 'R-4: an edge file that could not be written is written by the next write');
+    }
+
+    console.error('\n📋 R-1: a bead write that fails after it saved its bead');
+    control.failOn = 'EMBEDFAILS';
+    let message = '';
+    try {
+      await rpc('decision_record', { content: 'EMBEDFAILS: reports are sent on Mondays because the board meets on Tuesdays.', summary: 'Reports on Monday', domain: 'export', keywords: ['report', 'monday'], importance: 'medium', open_bead: { title: 'Opened then failed', description: 'Kept.' } });
+    } catch (e) { message = (e as Error).message; }
+    delete control.failOn;
+    const kept = /the bead (\S+) was created/.exec(message)?.[1] ?? '';
+    assert(!!kept && !!beadOf(kept), 'R-1: the bead kept after a failed decision_record has its file when the call answers', message);
+
     console.error('\n📋 R-4 (queue): a normal stop with the cause still there');
     let stopStep = '';
     breakEdges();
@@ -351,7 +400,7 @@ async function queue(): Promise<void> {
       await store('Stop note', 'Prices shown to business buyers leave out tax because they reclaim it themselves.');
       await d.stop();
     } finally { fixEdges(); }
-    d = await startTempDaemon(fx.root);
+    d = await startTempDaemon(fx.root, control);
     await until(() => !!noteOf('Stop note') && !!beadOf(stopStep));
     assert(!!beadOf(stopStep) && !!beadOf(epic)?.blocked_by?.includes(stopStep), 'R-4: after a restart the step file and the Epic blocked_by are written', JSON.stringify(beadOf(epic)?.blocked_by));
     assert(!!noteOf('Stop note'), "R-4: after a restart the note's file is written");
@@ -363,7 +412,7 @@ async function queue(): Promise<void> {
       process.kill(Number(readFileSync(join(fx.kgDir, 'daemon.pid'), 'utf-8').trim()), 'SIGKILL');
       await d.stop();
     } finally { fixEdges(); }
-    d = await startTempDaemon(fx.root);
+    d = await startTempDaemon(fx.root, control);
     const exported = await new Promise<number | null>((resolve) => spawn(process.execPath, [DIST_CLI, 'sync', 'export'], { cwd: fx.root, env, stdio: 'ignore' }).on('close', resolve));
     assert(exported === 0 && String(beadOf(epic)?.content).endsWith('Text before the kill.'), 'R-4: kg sync export writes the file with the new text', `exit ${exported}, ${beadOf(epic)?.content}`);
 
@@ -384,7 +433,7 @@ async function queue(): Promise<void> {
     await st.initialize();
     await st.updateChunk(blank.id as string, { content: '' });
     await st.close();
-    d = await startTempDaemon(fx.root);
+    d = await startTempDaemon(fx.root, control);
     const r = await rpc('issue_update', { issue_ref: blank.issue_ref, status: 'in_progress' });
     assert(r.sync_behind === `${BEHIND} (the bead's text in the database is empty) | fix: write its title and description again`, 'R-4: an empty text in the database has its own line', JSON.stringify(r));
   } catch (e) {

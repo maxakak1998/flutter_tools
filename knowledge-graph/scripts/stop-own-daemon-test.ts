@@ -372,6 +372,15 @@ async function main(): Promise<void> {
     assert(run.status === 0 && !alive(o.pid) && !existsSync(o.p.db), 'R-12: it waits for the own daemon to end, then removes the database', show(run));
   });
 
+  await caseOf('R-12: reset-db beside the own daemon whose number file names another program', async () => {
+    const o = await ownDaemon();
+    const s = await stranger('other.js');
+    noteNumber(o.p, s.pid);
+    const run = await kg(o.p, 'reset-db', { PATH: quietPs() });
+    assert(await s.untouched(), 'R-12: the other program runs on and got no SIGTERM', show(run));
+    assert(run.status === 0 && !existsSync(o.p.db), 'R-12: the database is removed without a wait for the other program', show(run));
+  });
+
   docs();
 }
 
