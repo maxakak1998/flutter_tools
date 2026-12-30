@@ -386,8 +386,13 @@ async function daemonMain(): Promise<void> {
   // Dashboard (reuse existing DashboardServer for API routes)
   const dashboard = new DashboardServer(storage, embedder, retriever, eventBus, rpcMutex);
 
-  // Register dashboard triggers for pipeline visualization
-  dashboard.registerTrigger('query', async (params) => {
+  // Register dashboard triggers for pipeline visualization. They do not pass dispatchRpc, so each one retries here, as a call does.
+  const trigger = (name: string, run: Parameters<typeof dashboard.registerTrigger>[1]): void =>
+    dashboard.registerTrigger(name, (params) => {
+      autoExporter.retryFailed();
+      return run(params);
+    });
+  trigger('query', async (params) => {
     const { query, filters } = params as { query: string; filters?: Record<string, unknown> };
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, 'query');
@@ -398,7 +403,7 @@ async function daemonMain(): Promise<void> {
     return result;
   });
 
-  dashboard.registerTrigger('store', async (params) => {
+  trigger('store', async (params) => {
     const { content, metadata } = params as { content: string; metadata: Record<string, unknown> };
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, 'store');
@@ -410,7 +415,7 @@ async function daemonMain(): Promise<void> {
     return result;
   });
 
-  dashboard.registerTrigger('evolve', async (params) => {
+  trigger('evolve', async (params) => {
     const { id, new_content, new_metadata, reason } = params as { id: string; new_content: string; new_metadata?: Record<string, unknown>; reason: string };
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, 'evolve');
@@ -422,7 +427,7 @@ async function daemonMain(): Promise<void> {
     return result;
   });
 
-  dashboard.registerTrigger('validate', async (params) => {
+  trigger('validate', async (params) => {
     const { id, action, evidence, context, evidence_kind } = params as { id: string; action: 'confirm' | 'refute'; evidence?: string; context?: string; evidence_kind?: string };
     const result = await handleValidate(storage, id, action, config.learning, evidence, context, { kind: evidence_kind, by: 'dashboard' });
     scheduleCacheRegen();
@@ -430,20 +435,20 @@ async function daemonMain(): Promise<void> {
     return result;
   });
 
-  dashboard.registerTrigger('promote', async (params) => {
+  trigger('promote', async (params) => {
     const { id, reason, new_category, new_importance } = params as { id: string; reason: string; new_category?: any; new_importance?: any };
     const result = await handlePromote(storage, id, reason, new_category, new_importance);
     scheduleCacheRegen();
     return result;
   });
 
-  dashboard.registerTrigger('briefing', async (params) => {
+  trigger('briefing', async (params) => {
     const topDomains = typeof params.top_domains === 'number' ? params.top_domains : config.briefing.topDomains;
     const recentDays = typeof params.recent_days === 'number' ? params.recent_days : config.briefing.recentDays;
     return await handleBriefing(storage, config.learning.decayRates, topDomains, recentDays, cacheManager);
   });
 
-  dashboard.registerTrigger('ingest', async (params) => {
+  trigger('ingest', async (params) => {
     const { content, source, domain_hint } = params as { content: string; source?: string; domain_hint?: string };
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, 'ingest');
