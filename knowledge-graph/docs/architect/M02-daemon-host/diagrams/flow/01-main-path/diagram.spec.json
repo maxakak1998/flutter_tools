@@ -48,6 +48,11 @@
    "label": "Queue any change for export"
   },
   {
+   "id": "bf",
+   "kind": "action",
+   "label": "File before the answer (bead write)"
+  },
+  {
    "id": "ans",
    "kind": "send",
    "label": "Send the JSON-RPC answer"
@@ -96,6 +101,10 @@
   },
   {
    "from": "ex",
+   "to": "bf"
+  },
+  {
+   "from": "bf",
    "to": "ans"
   },
   {

@@ -44,7 +44,7 @@ diagrams:
     title: "system steps, stages 2 and 3"
     shows: []
     stages: [2, 3]
-    source_sha256: 3f1580e348b8ce5e8ed2832e18f5f3282e1ee1c124213dc537093cc442f75c8c
+    source_sha256: 9ea6d34a1c4a210b0c5996de1ee3ba65da0eb946bd2a7650871992c2cfe1214a
   - dir: sequence/03-system-steps-4-5
     title: "system steps, stages 4 and 5"
     shows: []
@@ -57,7 +57,7 @@ diagrams:
   - dir: flow/01-main-path
     title: "main path"
     shows: []
-    source_sha256: 361086269aeaf74e2daaa41fe67d8f3ad953cca1cf59f222c5076dc2ff61f2f5
+    source_sha256: a48634d2ad59ee094810c16cbb68cc6c8792e4537ad0848565ede60a39577d6a
   - dir: data/01-daemon-address
     title: "daemon address"
     shows: []

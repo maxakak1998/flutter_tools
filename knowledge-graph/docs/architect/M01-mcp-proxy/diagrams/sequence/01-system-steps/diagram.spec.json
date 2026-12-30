@@ -121,7 +121,7 @@
      "n": 34,
      "from": "M02",
      "to": "M01",
-     "label": "tool result",
+     "label": "result: bead write before the answer",
      "message": "reply"
     },
     {

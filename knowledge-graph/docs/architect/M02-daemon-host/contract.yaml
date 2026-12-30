@@ -130,7 +130,7 @@ outputs:
     step: 30
     format: call
   - id: work_result
-    label: "tool result"
+    label: "result: bead write before the answer"
     to: M01
     stage: 3
     step: 34

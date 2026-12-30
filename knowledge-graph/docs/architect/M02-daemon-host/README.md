@@ -70,7 +70,7 @@ Does not:
 | 22 | 2 | store_request | store request | M03 | call |
 | 28 | 2 | store_result | tool result | M01 | http |
 | 30 | 3 | work_request | work request | M05 | call |
-| 34 | 3 | work_result | tool result | M01 | http |
+| 34 | 3 | work_result | result: bead write before the answer | M01 | http |
 | 35 | 4 | export_request | export request | M06 | call |
 | 39 | 4 | import_request | import request | M06 | call |
 | 43 | 5 | dashboard_request | dashboard request | M08 | call |

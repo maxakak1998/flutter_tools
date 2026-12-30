@@ -529,7 +529,7 @@ npx tsx scripts/query-answer-test.ts
 # The filters of a search (knowle-rf5ywx3): linked chunks and keyword hits pass the same filters as vector hits; governing rules stay outside them. Temp KuzuDB, fake embedder, no Ollama.
 npx tsx scripts/search-filter-test.ts
 
-# bead writes: the sync file is written before the answer (needs build)
+# bead writes: the sync file is written before the answer (needs build); argument `queue`: only a throwing flush loses no work
 npx tsx scripts/bead-file-before-answer-test.ts
 # kg stop / reset-db end only this project's daemon (needs build); argument `docs`: the doc phrases only
 npx tsx scripts/stop-own-daemon-test.ts

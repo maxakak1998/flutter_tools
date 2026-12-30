@@ -34,7 +34,7 @@ diagrams:
   - dir: sequence/01-system-steps
     title: "system steps"
     shows: []
-    source_sha256: 0eb79b5d5559ce29b68cf30cf2c17d08ac1cd291abd2f4a51ff55c9373703fc8
+    source_sha256: abe19de1ba37b7f78314fa4b17a27f3e96caffdbf2ce65ce01c7a71ce2376db1
   - dir: state/01-lifecycle
     title: "lifecycle"
     shows: []

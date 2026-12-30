@@ -39,6 +39,9 @@ function docs(): void {
     ['docs/tools.md', 'sync_behind'],
     ['.claude/rules/sync.md', 'A bead write answers after its file is written'],
     ['.claude/rules/sync.md', 'exportBeads'],
+    ['.claude/rules/sync.md', 'a flush that throws puts its work back'],
+    ...['M02-daemon-host/diagrams/flow/01-main-path', 'M02-daemon-host/diagrams/sequence/02-system-steps-2-3', '_system/diagrams/sequence/05-stage-3']
+      .flatMap((d): [string, string][] => ['bead write', 'before the answer'].map((p) => [`docs/architect/${d}/diagram.spec.json`, p])),
     ['.claude/rules/daemon-client.md', 'pidFileOwner'],
     ['.claude/rules/daemon-client.md', 'asks `/health` for the project id before the shutdown post'],
     ...['docs/testing.md', 'docs/key-files.md'].flatMap((f): [string, string][] => [[f, 'bead-file-before-answer-test'], [f, 'stop-own-daemon-test']]),
