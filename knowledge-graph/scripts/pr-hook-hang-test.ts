@@ -37,6 +37,8 @@ const sleep = (ms: number): Promise<void> => new Promise(ok => setTimeout(ok, ms
 
 /** One fault a control injects; no field = the real check. */
 export interface HangOpts {
+  /** The command the hook judges; `git commit -m x` without it. */
+  command?: string;
   /** The stand-in daemon answers /rpc with this bead, this many ms late; without it /rpc never answers. */
   answer?: { afterMs: number; content: string };
   /** The stand-in daemon answers /health this many ms late. */
@@ -119,7 +121,7 @@ async function runHangCheck(n: GoodPacket, name: string, opts: HangOpts = {}): P
   const kill = (): void => { killed = true; killedAt = wall(); children = liveChildren(child!.pid!); child!.kill('SIGKILL'); };
   const killer = setTimeout(kill, HOOK_KILL_MS);
   const poll = opts.hangGit ? setInterval(() => { if (existsSync(opts.hangGit!.marker)) { clearInterval(poll); kill(); } }, 25) : undefined;
-  endInput(child, JSON.stringify({ tool_name: 'Bash', cwd: n.root, session_id: 'sess-slow', tool_input: { command: 'git commit -m x' } }));
+  endInput(child, JSON.stringify({ tool_name: 'Bash', cwd: n.root, session_id: 'sess-slow', tool_input: { command: opts.command ?? 'git commit -m x' } }));
   const code = await new Promise<number | null>(ok => child!.on('close', ok));
   clearTimeout(killer);
   if (poll) clearInterval(poll);
@@ -168,6 +170,9 @@ async function inOrder(n: GoodPacket): Promise<void> {
   assert(real.code === 0 && checkLines(real).length === 0, 'AC-4: a packet in order passes on the saved copy, without a line', real.stderr);
   assert(real.timeline.some(e => `${e.kind} ${e.rest}` === `timer set ${READ_LIMIT_MS}`), `the read limit is ${READ_LIMIT_MS} ms`, real.detail);
 
+  const two = await runHangCheck(n, 'two', { command: 'git commit -m a && git commit -m b' });
+  assert(two.pass && two.code === 0 && checkLines(two).length === 0, 'R-11: two commits on one line share one wait and one request', `${two.stderr} | ${two.detail}`);
+
   console.error('the daemon answers the bead after 3 s: its answer is judged, not the saved copy');
   const slow = await runHangCheck(n, 'slow', { answer: { afterMs: 3000, content: 'Another text\n\nThe daemon knows a newer text than the saved copy.' } });
   assert(slow.code === 2 && /P1|P2|P3/.test(slow.stderr) && !slow.stderr.includes('saved copy'), "AC-3: the daemon's newer text is judged and no saved copy is named", `${slow.stderr} | ${slow.detail}`);
@@ -179,11 +184,12 @@ async function contractEdited(n: GoodPacket): Promise<void> {
   const answered = await runHangCheck(n, 'answered', { answer: { afterMs: 0, content: JSON.parse(readFileSync(beadFile(n), 'utf-8')).content } });
   const hung = await runHangCheck(n, 'hung', { healthDelayMs: 1500 }); // the 1.5 s count into the one read limit
   const deaf = await runHangCheck(n, 'deaf', { healthDelayMs: 2500 });
+  const deaf4 = await runHangCheck(n, 'deaf4', { healthDelayMs: 2500, command: 'git commit -m a; git commit -m b; git commit -m c; git commit -m d' });
   const reason = checkLines(answered);
   assert(answered.code === 2 && reason.length > 0 && !answered.stderr.includes('saved copy'), 'the daemon answers: the commit is stopped', `${answered.stderr} | ${answered.detail}`);
   assert(hung.pass, 'AC-4: the wait for /health and for the bead share one limit', hung.detail);
   assert(hung.code === 2 && reason.every(l => hung.stderr.includes(l)) && hung.stderr.includes(SAVED_COPY), 'AC-5: the daemon hangs: stopped with the same lines and the line about the saved copy', `${hung.stderr} | ${hung.detail}`);
-
+  assert(deaf.waited < READ_LIMIT_MS + 1000 && deaf4.code === 2 && deaf4.waited < READ_LIMIT_MS + 1000, 'R-8, R-11: the wait stays under the limit when /health is not answered, also with four commits on a line', `${deaf.waited}, ${deaf4.waited} | ${deaf4.detail}`);
   assert(deaf.code === 2 && deaf.receivedAt === undefined && reason.every(l => deaf.stderr.includes(l)) && deaf.stderr.includes(SAVED_COPY), 'AC-5: the daemon does not even answer /health: the same lines, and the line about the saved copy', `${deaf.stderr} | ${deaf.detail}`);
 }
 
