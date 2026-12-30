@@ -603,8 +603,8 @@ const namedRepo = (x: HookAction): string | null => (x.changeRef && parseChangeR
 /** The repository in the full web address of a change; null for a number, a branch or no change. */
 const addressRepo = (x: HookAction): string | null => (x.changeRef && parseChangeRef(x.changeRef)?.repo) || null;
 
-/** kg cannot tell the repository a command names (`unclearProject`); the address of a change says it whatever `-R` or `GH_REPO` holds. */
-const unclearRepo = (x: HookAction): boolean => !!x.repo && unclearProject(x.repo) && !addressRepo(x);
+/** kg cannot tell the repository a merge names (`unclearProject`); the address of a change says it whatever `-R` or `GH_REPO` holds. Only a merge asks this: opening a change and marking it ready keep their own answers. */
+const unclearRepo = (x: HookAction): boolean => x.kind === 'merge' && !!x.repo && unclearProject(x.repo) && !addressRepo(x);
 
 /** `repo`: `owner/name` of a project's own pull-request remote, '' = it has none or its settings cannot be read. `adopted`: its settings hold the change-flow section. */
 type RepoReader = (project: ProjectInfo, remote?: string) => { repo: string; adopted: boolean };
@@ -731,7 +731,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     const folder = folderOf(act);
     const elsewhere = folder.kind === 'other-repo' ? `${act.tool} runs outside this repository: ${folder.dir} is a different repository`
       : folder.kind === 'unknown' ? `${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}`
-      : addressRepo(act) && thisRepo && addressRepo(act) !== thisRepo ? `${act.changeRef} is not this repository's ${remote}`
+      : act.kind !== 'mark-draft' && addressRepo(act) && thisRepo && addressRepo(act) !== thisRepo ? `${act.changeRef} is not this repository's ${remote}`
       : unclearRepo(act) ? `kg cannot tell which project ${act.repo} is | fix: write the project's full name, or in an api address only the placeholder ${act.tool.startsWith('glab') ? ':fullpath' : '{owner}/{repo}'}, then the command is checked`
       : act.repo && thisRepo && repoPath(act.repo) !== thisRepo ? `${act.repo} is not this repository's ${remote}` : null;
     // opening, marking ready and merging act on the repository they name, from any folder; a commit and a push act on their folder

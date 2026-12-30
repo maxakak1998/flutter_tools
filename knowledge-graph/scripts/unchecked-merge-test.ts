@@ -62,6 +62,7 @@ async function partMerge(): Promise<void> {
   reads('glab api -X PUT projects/7/merge_requests/23/merge', '23', '7');
   reads('gh api -X PUT repos/acme/app/pulls/23/merge -f merge_method=squash', '23', 'acme/app');
   reads('gh api --method PUT /repos/{owner}/{repo}/pulls/23/merge', '23', null);
+  reads('gh api -X PUT repos/repos/app/pulls/23/merge', '23', 'repos/app');
   reads('gh api -X PUT repos/:owner/:repo/pulls/23/merge', '23', null);
   reads('GH_REPO=acme/app gh api -X PUT repos/{owner}/{repo}/pulls/23/merge', '23', 'acme/app');
   reads('gh api -X PUT https://api.github.com/repos/acme/app/pulls/23/merge', '23', 'acme/app');
@@ -70,6 +71,13 @@ async function partMerge(): Promise<void> {
   reads('glab api -X PUT "projects/:id/merge_requests/${N:?}/merge?squash=true"', null, null, '${N:?}');
   reads('glab api -X PUT "projects/:id/merge_requests/$(cat /tmp/n)/merge"', null, null, '$(cat /tmp/n)');
   reads('glab api -X PUT projects/:namespace%2F:repo/merge_requests/23/merge', '23', null);
+  // an expansion ends where the shell ends it: brackets, quotes, slashes and `?` of its own are part of it
+  for (const n of ["$(glab api 'projects/:id/merge_requests?state=opened' | jq 'first(.[]).iid')", "$(grep -c ')' a/b?)", '$(cat $(ls a/(b)))', '$((N/2+(1)))', '${N:-$(cat a/b)}', '${N:-${M#*/}}', '$?', '`cat a/(b)`']) {
+    reads(`glab api -X PUT "projects/:id/merge_requests/${n}/merge?squash=true"`, null, null, n);
+    reads(`gh api -X PUT "repos/acme/app/pulls/${n}/merge"`, null, 'acme/app', n);
+  }
+  const listed = "$(glab api 'projects/1/merge_requests/2/merge?x' | jq '(.a)')";
+  reads(`glab api -X PUT "projects/${listed}/merge_requests/23/merge"`, '23', listed);
   for (const [address, project] of [['repos/acme/{repo}', 'acme/{repo}'], ['repos/{owner}/other', '{owner}/other'], ['repos/$R', '$R'], ['repos/$O/$R', '$O/$R']]) reads(`gh api -X PUT ${address}/pulls/23/merge`, '23', project);
   for (const [address, project] of [['projects/acme%2F:repo', 'acme/:repo'], ['projects/:group%2Fapp', ':group/app'], ['projects/$PID', '$PID'], ['projects/${P//\\//%2F}', '${P////%2F}'], ['projects/$(echo acme/app | jq -sRr @uri)', '$(echo acme/app | jq -sRr @uri)'], ['projects/`x y/z`', '`x y/z`']]) reads(`glab api -X PUT "${address}/merge_requests/23/merge"`, '23', project);
   for (const c of [
@@ -77,6 +85,7 @@ async function partMerge(): Promise<void> {
     'glab api projects/:id/merge_requests/23', 'gh api repos/acme/app/pulls/23/merge', // GitHub answers whether it is merged
     'glab api -X PUT projects/:id/merge_requests/23 -f description=x', 'glab api -X PUT projects/:id/merge_requests/23/rebase', 'glab api -X PUT projects/:id/merge_requests/23/notes/4/merge',
     'glab api -X PUT "projects/:id/merge_requests/23?target_branch=release/merge"', 'glab api -X PUT "projects/:id/merge_requests/23?target_branch=$B/merge"', 'gh api -X PUT "repos/acme/app/x?y=/pulls/23/merge"',
+    'glab api -X PUT "projects/:id/merge_requests/$(f (a/b))/rebase?x=/merge"', 'glab api -X PUT "projects/:id/merge_requests/$(f (a/b))/notes/4/merge"',
     'glab api -X POST projects/:id/merge_requests/23/cancel_merge_when_pipeline_succeeds',
     'gh api -X PUT repos/acme/app/pulls/23/update-branch', 'gh api -X PUT repos/acme/app/pulls/23/merge --help',
     'gh api -X PUT "$URL/merge"', // E-3: the whole address in a variable
@@ -125,6 +134,11 @@ async function partMerge(): Promise<void> {
       for (const [project, c] of unclear) {
         const bare = await decide(g, c);
         assert(bare.code === 0 && bare.lines.length === 1 && bare.lines[0].includes(`kg cannot tell which project ${project} is`), `R-3: the same without a pull-request remote: ${c}`, bare.lines.join('\n'));
+      }
+      // opening a change and marking it ready are judged there as before, also with a project kg cannot tell
+      for (const c of url === GL ? [`glab api projects/7/merge_requests -X POST -f title=x -f source_branch=${g.branch}`, `glab mr create --title x -s ${g.branch} -R 7`, `glab mr update ${g.branch} --ready -R $R`] : [`GH_REPO=$R gh api repos/{owner}/{repo}/pulls -f title=x -f head=${g.branch}`, `gh pr create --title x -H ${g.branch} -R $R`, `gh pr ready ${g.branch} -R $R`]) {
+        const o = await decide(g, c);
+        assert(o.code === 2 && o.lines.length > 0 && !o.lines.join().includes('kg cannot tell'), `R-4: judged as before without a pull-request remote: ${c}`, o.lines.join('\n'));
       }
       gitc(g.root, 'remote', 'rename', 'elsewhere', 'origin');
       for (const c of ['glab api projects/7/merge_requests/110', 'gh api repos/acme/app/pulls/23/merge']) { const r = await decide(g, c); assert(r.code === 0 && r.lines.length === 0, `R-4: a read is silent: ${c}`, r.lines.join('\n')); }
@@ -199,6 +213,11 @@ async function partAccount(): Promise<void> {
     const acc = join(h.dir, 'ACCOUNT.md');
     writeFileSync(acc, readFileSync(acc, 'utf-8').replace(/^(#.*)\n/, '$1 (edited)\n'));
     await passes(h, HOSTS[1].commands, 'R-6: an edit of the title line only');
+    // S4 for a change whose address the packet does not hold yet
+    const p = readPacket(h.dir); p.change = { url: '', opened_at: '' }; writePacket(h.dir, p);
+    writeFileSync(acc, `${readFileSync(acc, 'utf-8')}One more line.\n`);
+    const open = await decide(h, 'glab mr create --title x');
+    assert(open.code === 2 && s4(open.lines).join() === LINE.replace(' --url <address>', ''), 'R-5: with no recorded address the line names the export without one', open.lines.join('\n'));
   } finally { h.cleanup(); }
   const n = await changePacket(GH, { editTemplates: dir => { const f = join(dir, 'set.json'); const set = JSON.parse(readFileSync(f, 'utf-8')); delete set.account; writeFileSync(f, JSON.stringify(set, null, 2)); rmSync(join(dir, 'ACCOUNT.md')); rmSync(join(dir, 'ACCOUNT.roles.json')); } });
   try {

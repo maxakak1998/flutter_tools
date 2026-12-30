@@ -236,6 +236,32 @@ function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boole
   return null;
 }
 
+/** Index past the shell expansion that starts at the `$` or backtick at `i`, as the shell ends it; `i` itself when none starts there. */
+function expansionEnd(s: string, i: number): number {
+  if (s.startsWith('$((', i)) { const e = arithEnd(s, i + 1); if (e !== -1) return e; }
+  if (s.startsWith('$(', i)) { const e = parenEnd(s, i + 2, true); return e === -1 ? i : e + 1; }
+  if (s[i] === '`') { const e = backtickEnd(s, i + 1); return e === -1 ? i : e + 1; }
+  if (!s.startsWith('${', i)) return i + (/^\$(\w+|[@*#?!$-])/.exec(s.slice(i))?.[0].length ?? 0);
+  for (let j = i + 2; j < s.length;) {
+    if (s[j] === '}') return j + 1;
+    j = '$`'.includes(s[j]) ? Math.max(expansionEnd(s, j), j + 1) : j + 1;
+  }
+  return i;
+}
+
+/** A word with one sign in place of each shell expansion, so what an expansion holds is not read as part of the word; `fill` puts the expansions back. */
+export function foldExpansions(word: string): { folded: string; fill: (text: string) => string } {
+  const FIRST = 0xe000; // private-use signs: no address holds one
+  const held: string[] = [];
+  let folded = '';
+  for (let i = 0; i < word.length;) {
+    let end = i;
+    if ('$`'.includes(word[i])) { try { end = expansionEnd(word, i); } catch (e) { if (!(e instanceof NoEnd)) throw e; } }
+    if (end > i) { folded += String.fromCharCode(FIRST + held.length); held.push(word.slice(i, end)); i = end; } else folded += word[i++];
+  }
+  return { folded, fill: text => text.replace(/[\ue000-\uf8ff]/g, c => held[c.charCodeAt(0) - FIRST] ?? c) };
+}
+
 /** The one question about a rest kg cannot read: with its quotes and backslashes out, can it hold a push, a commit or a change? */
 function mayChange(rest: string): boolean {
   const s = rest.replace(/\\\n/g, '').replace(/['"\\]/g, '');
