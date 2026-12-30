@@ -30,7 +30,7 @@
   {
    "id": "g",
    "kind": "decision",
-   "label": "Newer files from others?"
+   "label": "Newer files, or no note here?"
   },
   {
    "id": "im",

@@ -49,7 +49,7 @@ diagrams:
     title: "system steps, stages 4 and 5"
     shows: []
     stages: [4, 5]
-    source_sha256: 17388762feeceac321c132f6b7db7e1b0f170665f1f4d142fd564cf8a5b3c96c
+    source_sha256: cd595ba21ab55ee34132559d8176ec7588494c9d383591ee276e0d565e6f6bb9
   - dir: state/01-lifecycle
     title: "lifecycle"
     shows: []

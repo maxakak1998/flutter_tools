@@ -150,7 +150,7 @@ outputs:
     stage: 4
     step: 39
     format: call
-    trigger: "newer files are found"
+    trigger: "newer files are found, or a daemon starts on a database without shared notes"
   - id: dashboard_request
     label: "dashboard request"
     to: M08

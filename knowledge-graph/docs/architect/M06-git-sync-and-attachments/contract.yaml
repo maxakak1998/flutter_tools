@@ -9,7 +9,7 @@ lifecycle:
   transitions:
     - {from: idle, to: exporting, event: "change queued"}
     - {from: exporting, to: idle, event: "files written"}
-    - {from: idle, to: importing, event: "newer files found"}
+    - {from: idle, to: importing, event: "newer files, or no shared note here"}
     - {from: importing, to: idle, event: "import ends"}
     - {from: importing, to: conflict_pending, event: "lifecycle conflict found"}
     - {from: conflict_pending, to: idle, event: "conflict resolved"}

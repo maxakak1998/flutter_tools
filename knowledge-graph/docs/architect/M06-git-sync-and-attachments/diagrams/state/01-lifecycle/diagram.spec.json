@@ -35,7 +35,7 @@
   {
    "from": "idle",
    "to": "importing",
-   "event": "newer files found"
+   "event": "newer files, or no shared note here"
   },
   {
    "from": "importing",

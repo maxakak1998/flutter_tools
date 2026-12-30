@@ -46,7 +46,7 @@
      "to": "M06",
      "label": "import request",
      "message": "sync",
-     "trigger": "newer files are found"
+     "trigger": "newer files are found, or a daemon starts on a database without shared notes"
     },
     {
      "n": 42,
