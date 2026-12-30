@@ -6,6 +6,7 @@
  * Usage: npx tsx scripts/repeat-stop-test.ts
  */
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { createServer } from 'http';
 import { join } from 'path';
 import { standIn } from './fixtures/early-read-run.js';
 import { makeGoodPacketCopy, writeBead } from './fixtures/pr-fixture.js';
@@ -325,6 +326,26 @@ async function limits(): Promise<void> {
   rmSync(chunk);
   assert((await run()).length === 1, 'E-7: the bead cannot be read: held');
   writeFileSync(chunk, kept);
+  // the Epic as the daemon holds it, ahead of its sync copy: a command of a session asks the daemon
+  writeEpic('\n');
+  setContract(`${text}\n${said}\n`);
+  const content = `${bead.title}\n\n${bead.description}\n${said}\n`;
+  const daemon = createServer((req, res) => {
+    req.resume();
+    res.end(JSON.stringify(req.url === '/health' ? { status: 'ok', project_id: 'fixture' } : { jsonrpc: '2.0', id: 1, result: { issue: { content, version: 9 } } }));
+  });
+  await new Promise<void>(done => daemon.listen(0, '127.0.0.1', () => done()));
+  writeFileSync(join(g.kgDir, 'daemon.port'), String((daemon.address() as { port: number }).port));
+  const session = process.env.CLAUDE_CODE_SESSION_ID;
+  process.env.CLAUDE_CODE_SESSION_ID = 'a-session';
+  try {
+    const free = await stop.repeatStop(o);
+    assert(free.length === 0, 'E-7: the sentence is in the Epic of the daemon and the sync copy is behind: free', free.join(' / '));
+  } finally {
+    process.env.CLAUDE_CODE_SESSION_ID = session ?? '';
+    rmSync(join(g.kgDir, 'daemon.port'));
+    daemon.close();
+  }
   writeEpic(`\n${SENTENCE}.\n`);
 }
 

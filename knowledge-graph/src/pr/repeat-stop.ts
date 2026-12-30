@@ -240,7 +240,7 @@ function answerFor(kgDir: string, dir: string, packetId: string, history: string
 const oneSpace = (t: string): string => t.replace(/\s+/g, ' ').trim();
 const checksOf = (id: string, n: number): string => `${id} failed ${n} check${n === 1 ? '' : 's'}`;
 
-async function personLine(o: Opened, s: CheckState, sessionId: string): Promise<string | null> {
+async function personLine(o: Opened, s: CheckState, sessionId: string | undefined): Promise<string | null> {
   const stuck = [...s.fails].filter(([id, n]) => n >= 3 && s.requirements.has(id));
   const gone = [...s.fails.keys()].filter(id => !s.requirements.has(id));
   if (!s.changed && !stuck.length && !gone.length) return null;
@@ -281,7 +281,7 @@ function tableLines(o: Opened, s: CheckState): string[] {
 }
 
 /** The lines that hold the next code check of this packet; empty when nothing is held. */
-export async function repeatStop(o: Opened, sessionId = ''): Promise<string[]> {
+export async function repeatStop(o: Opened, sessionId?: string): Promise<string[]> {
   const s = checkState(o);
   const person = await personLine(o, s, sessionId);
   return [...(person ? [person] : []), ...tableLines(o, s)];
