@@ -76,6 +76,7 @@ async function partMerge(): Promise<void> {
     reads(`glab api -X PUT "projects/:id/merge_requests/${n}/merge?squash=true"`, null, null, n);
     reads(`gh api -X PUT "repos/acme/app/pulls/${n}/merge"`, null, 'acme/app', n);
   }
+  for (const n of ['$((N+1))', '$((N/2+(1)))', '${N:?}', '${N%/*}', '$(cat a/b c)', '`cat a/b c`']) reads(`glab api -X PUT projects/:id/merge_requests/${n}/merge`, null, null, n);
   const listed = "$(glab api 'projects/1/merge_requests/2/merge?x' | jq '(.a)')";
   reads(`glab api -X PUT "projects/${listed}/merge_requests/23/merge"`, '23', listed);
   for (const [address, project] of [['repos/acme/{repo}', 'acme/{repo}'], ['repos/{owner}/other', '{owner}/other'], ['repos/$R', '$R'], ['repos/$O/$R', '$O/$R']]) reads(`gh api -X PUT ${address}/pulls/23/merge`, '23', project);
@@ -89,6 +90,7 @@ async function partMerge(): Promise<void> {
     'glab api -X POST projects/:id/merge_requests/23/cancel_merge_when_pipeline_succeeds',
     'gh api -X PUT repos/acme/app/pulls/23/update-branch', 'gh api -X PUT repos/acme/app/pulls/23/merge --help',
     'gh api -X PUT "$URL/merge"', // E-3: the whole address in a variable
+    'glab api -X PUT projects/:id/merge_requests/$((N + 1))/merge', 'gh api -X PUT repos/acme/app/pulls/${N:?set N first}/merge', // E-6: cut at the blank
     'echo glab api -X PUT projects/:id/merge_requests/23/merge',
   ]) assert(analyzeCommand(c).actions.length === 0, `R-4: no action: ${c}`, JSON.stringify(analyzeCommand(c).actions));
 
@@ -320,7 +322,7 @@ function partDocs(): void {
   const doc = (f: string) => readFileSync(join(ROOT, f), 'utf-8');
   const table = doc('docs/hooks-deep-dive.md');
   assert(!table.includes('Merge or ready through') && !table.includes('Only opening a change is read from an api call'), 'R-10: the limits table no longer says that merges through an api call are unchecked');
-  for (const w of ['inside a script file', 'project number', 'mixed with a placeholder', 'Mark ready through `glab api`', 'merge train']) assert(table.split('\n').some(l => l.startsWith('|') && l.includes(w)), `R-10: the limits table names: ${w}`);
+  for (const w of ['inside a script file', '$((N + 1))', 'project number', 'mixed with a placeholder', 'Mark ready through `glab api`', 'merge train']) assert(table.split('\n').some(l => l.startsWith('|') && l.includes(w)), `R-10: the limits table names: ${w}`);
   const rules = doc('.claude/rules/pr-flow.md');
   for (const w of ['account_hash', 'unchecked-merge-test.ts', 'names no commit']) assert(rules.includes(w), `R-10: pr-flow.md names ${w}`);
   for (const f of ['docs/testing.md', 'docs/key-files.md']) assert(doc(f).includes('scripts/unchecked-merge-test.ts'), `R-10: ${f} names the test`);
