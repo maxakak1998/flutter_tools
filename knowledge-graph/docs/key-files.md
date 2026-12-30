@@ -63,7 +63,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/sync-visible-daemon-test.ts` | Team readiness 3 daemon end to end: forced export failure shown by hook and CLI, shutdown record, re-queue at start (temp daemon + fake Ollama; needs `npm run build`) |
 | `scripts/bead-file-before-answer-test.ts` | Each bead write answers after its sync file is written; `sync_behind` when it cannot be |
 | `scripts/stop-own-daemon-test.ts` | `kg stop` and `kg reset-db` beside another program, another project's daemon and the own one; `pidFileOwner` |
-| `scripts/reset-db-servers-test.ts` | `kg reset-db` beside server parts, the relay and `serve-standalone`: none is ended, each part's next call is answered |
+| `scripts/reset-db-servers-test.ts` | `kg reset-db` beside server parts and the relay: none is ended, each part's next call reaches a daemon (also while 25 shared notes are read in) |
 | `src/sync/kg-format.ts` | `kg_format` in `config.json` vs `KG_FORMAT`: read, raise, refusal text, write guard, `kg init` refusal |
 | `scripts/issue-ghost-test.ts` | Ghost-issue fix: evolve refuses beads (a no-ref issue-category chunk still evolves), `issue_update` title/description edit in place + sync file, read side ignores empty `issue_ref`, cleanup script dry run/apply (Part B needs `npm run build` + Ollama) |
 | `scripts/cleanup-ghost-issues.ts` | One-off: lists (default / `--dry-run`) or deletes (`--apply`) archive ghosts through the daemon's `knowledge_delete` RPC so their sync files go too |

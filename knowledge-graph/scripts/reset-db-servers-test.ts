@@ -4,12 +4,14 @@
  * server parts and the relay, the fake Ollama. The argument `docs` runs only the phrases of R-4.
  * Safety: every `kg reset-db` here has a PATH whose `ps` lists only processes of this test, so no other program can be signalled.
  *   R-1 no signal by name   R-2 the own daemon ends, the database goes   R-3 each server part answers its next call
+ *   (with 20 or more shared notes to read in, the new daemon says so first and answers the same call afterwards)
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { startFakeOllama } from './fake-ollama.js';
+import { startFakeOllama, type FakeOllamaControl } from './fake-ollama.js';
+import { computeContentHash, stableStringify } from '../src/sync/format.js';
 
 const REPO = new URL('..', import.meta.url).pathname;
 const CLI = join(REPO, 'dist', 'cli.js');
@@ -55,7 +57,8 @@ async function main(): Promise<void> {
   delete process.env.CLAUDE_CODE_SESSION_ID;
   mkdirSync(process.env.HOME, { recursive: true });
   mkdirSync(process.env.TMPDIR, { recursive: true });
-  const fake = await startFakeOllama();
+  const control: FakeOllamaControl = {};
+  const fake = await startFakeOllama(control);
   process.env.OLLAMA_URL = fake.url;
   const children: ChildProcessWithoutNullStreams[] = [];
 
@@ -160,6 +163,35 @@ async function main(): Promise<void> {
     await new Promise((r) => stopped.on('close', r));
     const again = await reset(a.proj);
     assert(again.code === 0 && runs(own.pid!) && !existsSync(database), 'E-1: the server part is left alone and the database is removed', `code ${again.code} ${again.out}`);
+
+    console.error('\n📋 R-3: 25 shared notes to read in after the reset');
+    const chunks = join(a.kgDir, 'sync', 'chunks');
+    mkdirSync(chunks, { recursive: true });
+    for (let i = 1; i <= 25; i++) {
+      const content = `shared note ${i} read in after a reset`;
+      writeFileSync(join(chunks, `sync-reset-${i}.json`), stableStringify({
+        sync_id: `sync-reset-${i}`, version: 1, content_hash: computeContentHash(content), content, summary: `shared note ${i}`,
+        domain: 'reset', category: 'fact', importance: 'medium', layer: 'core-knowledge', keywords: ['reset'], entities: [], tags: [],
+        lifecycle: 'active', source: null, created_at: '2026-12-30T00:00:00.000Z', updated_at: '2026-12-30T00:00:00.000Z',
+      }) + '\n');
+    }
+    // Slow embeddings keep the import running while the first call arrives.
+    control.delayEmbedMs = 400;
+    const third = await reset(a.proj);
+    const during = await callOwn('knowledge_list', { limit: 200 });
+    const text = String(during?.result?.content?.[0]?.text ?? '');
+    assert(third.code === 0 && during?.result?.isError === true && text.includes('"importing"') && /KG is importing \d+ of 25 chunks/.test(text), 'R-3: while the new daemon reads the notes in, the next call says so', `code ${third.code} ${text.slice(0, 300)}`);
+    const imported = async (): Promise<boolean> => {
+      for (;;) {
+        const port = readFileSync(join(a.kgDir, 'daemon.port'), 'utf-8').trim();
+        const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json() as { startup_import?: string };
+        if (health.startup_import !== 'running') return health.startup_import === 'done';
+        await sleep(100);
+      }
+    };
+    assert(await imported(), 'setup: the import ends');
+    const afterwards = await callOwn('knowledge_list', { limit: 200 });
+    assert(ok(afterwards) && String(afterwards.result.content[0].text).includes('shared note 25'), 'R-3: the same call works afterwards', JSON.stringify(afterwards)?.slice(0, 300));
   } finally {
     for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill('SIGTERM');
     for (const p of [a, b]) spawnSync(process.execPath, [CLI, 'stop'], { cwd: p.proj, env: process.env });
