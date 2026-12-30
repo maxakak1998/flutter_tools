@@ -178,6 +178,46 @@ export function ciRunNumber(command: string | undefined): string | null {
   return ciCommand(command)?.number ?? null;
 }
 
+/** Programs that only start another one, each with its options that take the next word as their value. */
+const STARTERS: Record<string, string[]> = {
+  env: ['-u', '--unset', '-C', '--chdir', '-S', '--split-string'], nice: ['-n', '--adjustment'], nohup: [], command: [],
+  time: ['-o', '--output', '-f', '--format'], timeout: ['-s', '--signal', '-k', '--kill-after'], caffeinate: ['-t', '-w'],
+};
+
+/** The first option of `options` in the word `w` (`--name`, `--name=v`, `-n`, `-nv`, or behind other short ones: `-in`); `value` is undefined when it is the next word. */
+function valueOption(w: string, options: string[]): { name: string; value?: string } | null {
+  if (w.startsWith('--')) {
+    const [name, ...rest] = w.split('=');
+    return options.includes(name) ? { name, value: rest.length ? rest.join('=') : undefined } : null;
+  }
+  for (let k = 1; k < w.length; k++) if (options.includes(`-${w[k]}`)) return { name: `-${w[k]}`, value: w.slice(k + 1) || undefined };
+  return null;
+}
+
+/** The program a command runs: what stands behind the assignments and the starters with their options (`timeout` also takes a duration). */
+function programOf(words: string[]): string {
+  let w = words;
+  for (;;) {
+    while (/^[A-Za-z_]\w*=/.test(w[0] ?? '')) w = w.slice(1);
+    const name = (w[0] ?? '').replace(/^.*\//, '');
+    if (!Object.prototype.hasOwnProperty.call(STARTERS, name)) return name;
+    let i = 1;
+    while (i < w.length && w[i].startsWith('-')) {
+      if (w[i] === '--') { i++; break; }
+      const o = valueOption(w[i], STARTERS[name]);
+      if (o && /^(-S|--split-string)$/.test(o.name)) return programOf([...(o.value ?? w[i + 1] ?? '').trim().split(/\s+/), ...w.slice(o.value === undefined ? i + 2 : i + 1)]); // its value is the start of a command
+      i += o && o.value === undefined ? 2 : 1;
+    }
+    w = w.slice(name === 'timeout' ? i + 1 : i);
+  }
+}
+
+/** A run whose program is `gh` or `glab`: it asks a server and runs no test, so its exit code is the question's or the build's. */
+export function isServerQuestion(p: Pick<RunRecord, 'command'>): boolean {
+  if (ciCommand(p.command)) return true;
+  try { return ['gh', 'glab'].includes(programOf(splitCommand(p.command ?? ''))); } catch { return false; }
+}
+
 /** A CI answer as text: without colour codes and byte order marks. */
 const plainAnswer = (text: string): string => text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\ufeff/g, '');
 
@@ -235,16 +275,16 @@ export function ciNamesPart(command: string | undefined): boolean {
   return !!ciCommand(command)?.namesPart;
 }
 
-/** A current-code CI proof with the field `ci_conclusion` that is not green: the result `success` together with exit code 0. */
+/** A current-code CI proof with the field `ci_conclusion` that is not green: the result `success` of a named commit together with exit code 0. */
 export function ciNotGreen(p: RunRecord): boolean {
-  return !p.old_code && p.ci_conclusion !== undefined && (p.ci_conclusion !== 'success' || p.exit_code !== 0);
+  return !p.old_code && p.ci_conclusion !== undefined && (p.ci_conclusion !== 'success' || p.exit_code !== 0 || !p.ci_head_sha);
 }
 
 /** What the result of its CI run holds against a current-code proof, whatever its exit code; null when nothing. */
 function ciResultReason(p: RunRecord): string | null {
-  if (p.old_code || p.ci_conclusion === undefined || p.ci_conclusion === 'success') return null;
+  if (p.old_code || p.ci_conclusion === undefined || (p.ci_conclusion === 'success' && p.ci_head_sha)) return null;
   const run = `CI run ${ciRunNumber(p.command) ?? '?'}`;
-  if (p.ci_conclusion === null) return `the answer of ${run} names no result; record it with --json headSha,conclusion, then kg change evidence retire ${p.id} --reason TEXT`;
+  if (p.ci_conclusion === null || p.ci_conclusion === 'success') return `the answer of ${run} names no ${p.ci_conclusion === null ? 'result' : 'commit'}; record it with --json headSha,conclusion, then kg change evidence retire ${p.id} --reason TEXT`;
   return p.ci_conclusion === '' ? `${run} has not finished` : `${run} ended ${p.ci_conclusion}`;
 }
 
@@ -267,13 +307,13 @@ export function proofRunNumber(p: Pick<RunRecord, 'command' | 'ci_run'>): string
 
 /**
  * The one rule for the command to run again for an out-of-date or failed CI proof, asked by rerun and `validate`; null for any
- * other record. `asks`: the recorded command cannot prove the row (its answer named no result, or it names a job or an
+ * other record. `asks`: the recorded command cannot prove the row (its answer named no result or no commit, or it names a job or an
  * attempt), so the command that asks for the result stands in its place. A marker proof's command holds no run number.
  */
 export function ciAgain(p: RunRecord): { command: string; asks: boolean } | null {
   const recorded = ciCommandTemplate(p.command) ?? (p.ci_run ? p.command ?? null : null);
   if (!recorded) return null;
-  const asks = p.ci_conclusion === null || (p.ci_conclusion !== undefined && ciNamesPart(p.command));
+  const asks = p.ci_conclusion === null || (p.ci_conclusion !== undefined && (!p.ci_head_sha || ciNamesPart(p.command)));
   return { command: asks ? ciAskTemplate(p.command) as string : recorded, asks };
 }
 
@@ -664,7 +704,7 @@ export interface ProofJudgement { state: ProofState; /** why the proof does not 
  * The one judge of a proof record, shared by the row status, W4, E2, E8 and rerun. `hash` is the diff hash the proof must
  * match; null skips the staleness check (a tick judges the proof of the moment).
  * A current-code proof: failed on a non-zero exit, a commit mismatch or a CI result that is not `success`, dirty when it ran
- * in a dirty tree, stale when captured for another diff (a non-zero exit and a CI result are stale then, not failed). An old-code proof (`old_code`) is never stale: a run counts for exit 1 to 125 and fails for 0 (the test
+ * in a dirty tree, stale when captured for another diff (a non-zero exit and a CI result are stale then, not failed). An old-code proof (`old_code`) is never stale: a run counts for exit 1 to 125 and fails for a command that asks a server (`isServerQuestion`), for 0 (the test
  * passed on the old code), 126 or 127 (the command did not start) and 128 or more (stopped); an attached file counts.
  * A dirty proof of either kind never proves. `reason` names the first fault in the order exit (with the CI result behind it), commit, CI result, dirty, stale.
  * `head` (the current head commit; lint E2 and rerun pass it, a tick and the evidence file do not): a current-code CI proof that
@@ -674,6 +714,7 @@ export function proofState(p: RunRecord, hash: string | null, head?: string): Pr
   const what = `${p.kind} ${p.id}`;
   if (p.old_code && p.kind === 'run') {
     const e = p.exit_code;
+    if (isServerQuestion(p)) return { state: 'failed', reason: `old-code run ${p.id} asks a server and runs no test: how it ends does not show which test failed on the old code` };
     // a CI proof says which tests passed on a commit; its failing exit code is the wrapper's, not a test that failed on the old code
     if (p.ci_run && e !== 0) return { state: 'failed', reason: `old-code run ${p.id} is a CI proof with exit ${e}: it shows no failing test` };
     if (e === 0) return { state: 'failed', reason: `old-code run ${p.id} exit 0: the test passed on the old code` };

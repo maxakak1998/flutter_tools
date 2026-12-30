@@ -3,7 +3,7 @@
  * ready, push or commit. These are the PR flow's trigger words (spec 1B); the neutral splitting is gate-hook.ts
  * and the rules are gate.ts. Pure: no git, no files.
  */
-import { splitSegments, type Segment } from './gate-hook.js';
+import { foldExpansions, splitSegments, type Segment } from './gate-hook.js';
 
 /** GitLab 13.12's draft prefixes, which upcoz-mobile's hygiene check also uses (spec 9.4). */
 export const DRAFT_PREFIXES = ['Draft:', '[Draft]', '(Draft)', 'WIP:'];
@@ -240,6 +240,10 @@ function canonicalCommand(words: string[]): string[] {
   return [words[0], words[at[0]], words[at[1]], ...words.filter((_, i) => i > 0 && !at.includes(i) && !host.includes(i))];
 }
 
+/** A project kg cannot compare, because it asks no server and fills nothing in: a project number, a variable, a name mixed with a placeholder. */
+export const unclearProject = (repo: string): boolean => EXPANDED.test(repo) || /^\d+$|(^|\/)[:{]/.test(repo);
+/** A text the shell fills in: a variable or a command substitution. */
+const EXPANDED = /[$`]/;
 /** A project name of an api path; one that cannot be decoded is taken as written. */
 function decoded(name: string): string { try { return decodeURIComponent(name); } catch { return name; } }
 
@@ -299,6 +303,18 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     const path = (positionals(words, 2, API_VALUE_FLAGS)[0] ?? '').split('?')[0].replace(/\/+$/, '');
     const fields = fieldsOf(words);
     const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (fieldValues(words).length || flag(API_VALUE_FLAGS, '--input', '--form') !== null ? 'POST' : 'GET')).toUpperCase();
+    if (method === 'PUT') { // the merge address of a change, found by its fixed words; a shell expansion between them is one sign, whatever it holds
+      const { folded, fill } = foldExpansions(positionals(words, 2, API_VALUE_FLAGS)[0] ?? '');
+      const m = (w0 === 'glab' ? /^(?:[^?]*?\/)??projects\/([^?]+?)\/merge_requests\/([^/?]+)\/merge\/*(?:\?|$)/ : /^(?:[^?]*?\/)??repos\/([^?]+?)\/pulls\/([^/?]+)\/merge\/*(?:\?|$)/).exec(folded);
+      if (!m) return null;
+      const change = fill(m[2]);
+      const named = fill(m[1]);
+      const project = EXPANDED.test(named) ? named : decoded(named);
+      const own = (w0 === 'glab' ? /^:(id|fullpath|namespace\/:repo)$/ : /^(\{owner\}|:owner)\/(\{repo\}|:repo)$/).test(project); // placeholders alone: the folder's
+      const isRef = /^\d+$/.test(change); // any other word is read as the merge command reads it: a branch name
+      return base({ kind: 'merge', tool: `${w0} api`, index, dir, changeRef: isRef ? change : null, branch: isRef ? null : change,
+        repo: !own ? project : w0 === 'glab' ? flag(API_VALUE_FLAGS, '-R', '--repo') : env.GH_REPO ?? null });
+    }
     if (method !== 'POST') return null;
     if (w0 === 'glab' && path.endsWith('/merge_requests')) {
       const proj = /^\/?projects\/([^/]+)\/merge_requests$/.exec(path)?.[1] ?? null;

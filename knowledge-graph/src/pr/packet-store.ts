@@ -30,7 +30,8 @@ export interface PacketJson {
   grounding: { kg: 'used' | 'empty' | 'unavailable'; architect_docs: string[] };
   provenance: Record<string, unknown>;
   change: { url: string; opened_at: string };
-  handed_over: { head?: string; at: string; diff_hash: string; packet_hash: string; draft: boolean; ready: { at: string; diff_hash: string; packet_hash: string } };
+  /** `account_hash`: the account the last written description holds (`accountHash`); absent before the first one and in packets of an older kg. */
+  handed_over: { head?: string; at: string; diff_hash: string; packet_hash: string; account_hash?: string; draft: boolean; ready: { at: string; diff_hash: string; packet_hash: string } };
   rebinds: Rebind[]; feedback_marked: string[]; gate_bypass: Bypass[];
   /** The person's declaration (Epic knowle-0579qjm): set by `kg pr new --urgent` from the hook's record, never by hand. */
   urgent?: PersonWords;

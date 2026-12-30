@@ -11,7 +11,7 @@ import { getSetting } from './settings.js';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
-import { git } from './diff-hash.js';
+import { git, sha256Hex } from './diff-hash.js';
 import { fileDeclaring } from './templates.js';
 import { parseFile, splitRow, type ParsedFile } from './roles-parse.js';
 import { tableRow } from './render.js';
@@ -191,9 +191,21 @@ function accountBody(o: Opened): string {
   const name = o.set.set.account;
   const path = name ? join(o.dir, `${name}.md`) : '';
   if (!name || !existsSync(path)) return '';
-  const lines = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').split('\n');
+  const lines = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').trimStart().split('\n'); // a blank line above the title is no title
   if (o.set.roles[name]?.title) lines.shift();
   return lines.join('\n').trim();
+}
+
+/** The account as it stands (`accountBody`: line ends and blank lines at its ends do not count); undefined when the set has none. */
+export function accountHash(o: Opened): string | undefined {
+  return o.set.set.account ? sha256Hex(accountBody(o)) : undefined;
+}
+
+/** The account differs from the one the last export wrote into the description; false when that export recorded none (never exported, an older kg, a set without an account). */
+export function accountChanged(o: Opened): boolean {
+  const written = o.packet.handed_over?.account_hash;
+  const now = accountHash(o);
+  return written !== undefined && now !== undefined && written !== now;
 }
 
 /** The Test Result of an evidence copy without the indented output lines under its `- run:` lines, and how many runs lost lines; one notice line follows the last `- run:` line. */

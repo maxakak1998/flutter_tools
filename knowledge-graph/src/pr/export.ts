@@ -18,7 +18,7 @@ import { reviewLine } from './status.js';
 import { parseChangeRef } from './gate-target.js';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { bodyFiles, detectHost, hostCommand, remoteUrlOf, secretWarnings, shq, writePrBody } from './pr-body.js';
+import { accountHash, bodyFiles, detectHost, hostCommand, remoteUrlOf, secretWarnings, shq, writePrBody } from './pr-body.js';
 import { loadLedger } from './evidence.js';
 import { linkedFiles, matchAnswers, needUpload, parseAnswers } from './uploads.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
@@ -138,7 +138,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   const ph = packetHash(o, bead?.contentSha256 ?? null);
   const dh = gate.diff?.hash ?? '';
   // step 6: record the hashes; no export touches handed_over.ready (S3 compares against it): the gate hook writes it when it lets a mark-ready through
-  o.packet = updatePacket(o.dir, p => { p.handed_over = { head: gate.diff ? changeCommits(gate.diff).head : '', at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready: p.handed_over.ready }; });
+  o.packet = updatePacket(o.dir, p => { p.handed_over = { head: gate.diff ? changeCommits(gate.diff).head : '', at, diff_hash: dh, packet_hash: ph, account_hash: p.handed_over.account_hash, draft: eo.draft, ready: p.handed_over.ready }; });
   const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} recorded for ${o.packet.id}`];
   const rl = reviewLine(o.packet);
   if (rl) lines.push(rl);
@@ -148,8 +148,10 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
     const remoteUrl = remoteUrlOf(o.project.workDir, String(getSetting(o.settings, 'pr.remote')));
     const hosts = { github: asList(getSetting(o.settings, 'pr.hosts.github')), gitlab: asList(getSetting(o.settings, 'pr.hosts.gitlab')) };
     const epic = bead ? renderEpicFile(o.set.roles[o.set.set.bead], bead, o.packet, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))) : null;
+    const account = accountHash(o); // read before the body: an edit in between leaves the older hash, so it is seen
     const body = writePrBody(o, detectHost(remoteUrl, hosts), epic);
     if (body) {
+      if (account) o.packet = updatePacket(o.dir, p => { p.handed_over.account_hash = account; });
       info.push(...body.info);
       // item 58, F15: the outputs were already cut to fit; a body still over the limit is a warning, never a refusal (GitHub's real limit is not 65536 for every path); the command is always printed
       const sizeWarning = body.limit !== undefined && body.chars > body.limit ? [`warning: body: ${body.chars} characters, over ${body.limit}; largest part: ${body.largest.label} (${body.largest.chars} characters)`] : [];

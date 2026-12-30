@@ -13,7 +13,7 @@ import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, updat
 import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
-import { readings, answerAddressRefusal, type Analysis, type CommitInfo, type HookAction } from './hook-commands.js';
+import { readings, answerAddressRefusal, type Analysis, type CommitInfo, type HookAction, unclearProject } from './hook-commands.js';
 import { repoPath, resolveFolder, folderTold, asJudged, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
@@ -22,6 +22,7 @@ import { folderOfBranch } from '../close-gate.js';
 import { defaultOwnPackageDir, ownCommit, qualify } from '../build-stamp.js';
 import { blockIds, noAnswerText, recordLift, runChild, short7, splitLines } from '../newer-build.js';
 import { readBead } from './bead.js';
+import { accountChanged } from './pr-body.js';
 import { flowRequired, FLOW_MISSING_LINE } from './setup.js';
 import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
 export { packetHash, rulesV, rulesAgentReview, modelFamily, repoPath };
@@ -112,7 +113,8 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   // an autonomy packet's V1 to V5 come from `kg pr lint --complete` (one implementation, validation-rules.ts); the setting-driven V1 to V3 are added here
   if (o.packet.review_mode !== 'agent') v.push(...rulesV(o, diff, beadSha));
   if (!go.skipReview) v.push(...rulesU(o, diff, beadSha), ...rulesA(o, diff, beadSha));
-  return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info: lint.info, opened: o, diff };
+  const info = !go.skipReview && accountChanged(o) ? [...lint.info, `info: ${o.set.set.account}.md changed after the last export; the next kg change export writes it into the description`] : lint.info;
+  return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info, opened: o, diff };
 }
 
 /** `sessionDir`: the folder the agent's session was started in (CLAUDE_PROJECT_DIR), when the harness says one. */
@@ -598,6 +600,12 @@ function otherProjectOf(project: ProjectInfo, cwd: string, dir: string): Project
 /** The repository a command names: by the address of a change, else by --repo / -R, else by a GH_REPO kg can tell (R-14); null when it names none. */
 const namedRepo = (x: HookAction): string | null => (x.changeRef && parseChangeRef(x.changeRef)?.repo) || (x.named && repoPath(x.named)) || (x.told.repo && x.repo ? repoPath(x.repo) : null);
 
+/** The repository in the full web address of a change; null for a number, a branch or no change. */
+const addressRepo = (x: HookAction): string | null => (x.changeRef && parseChangeRef(x.changeRef)?.repo) || null;
+
+/** kg cannot tell the repository a merge names (`unclearProject`); the address of a change says it whatever `-R` or `GH_REPO` holds. Only a merge asks this: opening a change and marking it ready keep their own answers. */
+const unclearRepo = (x: HookAction): boolean => x.kind === 'merge' && !!x.repo && unclearProject(x.repo) && !addressRepo(x);
+
 /** `repo`: `owner/name` of a project's own pull-request remote, '' = it has none or its settings cannot be read. `adopted`: its settings hold the change-flow section. */
 type RepoReader = (project: ProjectInfo, remote?: string) => { repo: string; adopted: boolean };
 /** Reads each project once per decision. */
@@ -645,6 +653,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
    * GH_REPO, else the folder. What kg cannot tell counts as another repository. Only this question asks what kg can tell (R-15).
    */
   const onThisRepo = (x: HookAction): boolean => {
+    if (unclearRepo(x)) return false;
     if (thisRepo) {
       const named = namedRepo(x);
       if (named) return named === thisRepo;
@@ -722,6 +731,8 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     const folder = folderOf(act);
     const elsewhere = folder.kind === 'other-repo' ? `${act.tool} runs outside this repository: ${folder.dir} is a different repository`
       : folder.kind === 'unknown' ? `${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}`
+      : act.kind !== 'mark-draft' && addressRepo(act) && thisRepo && addressRepo(act) !== thisRepo ? `${act.changeRef} is not this repository's ${remote}`
+      : unclearRepo(act) ? `kg cannot tell which project ${act.repo} is | fix: write the project's full name, or in an api address only the placeholder ${act.tool.startsWith('glab') ? ':fullpath' : '{owner}/{repo}'}, then the command is checked`
       : act.repo && thisRepo && repoPath(act.repo) !== thisRepo ? `${act.repo} is not this repository's ${remote}` : null;
     // opening, marking ready and merging act on the repository they name, from any folder; a commit and a push act on their folder
     const byName = act.kind !== 'commit' && act.kind !== 'push' && onThisRepo(act);
@@ -798,6 +809,8 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       ?? await runGate({ root, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env }); // no such branch: the lookup says so
     if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg change templates check` }); continue; }
     const lines = g.exitCode === 0 ? [] : [...g.lines];
+    // S4: the reviewer reads the account the last export wrote
+    if (g.opened && accountChanged(g.opened)) lines.push(`S4 ${g.opened.set.set.account}.md: changed after the last export, so the description of the change is an old one | fix: kg change export${g.opened.packet.change.url ? ' --url <address>' : ''}, run the command it prints, then run this command again`);
     // S2: the change must show the content the evidence describes
     const pushesHere = (x: HookAction): boolean => x.pushes && folderOf(x).kind === 'ok'; // a push from another repository's folder sends other commits
     const pushedEarlier = pushesHere(act) || actions.some(x => x.index < act.index && pushesHere(x) && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
