@@ -2,6 +2,7 @@
 import { resolve } from 'path';
 import { runLint } from '../lint.js';
 import { runValidate } from '../validate.js';
+import { repeatStop } from '../repeat-stop.js';
 import { runGate, hookDecision, type GateRun } from '../gate.js';
 import { readBead } from '../bead.js';
 import { changeToCheck, NothingToCheckError } from '../diff-hash.js';
@@ -22,9 +23,10 @@ const NOT_BLOCKING = ['V1', 'V2', 'A1', 'A2', 'U1', 'U2'];
 /**
  * Whether the `gate` command starts the code validator for what it just judged (knowle-u1n678b): only the result is
  * missing, the last run on this state did not fail, and this folder holds the judged change. `why` says why a folder
- * that does not gets no run. `runGate` itself starts nothing, so the hook and the export never do.
+ * that does not gets no run; `held` are the lines of a packet that keeps failing. `runGate` itself starts nothing, so the hook
+ * and the export never do.
  */
-export async function validatorStart(r: GateRun, sessionId?: string): Promise<{ start: boolean; why?: string }> {
+export async function validatorStart(r: GateRun, sessionId?: string): Promise<{ start: boolean; why?: string; held?: string[] }> {
   const o = r.opened;
   if (!o || !r.violations.some(v => v.rule === 'V1' || v.rule === 'V2') || r.violations.some(v => !NOT_BLOCKING.includes(v.rule))) return { start: false };
   if (errorResult(o, r.diff, (await readBead(o.project, o.packet.bead.ref, sessionId)).bead?.contentSha256 ?? null)) return { start: false };
@@ -35,7 +37,9 @@ export async function validatorStart(r: GateRun, sessionId?: string): Promise<{ 
   try { read = changeToCheck(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet).hash; }
   catch (e) { if (e instanceof NothingToCheckError) return { start: false, why: e.message }; throw e; }
   if (read !== r.diff?.hash) return { start: false, why: `the HEAD of this folder is not the change the gate judged | fix: check out the head of ${o.packet.branch}` };
-  return { start: true };
+  // Epic knowle-6ce0k8n: the packet is asked at the moment a check would start
+  const held = await repeatStop(o, sessionId);
+  return held.length ? { start: false, held } : { start: true };
 }
 
 export const commands: Record<string, Handler> = {
@@ -62,6 +66,7 @@ export const commands: Record<string, Handler> = {
     let r = await judge();
     const next = await validatorStart(r);
     if (next.why) err(`kg change gate: no code check started: ${next.why}`);
+    for (const l of next.held ?? []) (flags.json ? err : out)(l);
     if (next.start && r.opened) {
       const { settings, packet } = r.opened;
       const of = (field: string): string => String(getSetting(settings, `pr.code_validator.${field}`));

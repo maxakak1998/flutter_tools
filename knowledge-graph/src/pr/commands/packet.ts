@@ -6,6 +6,7 @@ import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupEr
 import { shq } from '../pr-body.js';
 import { epicText } from '../render.js';
 import { readBead } from '../bead.js';
+import { packetHold, requirementPrefix } from '../repeat-stop.js';
 import { applyEpicGoal } from '../epic-goal.js';
 import { cliSessionId } from '../../session-store.js';
 import { latestUrgent, readPersonPrompts } from '../person-prompt.js';
@@ -81,6 +82,14 @@ export const commands: Record<string, Handler> = {
     if (!urgent && !currentEpicRecord(project.kgDir, active.set.roles[active.set.set.bead], bead.title, bead.description)) throw new UsageError(missingRecordLine('epic', epicNow, REVIEW_FIX.epic(bead.ref)));
     const modeFiles = effectiveModes(active.set, modesSetting).full;
     const scope = typeof flags.scope === 'string' ? flags.scope.split(',').map(s => s.trim()).filter(Boolean) : [];
+    // Epic knowle-6ce0k8n BR-9: a second packet of the bead is no way around a held one
+    const prefix = requirementPrefix(active.set);
+    for (const e of listPackets(project.kgDir)) {
+      if (!e.packet || e.id === id || e.packet.bead.ref !== bead.ref) continue;
+      let held: string | null = null;
+      try { held = packetHold(project.kgDir, e.dir, e.packet, prefix); } catch { /* a packet folder that cannot be read is passed over */ }
+      if (held) throw new UsageError(held);
+    }
     try {
       const r = createPacket(project.kgDir, {
         id, mode: 'full', branch, target, bead, set: active.set, modeFiles,

@@ -7,6 +7,10 @@
 export const APPROVAL_POINTS = ['epic', 'output', 'handover', 'release'] as const;
 export type ApprovalPoint = (typeof APPROVAL_POINTS)[number];
 export type ApprovalWho = 'agent' | 'owner';
+/** What `kg change ask` can ask: the four points, and `recheck` (repeat-stop.ts), which is the person's always and no key of `pr.approvals`. */
+export type AskPoint = ApprovalPoint | 'recheck';
+/** The way the question `recheck` proposes. */
+export type RecheckChoice = { way: 'split'; ids: string[] } | { way: 'limit'; sentence: string } | { way: 'go-on' };
 
 export const PR_DEFAULTS = {
   version: 1,

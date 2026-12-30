@@ -8,7 +8,8 @@ import { slotStates, urgentLine, reviewLine, settingsSourceLine, nextStepLine } 
 import { resumeList, resumeLine, resumeHeader } from '../resume.js';
 import { currentBranch, openPacket } from '../packet-store.js';
 import { readBead } from '../bead.js';
-import { verdictLine, repeatNotice } from '../validate.js';
+import { verdictLine } from '../validate.js';
+import { repeatStop } from '../repeat-stop.js';
 import { validatorNextLine, rulesV } from '../validation-rules.js';
 import { earlyStatusLine, openedPlanHash, readEarlyHeader } from '../early-read.js';
 import { listRows, formatRow } from '../pr-list.js';
@@ -67,8 +68,7 @@ export const commands: Record<string, Handler> = {
       try { own = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet, `refs/heads/${o.packet.branch}`); } catch { own = null; }
     }
     if (own && !own.empty && !own.merged && ['V1', 'V2'].includes(rulesV(o, own, beadSha)[0]?.rule ?? '')) out(earlyStatusLine(readEarlyHeader(o.dir), own, openedPlanHash(o, beadSha)));
-    const again = repeatNotice(o);
-    if (again) out(again);
+    for (const l of await repeatStop(o)) out(l);
     const next = validatorNextLine(o, sd, beadSha);
     if (next) out(next);
     const step = nextStepLine(o.project.kgDir, o.project.projectDir, o.packet);

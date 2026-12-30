@@ -12,7 +12,8 @@ import { packetHash } from '../pr/validation-rules.js';
 import { fileDeclaring, type RolesFile } from '../pr/templates.js';
 import { getSetting } from '../pr/settings.js';
 import type { Opened } from '../pr/packet-store.js';
-import type { ApprovalPoint } from '../pr/config.js';
+import type { ApprovalPoint, RecheckChoice } from '../pr/config.js';
+import { answeredHash, type CheckState } from '../pr/repeat-stop.js';
 
 export interface Subject { hash: string; text?: string; url?: string }
 export interface Asked { work: string; bead: string; packet: string; subject: Subject }
@@ -58,4 +59,25 @@ export async function packetSubject(o: Opened, point: Exclude<ApprovalPoint, 're
   const account = o.set.set.account;
   const accountPath = account ? join(o.dir, `${account}.md`) : '';
   return { ...base, work: o.packet.id, subject: handoverSubject(ph, dh, o.packet.change?.url || undefined, accountPath && existsSync(accountPath) ? readFileSync(accountPath, 'utf-8') : undefined) };
+}
+
+const short = (t: string): string => (t.length <= 300 ? t : `${t.slice(0, 300)}...`);
+
+/** `recheck`: the hash of the answered checks, and the text the person reads (BR-4 to BR-6). */
+export function recheckSubject(o: Opened, s: CheckState, choice: RecheckChoice): Subject {
+  const way = choice.way === 'split' ? `split ${choice.ids.join(', ')} off into a packet of its own. kg checks that it left ${s.contractName}; it does not check the second packet`
+    : choice.way === 'limit' ? `accept this limit, written word for word into the Epic and ${s.contractName}: "${choice.sentence}"`
+      : 'go on: check again with nothing else changed by this answer';
+  const text = [
+    `${o.packet.title} (packet ${o.packet.id})`,
+    `${s.answered} answered checks, ${s.failedChecks} failed.`,
+    ...(s.changed ? [`verdicts.jsonl was removed or changed after kg wrote it; the numbers come from the lines that are left.`] : []),
+    ...[...s.fails].flatMap(([id, n]) => [
+      `${id} failed ${n}: ${short(s.requirements.get(id)?.text ?? `no longer in ${s.contractName}`)}`,
+      `  last reason: ${short(s.reasons.get(id) ?? '')}`,
+    ]),
+    `The agent proposes: ${way}.`,
+    'A yes allows one more code check. A no can say why and name another of the three ways (split, limit, go on).',
+  ].join('\n');
+  return { hash: answeredHash(s.history), text };
 }

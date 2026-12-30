@@ -6,7 +6,8 @@ import { existsSync, readFileSync } from 'fs';
 import { resolve } from 'path';
 import { createApproval, answerApproval, readApproval, listApprovals, type ApprovalRecord } from './store.js';
 import { approvalCheck, approvalLine, approvalWho } from './check.js';
-import { epicSubject, packetSubject, releaseSubject, type Asked } from './subject.js';
+import { epicSubject, packetSubject, recheckSubject, releaseSubject, type Asked } from './subject.js';
+import { checkState, type CheckState } from '../pr/repeat-stop.js';
 import { waitForApproval } from './wait.js';
 import { answersWith, namesId, replyAnswer } from './words.js';
 import { readPersonPrompts } from '../pr/person-prompt.js';
@@ -14,7 +15,7 @@ import { readBead } from '../pr/bead.js';
 import { activeTemplateSet } from '../pr/templates.js';
 import { fullTemplateCheck } from '../pr/lint.js';
 import { getSetting, type LoadedSettings } from '../pr/settings.js';
-import { APPROVAL_POINTS, type ApprovalPoint } from '../pr/config.js';
+import { APPROVAL_POINTS, type ApprovalPoint, type AskPoint, type RecheckChoice } from '../pr/config.js';
 import type { Opened } from '../pr/packet-store.js';
 import type { ProjectInfo } from '../project.js';
 import { createHash } from 'crypto';
@@ -34,6 +35,12 @@ export interface CliDeps {
 }
 
 const MAX_REASON = 500;
+const MAX_SENTENCE = 300;
+const WAY_FLAGS = ['split', 'limit', 'go-on'] as const;
+/** The line of an `ask`: the record, and how the person answers it. */
+const askedLine = (id: string, point: AskPoint, work: string): string =>
+  `asked ${id}: ${point} for ${work} | next: start kg change wait ${id} as a background command, end your message with the line "Approve ${point} ${id}?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve ${id}" / "duyệt ${id}" / "duyet ${id}" at any time; "reject ${id}" rejects`;
+
 const isPoint = (s: string | undefined): s is ApprovalPoint => !!s && (APPROVAL_POINTS as readonly string[]).includes(s);
 
 export function approvalHandlers(d: CliDeps): Record<string, Handler> {
@@ -80,10 +87,44 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
   }
   const noStop = (point: ApprovalPoint): number => { d.out(`${point}: the agent decides here; no approval needed`); return 0; };
 
+  /** The way `ask recheck` proposes, from its flags; which ids a split may name is judged against the history. */
+  function wayOf(flags: Flags): RecheckChoice {
+    const given = WAY_FLAGS.filter(f => flags[f] !== undefined);
+    if (given.length !== 1) throw usageErr('ask recheck takes one of --split, --limit or --go-on | fix: kg change ask recheck --split R-1, --limit "<sentence>" or --go-on');
+    if (given[0] === 'go-on') return { way: 'go-on' };
+    const value = String(flags[given[0]]);
+    if (given[0] === 'split') return { way: 'split', ids: [...new Set(value.split(',').map(s => s.trim()).filter(Boolean))] };
+    const sentence = value.trim();
+    if (!sentence || /[\r\n]/.test(sentence)) throw usageErr('--limit takes one sentence on one line');
+    if (sentence.length > MAX_SENTENCE) throw usageErr(`the sentence is ${sentence.length} characters; at most ${MAX_SENTENCE}`);
+    return { way: 'limit', sentence };
+  }
+
+  /** `ask recheck`: write the pending record and print the question; a way that cannot be asked writes nothing. */
+  async function askRecheck(flags: Flags): Promise<number> {
+    const choice = wayOf(flags);
+    const o = await d.open(flags);
+    if (typeof o === 'number') return o;
+    const s: CheckState = checkState(o);
+    if (!s.changed && !s.fails.size) throw usageErr(`the newest check of ${o.packet.id} failed no requirement and its history is as kg wrote it: there is nothing to ask`);
+    if (choice.way === 'split' && (!choice.ids.length || choice.ids.some(id => !s.fails.has(id)))) {
+      throw usageErr(`--split may name the requirements the newest check failed: ${s.fails.size ? [...s.fails.keys()].join(', ') : 'there is none'}`);
+    }
+    const { project } = d.requireAdopted();
+    const subject = recheckSubject(o, s, choice);
+    const rec = createApproval(project.kgDir, { kind: 'recheck', work: o.packet.id, subject, choice, bead: o.packet.bead.ref, packet: o.packet.id, askedBy: d.rootSessionOf(d.cliSessionId()) });
+    d.out(askedLine(rec.id, 'recheck', o.packet.id));
+    d.out(rec.subject.text);
+    return 0;
+  }
+
   return {
     ask: async (args) => {
-      const { flags, positional } = d.parseFlags(args, { packet: 'string', bead: 'string', subject: 'string', 'view-file': 'string' });
-      const point = pointArg(positional, 'usage: kg change ask <epic|output|handover|release> [--packet ID] [--bead REF] [--subject S --view-file F]');
+      const { flags, positional } = d.parseFlags(args, { packet: 'string', bead: 'string', subject: 'string', 'view-file': 'string', split: 'string', limit: 'string', 'go-on': 'bool' });
+      const usage = 'usage: kg change ask <epic|output|handover|release|recheck> [--packet ID] [--bead REF] [--subject S --view-file F] [--split IDS | --limit SENTENCE | --go-on]';
+      if (positional.length === 1 && positional[0] === 'recheck') return askRecheck(flags);
+      if (WAY_FLAGS.some(f => flags[f] !== undefined)) throw usageErr(`--split, --limit and --go-on belong to kg change ask recheck | ${usage}`);
+      const point = pointArg(positional, usage);
       const { project, settings } = d.requireAdopted();
       const who = await whoAnswers(settings, point, flags);
       if (typeof who === 'number') return who;
@@ -92,7 +133,7 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
       const a = await asked(point, flags, sid);
       if (typeof a === 'number') return a;
       const rec = createApproval(project.kgDir, { kind: point, work: a.work, subject: a.subject, bead: a.bead, packet: a.packet, askedBy: d.rootSessionOf(sid) });
-      d.out(`asked ${rec.id}: ${point} for ${a.work} | next: start kg change wait ${rec.id} as a background command, end your message with the line "Approve ${point} ${rec.id}?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve ${rec.id}" / "duyệt ${rec.id}" / "duyet ${rec.id}" at any time; "reject ${rec.id}" rejects`);
+      d.out(askedLine(rec.id, point, a.work));
       return 0;
     },
     wait: async (args) => {
