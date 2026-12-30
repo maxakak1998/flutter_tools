@@ -3,7 +3,6 @@
 // holding process drops as soon as it closes any descriptor of that file.
 import { createStorage } from '../../src/storage/interface.js';
 
-const storage = await createStorage('kuzu', process.argv[2]!);
-await storage.initialize();
+await createStorage('kuzu', process.argv[2]!); // opens and initialises: once, as a second open would replace the first
 console.log('HELD');
 setInterval(() => {}, 1000);

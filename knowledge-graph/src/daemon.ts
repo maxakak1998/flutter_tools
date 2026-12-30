@@ -87,6 +87,13 @@ const STARTUP_IMPORT_TEST_DELAY_MS = parseInt(process.env.KG_TEST_STARTUP_IMPORT
 // Main daemon entry point
 // ============================================================
 
+/** The program that started this daemon has no other view of it: it gets the reason before the end. */
+async function endFailedStart(e: unknown, code: number): Promise<never> {
+  const startError = e instanceof Error ? e.message : String(e);
+  if (process.send && process.connected) await new Promise<void>((sent) => { process.send!({ startError }, () => sent()); });
+  process.exit(code);
+}
+
 async function daemonMain(): Promise<void> {
   const configJson = process.env.KG_DAEMON_CONFIG;
   const kgDir = process.env.KG_PROJECT_DIR;
@@ -129,11 +136,9 @@ async function daemonMain(): Promise<void> {
     core = await createCore(config, process.env.KG_CONFIG_PATH);
   } catch (e) {
     logError('Daemon: failed to initialize core:', e);
-    // The starter has no other view of this process: it gets the reason before the end.
-    const reason = e instanceof Error ? e.message : String(e);
-    if (process.send) await new Promise<void>((sent) => { process.send!({ startError: reason }, () => sent()); });
     // Another process holds the database (kuzu names it): the starter then waits for that one (daemon-manager.ts).
-    process.exit(/Could not set lock on file/.test(reason) ? LOCK_LOST_EXIT : 1);
+    await endFailedStart(e, /Could not set lock on file/.test(String(e)) ? LOCK_LOST_EXIT : 1);
+    return;
   }
 
   const { storage, embedder, retriever, linker, eventBus, entityRegistry } = core;
@@ -1591,6 +1596,12 @@ async function daemonMain(): Promise<void> {
     }
   });
 
+  // A port another program holds ends the start with its reason.
+  server.once('error', (e) => {
+    logError('Daemon: cannot listen:', e);
+    void endFailedStart(e, 1);
+  });
+
   // Listen on configured port or auto-assign
   const portRangeStart = parseInt(process.env.KG_PORT_RANGE_START || '0', 10);
   server.listen(portRangeStart, '127.0.0.1', () => {
@@ -1704,5 +1715,5 @@ function isPidAlive(pid: number): boolean {
 
 daemonMain().catch((e) => {
   log('Daemon: fatal error:', e);
-  process.exit(1);
+  void endFailedStart(e, 1);
 });

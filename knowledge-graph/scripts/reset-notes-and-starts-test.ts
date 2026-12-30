@@ -6,6 +6,7 @@
  *   R-1 every note back   R-2 a tracked manifest is left alone   R-3 starts at one moment   R-4 another start failure
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
+import { createServer } from 'net';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -151,7 +152,6 @@ async function main(): Promise<void> {
     await kg(s.proj, ['stop']);
     for (const f of [s.db, `${s.db}.wal`, `${s.db}.synced.json`]) rmSync(f, { recursive: true, force: true });
     const storage = await createStorage('kuzu', s.db);
-    await storage.initialize();
     await storage.createChunk({ id: 'learning-1', content: 'a learning', summary: 'a learning', domain: 'reset', category: 'insight', importance: 'medium', layer: 'operational', keywords: ['x'], entities: [], tags: [], source: '', confidence: 0.5, lifecycle: 'active', validation_count: 0, refutation_count: 0, last_validated_at: '', access_count: 0, version: 1, created_at: '2026-12-30T00:00:00.000Z', updated_at: '2026-12-30T00:00:00.000Z', embedding: new Array(1024).fill(0.5) } as never);
     await storage.close();
     assert(await listed(s, 'small') === 3, 'E-5: all 3 shared notes are read in');
@@ -176,6 +176,16 @@ async function main(): Promise<void> {
     assert(await until(() => spawnSync('/bin/ps', ['-p', String(pid)]).status !== 0 || spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf-8' }).stdout.startsWith('Z')), 'setup: that daemon is gone');
     control.delayEmbedMs = 0;
     assert(await listed(m, 'many') === 25, 'E-3: the next start ends with all 25 listed');
+
+    console.error('\n📋 R-1: the same call after an uninterrupted reading');
+    const u = project('uninterrupted', 25);
+    assert(await listed(u, 'uninterrupted') === 25, 'setup: the 25 notes are taken in');
+    await kg(u.proj, ['reset-db']);
+    const again = await part(u.proj, 'uninterrupted');
+    await again.call('knowledge_list', { limit: 200 });
+    assert(await imported(u.kgDir), 'setup: the reading ends');
+    const all = await again.call('knowledge_list', { limit: 200 });
+    assert(!all?.result?.isError && Array.from({ length: 25 }, (_, i) => `note uninterrupted ${i + 1}.`).every((n) => text(all).includes(n)), 'R-1: the same call then lists all 25 notes', text(all).slice(0, 200));
 
     console.error('\n📋 E-1: no shared note');
     const e = project('empty', 0);
@@ -248,6 +258,21 @@ async function main(): Promise<void> {
     const t0 = Date.now();
     const broken = await kg(x.proj, ['list']);
     assert(broken.code !== 0 && /ENOTDIR|EEXIST/.test(broken.out) && Date.now() - t0 < 15_000, 'R-4: an error that names it, in under 15 seconds', `${Date.now() - t0} ms code ${broken.code} ${broken.out.slice(-300)}`);
+    // The same for a failure before the database is opened (the log folder) and after it (the port).
+    const noLogs = project('nologs', 0);
+    writeFileSync(join(noLogs.kgDir, 'logs'), 'a file where the log folder belongs');
+    const busy = createServer(() => {});
+    await new Promise<void>((r) => busy.listen(0, '127.0.0.1', () => r()));
+    const noPort = project('noport', 0);
+    const config = JSON.parse(readFileSync(join(noPort.kgDir, 'config.json'), 'utf-8'));
+    config.daemon.port_range_start = (busy.address() as { port: number }).port;
+    writeFileSync(join(noPort.kgDir, 'config.json'), JSON.stringify(config) + '\n');
+    for (const [label, p, reason] of [['the log folder cannot be made', noLogs, /ENOTDIR|EEXIST/], ['the port is taken', noPort, /EADDRINUSE/]] as const) {
+      const t2 = Date.now();
+      const r = await kg(p.proj, ['list']);
+      assert(r.code !== 0 && reason.test(r.out) && Date.now() - t2 < 15_000, `R-4: ${label}: an error that names it, in under 15 seconds`, `${Date.now() - t2} ms code ${r.code} ${r.out.slice(-300)}`);
+    }
+    busy.close();
   } catch (err) {
     console.error(`  💥 ${err instanceof Error ? err.stack : err}`);
     failed++;
