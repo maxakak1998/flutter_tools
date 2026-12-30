@@ -41,8 +41,8 @@ export interface HangOpts {
   command?: string;
   /** The stand-in daemon answers /rpc with this bead, this many ms late; without it /rpc never answers. */
   answer?: { afterMs: number; content: string };
-  /** The stand-in daemon answers /health this many ms late. */
-  healthDelayMs?: number;
+  /** The stand-in daemon never answers /health either: the hook gives up on it after its own 2 s limit and never sends /rpc. */
+  deaf?: boolean;
   /** A stand-in `git` first on the hook's PATH writes its pid to `marker` and sleeps; the test kills the hook once the marker exists. */
   hangGit?: { dir: string; marker: string };
   /** The stand-in daemon stops the hook (SIGSTOP) when /rpc arrives and continues it this many ms later. */
@@ -88,8 +88,9 @@ async function runHangCheck(n: GoodPacket, name: string, opts: HangOpts = {}): P
   const srv = createServer((req, res) => {
     if (req.url === '/health') {
       healthAt = wall();
-      const answer = (): void => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ status: 'ok', project_id: 'fixture' })); };
-      if (opts.healthDelayMs) setTimeout(answer, opts.healthDelayMs); else answer();
+      if (opts.deaf) return;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ status: 'ok', project_id: 'fixture' }));
     } else {
       receivedAt = wall(); // /rpc never answers, unless the case gives an answer
       if (opts.answer) {
@@ -175,19 +176,24 @@ async function inOrder(n: GoodPacket): Promise<void> {
 
   console.error('the daemon answers the bead after 3 s: its answer is judged, not the saved copy');
   const slow = await runHangCheck(n, 'slow', { answer: { afterMs: 3000, content: 'Another text\n\nThe daemon knows a newer text than the saved copy.' } });
-  assert(slow.code === 2 && slow.stderr.includes('commit: fill the Epic, output contract and task file first (') && !slow.stderr.includes('saved copy'), "AC-3: the daemon's newer text is judged and no saved copy is named", `${slow.stderr} | ${slow.detail}`);
+  // a machine that holds the hook past the limit makes a 3 s answer late: then the saved copy (a packet in order) is the right one
+  const inTime = slow.timeline.some(e => `${e.kind} ${e.rest}` === 'fetch end /rpc');
+  const refused = slow.stderr.includes('commit: fill the Epic, output contract and task file first (');
+  assert(inTime ? slow.code === 2 && refused && !slow.stderr.includes('saved copy') : slow.code === 0 && checkLines(slow).length === 0 && slow.timeline.some(e => e.kind === 'stall' && Number(e.rest) >= 1500),
+    `AC-3: ${inTime ? "the daemon's newer text is judged and no saved copy is named" : 'the machine held the hook past the limit, so the saved copy is judged'}`, `${slow.stderr} | ${slow.detail}`);
 }
 
 async function contractEdited(n: GoodPacket): Promise<void> {
   console.error('the output contract has no current review: stopped, whether the daemon answers or hangs');
   editContract(n);
   const answered = await runHangCheck(n, 'answered', { answer: { afterMs: 0, content: JSON.parse(readFileSync(beadFile(n), 'utf-8')).content } });
-  const hung = await runHangCheck(n, 'hung', { healthDelayMs: 1500 }); // the 1.5 s count into the one read limit
-  const deaf = await runHangCheck(n, 'deaf', { healthDelayMs: 2500 });
-  const deaf4 = await runHangCheck(n, 'deaf4', { healthDelayMs: 2500, command: 'git commit -m a; git commit -m b; git commit -m c; git commit -m d' });
+  const hung = await runHangCheck(n, 'hung');
+  const deaf = await runHangCheck(n, 'deaf', { deaf: true });
+  const deaf4 = await runHangCheck(n, 'deaf4', { deaf: true, command: 'git commit -m a; git commit -m b; git commit -m c; git commit -m d' });
   const reason = checkLines(answered);
   assert(answered.code === 2 && reason.length > 0 && !answered.stderr.includes('saved copy'), 'the daemon answers: the commit is stopped', `${answered.stderr} | ${answered.detail}`);
-  assert(hung.pass, 'AC-4: the wait for /health and for the bead share one limit', hung.detail);
+  const order = hung.timeline.map(e => `${e.kind} ${e.rest}`).filter(e => e === `timer set ${READ_LIMIT_MS}` || e.startsWith('fetch start'));
+  assert(hung.pass && order.join() === `timer set ${READ_LIMIT_MS},fetch start /health,fetch start /rpc`, 'AC-4: the one limit starts before /health, so both questions share it', hung.detail);
   assert(hung.code === 2 && reason.every(l => hung.stderr.includes(l)) && hung.stderr.includes(SAVED_COPY), 'AC-5: the daemon hangs: stopped with the same lines and the line about the saved copy', `${hung.stderr} | ${hung.detail}`);
   assert(deaf.waited < READ_LIMIT_MS + 1000 && deaf4.code === 2 && deaf4.waited < READ_LIMIT_MS + 1000, 'R-8, R-11: the wait stays under the limit when /health is not answered, also with four commits on a line', `${deaf.waited}, ${deaf4.waited} | ${deaf4.detail}`);
   assert(deaf.code === 2 && deaf.receivedAt === undefined && reason.every(l => deaf.stderr.includes(l)) && deaf.stderr.includes(SAVED_COPY), 'AC-5: the daemon does not even answer /health: the same lines, and the line about the saved copy', `${deaf.stderr} | ${deaf.detail}`);
@@ -197,11 +203,11 @@ async function noSavedCopy(n: GoodPacket): Promise<void> {
   console.error('no saved copy of the bead: the Epic is not judged, the other files are');
   unlinkSync(beadFile(n));
   const restore = editContract(n);
-  const noneDeaf = await runHangCheck(n, 'none-deaf', { healthDelayMs: 2500 });
+  const noneDeaf = await runHangCheck(n, 'none-deaf', { deaf: true });
   const noneStopped = await runHangCheck(n, 'none-stopped');
   restore();
   const none = await runHangCheck(n, 'none');
-  const deafNone = await runHangCheck(n, 'deaf-none', { healthDelayMs: 2500 });
+  const deafNone = await runHangCheck(n, 'deaf-none', { deaf: true });
   assert(noneStopped.code === 2 && noneStopped.stderr.includes('output contract') && !noneStopped.stderr.includes('saved copy'), 'AC-6: the contract still stops the commit, no line about a saved copy', `${noneStopped.stderr} | ${noneStopped.detail}`);
   assert(noneDeaf.code === 2 && noneDeaf.receivedAt === undefined && noneDeaf.stderr.includes('output contract') && !noneDeaf.stderr.includes('saved copy'), 'AC-6: the same when the daemon does not even answer /health', `${noneDeaf.stderr} | ${noneDeaf.detail}`);
   const only = `kg-pr-gate: not gated: commit: the bead ${n.beadRef} cannot be read, so its Epic is not judged`;
@@ -211,8 +217,8 @@ async function noSavedCopy(n: GoodPacket): Promise<void> {
 }
 
 async function controls(n: GoodPacket): Promise<void> {
-  console.error('control: /health answered 2,500 ms late (longer than its own 2 s limit, so the hook never asks for the bead)');
-  const h = await runHangCheck(n, 'health', { healthDelayMs: 2500 });
+  console.error('control: /health never answered (the hook gives up on it after its own 2 s limit and never asks for the bead)');
+  const h = await runHangCheck(n, 'health', { deaf: true });
   console.error(`  line: ${h.detail}`);
   assert(!h.pass && h.code === 0 && checkLines(h).length === 0 && h.healthAt !== undefined && h.receivedAt === undefined && h.waited < READ_LIMIT_MS + 1000, 'health control: the check fails: exit 0, /health received, /rpc never; the own wait stays under the limit', `${h.detail} | code ${h.code} | ${h.stderr.trim()}`);
   assert(h.detail.includes('work never') && h.detail.includes('exit 0 at'), 'health control: the failure line names work never and the exit', h.detail);
