@@ -7,9 +7,10 @@
  *   (with 20 or more shared notes to read in, the new daemon says so first and answers the same call afterwards)
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { writeExe } from './fixtures/exe.js';
 import { startFakeOllama, type FakeOllamaControl } from './fake-ollama.js';
 import { computeContentHash, stableStringify } from '../src/sync/format.js';
 
@@ -125,8 +126,9 @@ async function main(): Promise<void> {
     mkdirSync(bin, { recursive: true });
     const row = `node ${CLI} serve`;
     const stand = join(bin, 'ps');
-    writeFileSync(stand, [
+    writeExe(stand, [
       '#!/bin/sh',
+      '[ "$1" = --version ] && exit 0',
       'if [ "$1" = aux ]; then',
       ...listed.map(([, pid]) => `  echo "u ${pid} 0 0 0 0 ? S 0 0 ${row}"`),
       '  exit 0',
@@ -138,7 +140,6 @@ async function main(): Promise<void> {
       'exec /bin/ps "$@"',
       '',
     ].join('\n'));
-    chmodSync(stand, 0o755);
     const quiet = { PATH: `${bin}:${process.env.PATH}` };
     const reset = (cwd: string): Promise<{ code: number | null; out: string }> => new Promise((resolve) => {
       const c = start(cwd, ['reset-db'], quiet);
