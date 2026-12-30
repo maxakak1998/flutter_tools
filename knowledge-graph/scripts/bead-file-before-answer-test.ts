@@ -6,7 +6,7 @@
  *   R-2 a stopped daemon after the answer: a review reads it  R-5 `kg change bead write` prints that line
  *   R-3 two writes at the same time                          R-6 the same command in a linked worktree
  */
-import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { spawn } from 'child_process';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
@@ -187,6 +187,7 @@ async function main(): Promise<void> {
     console.error('\n📋 R-4 and R-5: the chunks folder is write-protected');
     if (!locked) console.error('  ⏭️  running as root: chmod cannot force a write failure, skipped');
     else {
+      const mode = statSync(chunksDir).mode;
       chmodSync(chunksDir, 0o555);
       try {
         await eachWrite(saysBehind);
@@ -197,7 +198,7 @@ async function main(): Promise<void> {
         run = await runKg(fx.root, [a, '--file', put('e.md', '# Protected edit\n\nBody.\n'), '--version', String((await show(a)).version)]);
         assert(run.status === 0 && run.errOut.includes(`info: ${LINE}`) && / -> v/.test(run.out), 'R-5: an existing bead: the info line and exit 0', JSON.stringify(run));
       } finally {
-        chmodSync(chunksDir, 0o755);
+        chmodSync(chunksDir, mode);
       }
     }
 
