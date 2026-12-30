@@ -34,20 +34,20 @@ Leave out what another change, another branch or a person has to do, and stateme
 Write only lines of this form and nothing else: R-n | effect
 
 `;
-/** Part B of the output contract, word for word. */
+/** Rule 11 of the check's instructions, word for word. */
 const PART_B = `11. Judge from the effect, not from the changed lines. The list "effects to judge" holds each single effect that the requirements promise or forbid; it was made from EPIC.md and OUTPUT.md before anyone saw the code. When the question holds this list, write this table before the required output, under the heading "### Effects", with one row for each number of the list and no number left out:
-   | Number | The call that performs this effect | Every use of that call as path:line, found with Grep in the whole checkout | Uses that break the requirement, with the input that does it, or none |
-   The second cell names the call that makes the effect happen, not the check that prevents it; when no code does it, say so there and write none in the third cell. The third cell holds its uses in code the change does not touch as well: a list of the places where the change added its check shows where the rule was remembered, not where it was forgotten. For the last cell ask of each use what it can be given: each member of a list it walks through, and each place and state it can be started in. The last cell is the word none, alone or followed by a reason in brackets, or it names what breaks the requirement. An effect that holds in some cases only is not none: name the case that breaks it. An effect that is promised and that no code makes happen is broken. A requirement is PASS only when none of its effects is broken. No cell is empty.
+   | Number | The call that performs this effect | Every use of that call as path:line, found with Grep in the whole checkout | The input that breaks the requirement, or why the effect holds | holds or breaks |
+   The second cell names the call that makes the effect happen, not the check that prevents it; when no code does it, say so there and write none in the third cell. The third cell holds its uses in code the change does not touch as well: a list of the places where the change added its check shows where the rule was remembered, not where it was forgotten. For the fourth cell ask of each use what it can be given: each member of a list it walks through, and each place and state it can be started in. It names what breaks the requirement, or says why nothing does. The last cell is one word and nothing else: holds or breaks; a row with other text there cannot be read. An effect that holds in some cases only is breaks: name the case in the fourth cell. An effect that is promised and that no code makes happen is breaks. A requirement is PASS only when none of its effects is breaks. No cell is empty.
 `;
-const HEADERS = ['Number', 'The call that performs this effect', 'Every use of that call as path:line, found with Grep in the whole checkout', 'Uses that break the requirement, with the input that does it, or none'];
+const HEADERS = ['Number', 'The call that performs this effect', 'Every use of that call as path:line, found with Grep in the whole checkout', 'The input that breaks the requirement, or why the effect holds', 'holds or breaks'];
 
 /** One PASS row per requirement; a given [result, reason] replaces both cells. */
 const reqRows = (given: Record<string, string | [string, string]> = {}): RowSpec[] => IDS.map(id => {
   const x = given[id] ?? PLACE;
   return [`[${id}] requirement ${id}`, typeof x === 'string' ? 'PASS' : x[0], typeof x === 'string' ? x : x[1]];
 });
-const row = (n: number | string, last = 'none'): string => `| F-${n} | \`save()\` | ${PLACE} | ${last} |`;
-const table = (...rows: string[]): string => ['### Effects', `| ${HEADERS.join(' | ')} |`, '| --- | --- | --- | --- |', ...rows, ''].join('\n');
+const row = (n: number | string, last = 'holds', why = 'no input'): string => `| F-${n} | \`save()\` | ${PLACE} | ${why} | ${last} |`;
+const table = (...rows: string[]): string => ['### Effects', `| ${HEADERS.join(' | ')} |`, '| --- | --- | --- | --- | --- |', ...rows, ''].join('\n');
 /** A full answer of the check: the effect table (when rows are given) in front of the required output. */
 const checked = (rows: string[] | null, given: Record<string, string | [string, string]> = {}): string =>
   `${rows ? `${table(...rows)}\n` : ''}${answer({ rows: reqRows(given) })}`;
@@ -55,7 +55,7 @@ const checked = (rows: string[] | null, given: Record<string, string | [string, 
 const listed = (effects: Record<string, string[]>): string => IDS.flatMap(id => (effects[id] ?? ['none']).map(t => `${id} | ${t}`)).join('\n');
 const ONE = listed({ 'R-1': ['a file is written'] });
 const FIVE = listed(Object.fromEntries(IDS.map((id, i) => [id, [`effect ${i + 1}`]])));
-const five = (last: Record<number, string> = {}): string[] => [1, 2, 3, 4, 5].map(n => row(n, last[n] ?? 'none'));
+const five = (last: Record<number, string> = {}): string[] => [1, 2, 3, 4, 5].map(n => row(n, last[n] ?? 'holds'));
 
 interface Ran {
   exit: number; lines: string[];
@@ -184,75 +184,103 @@ async function theTable(): Promise<void> {
     assert(asks(r, 'F-2, F-4'), 'R-6: missing rows: kg asks once more and names the numbers', `${r.checks} ${r.question.slice(-300)}`);
     r = await run({ effects: [FIVE], answers: [checked(five().slice(1))] });
     assert(r.exit === 4 && r.checks === 2 && r.verdict.error.code === 'malformed_output' && r.verdict.error.message.includes('F-1'), 'R-6: a second such answer is the error malformed_output', JSON.stringify(r.verdict?.error));
-    r = await second(checked([`| F-1 |  | ${PLACE} | none |`, ...five().slice(1)]));
+    r = await second(checked([`| F-1 |  | ${PLACE} | x | holds |`, ...five().slice(1)]));
     assert(asks(r, 'F-1'), 'R-6: an empty cell is no full row', `${r.checks}`);
-    r = await second(checked(['| F-1 | `save()` | none |', ...five().slice(1)]));
-    assert(asks(r, 'F-1'), 'R-6: three cells are no full row', `${r.checks}`);
-    r = await run({ effects: [FIVE], answers: [checked([row(1), '| F-2 | no code does it | same uses | none |', ...five().slice(2)])] });
+    r = await second(checked(['| F-1 | `save()` | x | holds |', ...five().slice(1)]));
+    assert(asks(r, 'F-1'), 'R-6: four cells are no full row', `${r.checks}`);
+    r = await run({ effects: [FIVE], answers: [checked([row(1), '| F-2 | no code does it | same uses | x | holds |', ...five().slice(2)])] });
     assert(r.first.length === 1 && r.exit === 0 && r.checks === 1, 'R-6: kg does not judge the text of the second and third cell', `${r.exit} ${r.checks}`);
-    r = await second(checked([row(1), row(2), `| F-3, F-4 | \`save()\` | ${PLACE} | none |`, row(5)]));
+    r = await second(checked([row(1), row(2), `| F-3, F-4 | \`save()\` | ${PLACE} | x | holds |`, row(5)]));
     assert(asks(r, 'F-4'), 'E-5: two numbers in one row: only the first has its row', r.question.slice(-300));
-    r = await run({ effects: [FIVE], answers: [checked([`| F-1 | \`a \\| b\` | ${PLACE} | none |`, `| [F-2] | \`x || y\` | ${PLACE} | none |`, `| **F-3** | \`p | q\` | ${PLACE} | none |`, row(4), row(5)])] });
+    r = await run({ effects: [FIVE], answers: [checked([`| F-1 | \`a \\| b\` | ${PLACE} | x | holds |`, `| [F-2] | \`x || y\` | ${PLACE} | x | holds |`, `| **F-3** | \`p | q\` | ${PLACE} | x | holds |`, row(4), row(5)])] });
     assert(r.first.length === 1 && r.exit === 0 && r.checks === 1 && results(r) === 'pass,pass,pass,pass,pass', 'E-6: `\\|` and a bare `|` in code: the row is full and its last cell decides', `${r.exit} ${r.checks} ${r.lines.join('; ')}`);
-    r = await second(checked(['| F-1 | | | | none |', ...five().slice(1)]));
-    assert(asks(r, 'F-1'), 'E-6: more than four cells with empty ones and no code is no full row', `${r.checks} ${r.lines.join('; ')}`);
-    r = await run({ effects: [FIVE], answers: [checked(five({ 1: 'none (`a | b`)' }))] });
+    r = await second(checked(['| F-1 | | | | | holds |', ...five().slice(1)]));
+    assert(asks(r, 'F-1'), 'E-6: more than five cells with empty ones and no code is no full row', `${r.checks} ${r.lines.join('; ')}`);
+    r = await run({ effects: [FIVE], answers: [checked([row(1, 'holds', '`a | b`'), ...five().slice(1)])] });
     assert(r.first.length === 1 && r.exit === 0 && r.checks === 1 && results(r) === 'pass,pass,pass,pass,pass', 'E-6: a `|` inside backticks does not split the last cell', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
     r = await second(answer({ rows: reqRows() }));
     assert(asks(r, 'F-1, F-2, F-3, F-4, F-5'), 'E-7: a missing table is an answer in the wrong form', `${r.checks}`);
-    r = await run({ effects: [FIVE], answers: [answer({ rows: reqRows() }).replace('### Issues Found', `${table(...five({ 2: 'the bulk path' }))}\n### Issues Found`)] });
+    r = await run({ effects: [FIVE], answers: [answer({ rows: reqRows() }).replace('### Issues Found', `${table(...five({ 2: 'breaks' }))}\n### Issues Found`)] });
     assert(r.exit === 3 && r.checks === 1 && results(r) === 'pass,not_proven,pass,pass,pass', 'E-7: a table after `### Validation Result` is read, and it does not break the other tables', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
-    r = await run({ effects: [ONE], answers: [checked(['| F-1 | `save()` |  |  |', row(1), row(1, 'the bulk path')])] });
+    r = await run({ effects: [ONE], answers: [checked(['| F-1 | `save()` |  |  |  |', row(1), row(1, 'breaks')])] });
     assert(r.exit === 3 && r.checks === 1 && results(r).startsWith('not_proven,pass'), 'E-14: several rows of one number: one full row is enough, one broken row breaks it', `${r.exit} ${results(r)}`);
   });
 }
 
 async function shortRows(): Promise<void> {
-  console.error('\n📋 a short row that does not say none (knowle-d1pphpc R-6, E-9, E-10, E-20, E-21)');
+  console.error('\n📋 a row that is not full (knowle-d1pphpc R-6; knowle-u241o73 R-3, R-5, E-3, E-5)');
   await withPacket('kg-eff-s-', async (_g, run) => {
-    const short = '| F-1 | save | the bulk path |';
+    const short = '| F-1 | save | breaks |';
     for (const [rows, order] of [[[short, row(1)], 'before'], [[row(1), short], 'after']] as const) {
       const r = await run({ effects: [ONE], answers: [checked([...rows])] });
-      assert(r.exit === 3 && r.checks === 1 && results(r).startsWith('not_proven,pass'), `E-20: a short broken row ${order} a full row: the requirement is not proven`, `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
+      assert(r.exit === 3 && r.checks === 1 && results(r).startsWith('not_proven,pass'), `E-20: a short breaks row ${order} a full row: the requirement is not proven`, `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
     }
-    let r = await run({ effects: [ONE], answers: [checked(['| F-1 | the bulk path |', row(1)])] });
-    assert(r.exit === 3 && results(r).startsWith('not_proven'), 'R-6: a row of a number and one cell is broken too', `${r.exit} ${results(r)}`);
-    r = await run({ effects: [ONE], answers: [checked(['| F-1 | save | none |', row(1)])] });
-    assert(r.exit === 0 && r.checks === 1 && results(r).startsWith('pass'), 'E-21: a short row that says none beside a full row: still passed', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
-    r = await run({ effects: [ONE], answers: [checked(['| F-1 |', '| F-1 | save |  |', row(1)])] });
-    assert(r.exit === 0 && results(r).startsWith('pass'), 'R-6: a number alone, and an empty last cell, are neither broken nor full', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
-    for (const last of ['none', 'the bulk path']) {
+    let r = await run({ effects: [ONE], answers: [checked(['| F-1 | breaks |', row(1)])] });
+    assert(r.exit === 3 && results(r).startsWith('not_proven'), 'R-3: a row of a number and breaks is broken too', `${r.exit} ${results(r)}`);
+    for (const alone of [row(1, 'breaks', ''), '| F-1 | breaks |']) {
+      r = await run({ effects: [ONE], answers: [checked([alone])] });
+      assert(r.checks === 1 && r.exit === 3 && results(r).startsWith('not_proven'), `R-3: "${alone}" alone breaks the effect, and nothing is asked again`, `${r.checks} ${r.exit} ${results(r)}`);
+    }
+    r = await run({ effects: [ONE], answers: [checked([row(1, 'breaks', ''), row(1)])] });
+    assert(r.exit === 3 && r.checks === 1 && results(r).startsWith('not_proven'), 'E-5: an empty reason ending breaks still breaks the effect', `${r.exit} ${results(r)}`);
+    r = await run({ effects: [ONE], answers: [checked([row(1, 'holds', '')]), checked([row(1)])] });
+    assert(r.checks === 2 && r.exit === 0, 'E-5: an empty reason ending holds, alone: asked again', `${r.checks} ${r.exit}`);
+    r = await run({ effects: [ONE], answers: [checked(['| F-1 | save | holds |', row(1)])] });
+    assert(r.exit === 0 && r.checks === 1 && results(r).startsWith('pass'), 'E-21: a short holds row beside a full row: still passed', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
+    r = await run({ effects: [ONE], answers: [checked(['| F-1 |', '| F-1 | save |  |', row(1, ''), row(1)])] });
+    assert(r.exit === 0 && r.checks === 1 && results(r).startsWith('pass'), 'E-3: a number alone, and an empty last box, are neither broken nor full', `${r.exit} ${results(r)} ${r.lines.join('; ')}`);
+    r = await run({ effects: [ONE], answers: [checked([row(1, '')]), checked([row(1)])] });
+    assert(r.checks === 2 && r.exit === 0, 'E-3: an empty last box alone: asked again', `${r.checks} ${r.exit}`);
+    for (const last of ['holds', 'the bulk path']) {
       r = await run({ effects: [ONE], answers: [checked([`| F-1 | save | ${last} |`]), checked([row(1)])] });
-      assert(r.checks === 2 && r.exit === 0 && results(r).startsWith('pass'), `${last === 'none' ? 'E-9' : 'E-10'}: a short row "${last}" and no full row: asked again, the second answer alone counts`, `${r.checks} ${r.exit} ${results(r)}`);
+      assert(r.checks === 2 && r.exit === 0 && results(r).startsWith('pass'), `R-5: a short row "${last}" and no full row: asked again, the second answer alone counts`, `${r.checks} ${r.exit} ${results(r)}`);
     }
+  });
+}
+
+async function verdictWords(): Promise<void> {
+  console.error('\n📋 the verdict is one word (knowle-u241o73 R-2, R-4, E-1, E-2, E-4)');
+  await withPacket('kg-eff-v-', async (_g, run) => {
+    const free = 'none on these pages (capture EV-9)';
+    let r = await run({ effects: [ONE], answers: [checked([`| F-1 | \`save()\` | ${PLACE} | ${free} |`]), checked([row(1)])] });
+    assert(r.checks === 2 && r.exit === 0 && results(r).startsWith('pass'), `E-1: a passed requirement with a row "${free}" is not read as broken: asked again`, `${r.checks} ${r.exit} ${results(r)} ${r.lines.join('; ')}`);
+    assert(r.question.includes('has no full row for F-1'), 'R-4: the second question names the number', r.question.slice(-300));
+    r = await run({ effects: [ONE], answers: [checked([row(1, 'holds', free)])] });
+    assert(r.checks === 1 && r.exit === 0 && results(r).startsWith('pass'), 'R-2: the reason box is not judged', `${r.checks} ${r.exit} ${results(r)}`);
+    for (const last of ['HOLDS', '**Holds.**', '`holds`', '"holds"', '(holds)', '_holds_!']) {
+      r = await run({ effects: [ONE], answers: [checked([row(1, last)])] });
+      assert(r.checks === 1 && r.exit === 0, `R-2: "${last}" is read as holds`, `${r.checks} ${r.exit} ${results(r)}`);
+    }
+    for (const last of ['Breaks.', '**BREAKS**']) {
+      r = await run({ effects: [ONE], answers: [checked([row(1, last)])] });
+      assert(r.checks === 1 && r.exit === 3 && results(r).startsWith('not_proven'), `R-3: "${last}" is read as breaks`, `${r.checks} ${r.exit} ${results(r)}`);
+    }
+    for (const last of ['holds in part', 'holds?', '~~holds~~', 'breaks on an empty list', 'none']) {
+      r = await run({ effects: [ONE], answers: [checked([row(1, last), row(1)])] });
+      assert(r.checks === 2 && r.exit === 4 && r.verdict.error?.code === 'malformed_output' && r.verdict.error.message.includes('F-1'), `E-2: "${last}" cannot be read, also beside a full holds row; the second such answer is an error`, `${r.checks} ${r.exit} ${JSON.stringify(r.verdict?.error)}`);
+    }
+    r = await run({ effects: [ONE], answers: [checked([row(1, 'holds in part'), row(1, 'breaks')])] });
+    assert(r.checks === 1 && r.exit === 3 && results(r).startsWith('not_proven'), 'R-4: beside a breaks row kg does not ask again', `${r.checks} ${r.exit} ${results(r)}`);
+    r = await run({ effects: [ONE], answers: [checked([`| F-1 | save | ${PLACE} | a | b | holds |`])] });
+    assert(r.checks === 1 && r.exit === 0, 'E-4: a stray `|` in the reason box: the verdict is still the last box', `${r.checks} ${r.exit}`);
   });
 }
 
 async function brokenRows(): Promise<void> {
   console.error('\n📋 a broken effect beside a passed requirement (R-7, E-8, E-10, E-11)');
   await withPacket('kg-eff-f-', async (g, run) => {
-    const cases: Array<[string, boolean]> = [
-      ['none', false], ['**None**', false], ['none (only a comment changed)', false], ['none; the return comes before it', false], ['None.', false],
-      ['none: nothing calls it', false], ['`NONE`', false], ['none, except an old case', true], ['none for the stated case', true], ['none of the uses tests the status', true],
-    ];
-    for (let i = 0; i < cases.length; i += 5) {
-      const part = cases.slice(i, i + 5);
-      const broken = part.map(([, b]) => b);
-      const r = await run({ effects: [FIVE], answers: [checked(part.map(([last], k) => row(k + 1, last)))] });
-      part.forEach(([last], k) => assert(r.first.length === 1 && r.verdict?.requirements[k]?.result === (broken[k] ? 'not_proven' : 'pass'), `E-8: last cell "${last}" is ${broken[k] ? 'broken' : 'not broken'}`, `${r.verdict?.requirements[k]?.result} ${r.lines.join('; ')}`));
-    }
-    let r = await run({ effects: [FIVE], answers: [checked(five({ 2: 'the bulk path' }))] });
+    let r = await run({ effects: [FIVE], answers: [checked(five({ 2: 'breaks' }))] });
     const reqs = r.verdict.requirements;
     assert(reqs[1].result === 'not_proven' && reqs[1].reason === `kg: effect F-2 is reported as broken; ${PLACE}`, 'R-7: the passed requirement is not_proven with the number of the row in front of its reason', JSON.stringify(reqs[1]));
     assert(r.verdict.status === 'needs_review' && r.verdict.model_status === 'pass' && r.exit === 3 && r.lines.some(l => l.includes('R-2: not_proven: kg: effect F-2 is reported as broken; ')), 'R-7: the result is at best needs_review, and the printed lines show it', `${r.verdict.status} ${r.exit}`);
     const md = readFileSync(join(g.dir, 'VALIDATION.md'), 'utf-8');
     assert(md.includes(`| [R-2] requirement R-2 | PASS | ${PLACE} |`), 'R-7: VALIDATION.md keeps the text of the model', md.slice(0, 500));
-    r = await run({ effects: [FIVE], answers: [checked(five({ 1: 'the bulk path', 2: 'an empty list' }), { 'R-1': ['FAIL', 'no test'], 'R-2': ['NOT_PROVEN', 'not shown: no test'] })] });
+    r = await run({ effects: [FIVE], answers: [checked(five({ 1: 'breaks', 2: 'breaks' }), { 'R-1': ['FAIL', 'no test'], 'R-2': ['NOT_PROVEN', 'not shown: no test'] })] });
     assert(r.first.length === 1 && r.verdict.requirements[0].reason === 'no test' && r.verdict.requirements[0].result === 'fail' && r.verdict.requirements[1].reason === 'not shown: no test', 'R-7: a FAIL or NOT_PROVEN requirement is unchanged', JSON.stringify(r.verdict.requirements.slice(0, 2)));
     const two = listed({ 'R-1': ['a', 'b'], 'R-2': ['c'] });
-    r = await run({ effects: [two], answers: [checked([row(1, 'x'), row(2, 'y'), row(3)])] });
+    r = await run({ effects: [two], answers: [checked([row(1, 'breaks'), row(2, 'breaks'), row(3)])] });
     assert(r.verdict.requirements[0].reason === `kg: effects F-1, F-2 are reported as broken; ${PLACE}`, 'E-10: two broken numbers of one requirement: one front text that names both', r.verdict.requirements[0].reason);
-    r = await run({ effects: [ONE], answers: [checked([row(1, 'the bulk path')], { 'R-1': 'proved by a run' })] });
+    r = await run({ effects: [ONE], answers: [checked([row(1, 'breaks')], { 'R-1': 'proved by a run' })] });
     assert(r.verdict.requirements[0].reason === 'kg: effect F-1 is reported as broken; proved by a run', 'E-11: no place and a broken effect: only the front text of the effect', r.verdict.requirements[0].reason);
   });
 }
@@ -294,7 +322,7 @@ function templates(): void {
   console.error('\n📋 the declared table and the instructions (R-9)');
   const set = loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet;
   const decl = (set.roles.VALIDATION_PROMPT.output as any)?.effects;
-  assert(decl?.heading === '### Effects' && JSON.stringify(decl.columns?.map((c: any) => c.header)) === JSON.stringify(HEADERS) && decl.none_word === 'none', 'R-9: the shipped roles declare the heading, the four headers and the word', JSON.stringify(decl));
+  assert(decl?.heading === '### Effects' && JSON.stringify(decl.columns?.map((c: any) => c.header)) === JSON.stringify(HEADERS) && decl.none_word === undefined && JSON.stringify(decl.words) === JSON.stringify({ holds: 'holds', breaks: 'breaks' }), 'R-1: the shipped roles declare the heading, the five headers and the two words', JSON.stringify(decl));
   assert(read('assets/pr/templates/VALIDATION_PROMPT.md').includes(`${PART_B}## Required Output`), 'R-9: Part B, word for word, after rule 10 and before `## Required Output`');
   const faults = (edit: (text: string) => string): string => {
     const dir = mkdtempSync(join(tmpdir(), 'kg-eff-tpl-'));
@@ -309,7 +337,24 @@ function templates(): void {
   assert(faults(t => t) === '', 'R-9: T2 accepts the shipped text', faults(t => t));
   assert(faults(t => t.split('### Effects').join('### Results')).includes('"### Effects"'), 'R-9: T2 reports a declared heading that the text does not hold');
   assert(faults(t => t.replace('| Number |', '| No |')).includes('"Number"'), 'R-9: T2 reports a declared header that the table does not hold');
-  assert(faults(t => t.replace(/\bnone\b/g, 'nothing')).includes('"none"'), 'R-9: T2 reports a declared word that the text does not hold');
+  assert(faults(t => t.replace(/\bholds\b/g, 'stands')).includes('"holds"'), 'R-8: T2 reports a declared word that the text does not hold');
+  const refused = (edit: (effects: any) => void): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'kg-eff-tpl-'));
+    cpSync(shippedTemplatesDir(), dir, { recursive: true });
+    const file = join(dir, 'VALIDATION_PROMPT.roles.json');
+    const roles = JSON.parse(readFileSync(file, 'utf-8'));
+    edit(roles.output.effects);
+    writeFileSync(file, JSON.stringify(roles));
+    const s = loadTemplateSet(dir, 'project').set as TemplateSet;
+    const found = checkTemplateSet(s, s.set.modes ?? {}).problems.map(formatProblem).join('; ');
+    rmSync(dir, { recursive: true, force: true });
+    return found;
+  };
+  const cases: Array<[string, (e: any) => void]> = [
+    ['both forms', e => { e.none_word = 'none'; }], ['neither form', e => { delete e.words; }],
+    ['a missing word', e => { delete e.words.breaks; }], ['a word used twice', e => { e.words.breaks = 'holds'; }],
+  ];
+  for (const [name, edit] of cases) assert(/VALIDATION_PROMPT\.roles\.json: .*effects/.test(refused(edit)), `R-8: ${name} is refused with the file and the reason`, refused(edit));
 }
 
 async function oldCopy(): Promise<void> {
@@ -331,6 +376,35 @@ async function oldCopy(): Promise<void> {
   });
 }
 
+async function oldForm(): Promise<void> {
+  console.error('\n📋 a set in the old form: four columns and none_word (knowle-u241o73 R-6)');
+  const old = (n: number, last: string): string => `| F-${n} | \`save()\` | ${PLACE} | ${last} |`;
+  await withPacket('kg-eff-o-', async (_g, run) => {
+    const cases: Array<[string, boolean]> = [
+      ['none', false], ['**None**', false], ['none (only a comment changed)', false], ['none; the return comes before it', false], ['None.', false],
+      ['none: nothing calls it', false], ['`NONE`', false], ['none, except an old case', true], ['none for the stated case', true], ['none on these pages (capture EV-9)', true],
+    ];
+    for (let i = 0; i < cases.length; i += 5) {
+      const part = cases.slice(i, i + 5);
+      const r = await run({ effects: [FIVE], answers: [checked(part.map(([last], k) => old(k + 1, last)))] });
+      part.forEach(([last, broken], k) => assert(r.checks === 1 && r.verdict?.requirements[k]?.result === (broken ? 'not_proven' : 'pass'), `R-6: last cell "${last}" is ${broken ? 'broken' : 'not broken'}`, `${r.verdict?.requirements[k]?.result} ${r.lines.join('; ')}`));
+    }
+    const r = await run({ effects: [ONE], answers: [checked(['| F-1 | the bulk path |', old(1, 'none')])] });
+    assert(r.exit === 3 && results(r).startsWith('not_proven'), 'R-6: a short row that does not say none is broken, as before', `${r.exit} ${results(r)}`);
+  }, {
+    editTemplates: dir => {
+      const rf = join(dir, 'VALIDATION_PROMPT.roles.json');
+      const roles = JSON.parse(readFileSync(rf, 'utf-8'));
+      roles.output.effects = { heading: '### Effects', none_word: 'none', columns: [
+        { role: 'number', header: 'Number' }, { role: 'call', header: 'The call that performs this effect' },
+        { role: 'uses', header: 'Every use' }, { role: 'broken', header: 'Uses that break, or none' }] };
+      writeFileSync(rf, JSON.stringify(roles, null, 2));
+      const md = join(dir, 'VALIDATION_PROMPT.md');
+      writeFileSync(md, readFileSync(md, 'utf-8').replace('## Required Output', '### Effects\n| Number | The call that performs this effect | Every use | Uses that break, or none |\n## Required Output'));
+    },
+  });
+}
+
 function docs(): void {
   console.error('\n📋 the docs (R-16, R-18)');
   const engine = read('docs/engine.md');
@@ -340,7 +414,7 @@ function docs(): void {
     const missing = words.filter(w => !text.includes(w));
     assert(missing.length === 0, `R-18: ${rel} describes the change`, `missing: ${missing.join(' | ')}`);
   };
-  has('.claude/rules/pr-flow.md', 'effects to judge', '### Effects', 'effect list:', 'is reported as broken', 'output.effects');
+  has('.claude/rules/pr-flow.md', 'effects to judge', '### Effects', 'effect list:', 'is reported as broken', 'output.effects', '`holds` or `breaks`', 'none_word');
   has('docs/cli.md', 'makes the effect list first');
   has('docs/key-files.md', 'src/pr/effects.ts', 'scripts/effect-list-test.ts');
   has('docs/testing.md', 'scripts/effect-list-test.ts', 'and its reason holds one word of each group (a row that kg changed does not count)', 'At most six runs are open at a time', 'Each case folder holds at most 300,000 bytes');
@@ -354,7 +428,9 @@ function docs(): void {
   await brokenFirstRun();
   await theTable();
   await shortRows();
+  await verdictWords();
   await brokenRows();
+  await oldForm();
   await history();
   await gateLine();
   await oldCopy();
