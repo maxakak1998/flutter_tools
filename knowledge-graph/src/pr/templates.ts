@@ -32,8 +32,11 @@ export interface OutputDecl {
   issues?: { heading: string; severities: { key: string; word: string; blocking: boolean }[]; fields: { role: string; line_prefix: string }[]; none_text?: string };
   missing_evidence?: { heading: string; none_text?: string };
   summary?: { heading: string };
-  /** Switches on the first run that lists the effects, and the table of the answer that judges them (effects.ts). */
-  effects?: { heading: string; columns: ColumnDecl[]; none_word: string };
+  /**
+   * Switches on the first run that lists the effects, and the table of the answer that judges them (effects.ts). The last cell
+   * of a row is the verdict: one of `words`, or, in the older form, `none_word` for not broken and free words for broken.
+   */
+  effects?: { heading: string; columns: ColumnDecl[]; none_word?: string; words?: { holds: string; breaks: string } };
 }
 export interface RolesFile {
   file: string; title?: { line: string }; section_order?: 'declared' | 'any';
@@ -234,12 +237,13 @@ function checkT2(name: string, roles: RolesFile, text: string, push: (r: string,
       if (words !== undefined && (!words || !text.includes(words))) push('T2', file, `capture words "${words}" are declared but not in the text`);
     }
     if (o.effects) {
-      const { heading, columns, none_word: word } = o.effects;
-      // the table is part of a rule, not of the required output: its heading and word stand inside sentences
+      const { heading, columns, none_word: none, words } = o.effects;
+      // the table is part of a rule, not of the required output: its heading and words stand inside sentences
       if (!text.includes(heading)) push('T2', file, `heading "${heading}" is declared but not in the text`);
       const rows = lines.filter(l => l.text.trimStart().startsWith('|')).map(l => splitRow(l.text));
-      for (const c of columns) if (!rows.some(cells => cells.includes(c.header))) push('T2', file, `table header "${c.header}" is declared but not in the text`);
-      if (!new RegExp(`\\b${word}\\b`).test(text)) push('T2', file, `none word "${word}" is declared but not in the text`);
+      for (const c of columns ?? []) if (!rows.some(cells => cells.includes(c.header))) push('T2', file, `table header "${c.header}" is declared but not in the text`);
+      if (none !== undefined && !new RegExp(`\\b${none}\\b`).test(text)) push('T2', file, `none word "${none}" is declared but not in the text`);
+      for (const w of Object.values(words ?? {}).filter(x => typeof x === 'string')) if (!new RegExp(`\\b${w}\\b`).test(text)) push('T2', file, `verdict word "${w}" is declared but not in the text`);
     }
   }
 }
@@ -249,6 +253,18 @@ function checkWords(file: string, what: string, words: Record<string, string> | 
   for (const k of keys) if (!words[k]) push('T5', file, `${what} has no word for ${k}`);
   const vals = Object.values(words);
   if (new Set(vals).size !== vals.length) push('T5', file, `${what} has a word used twice`);
+}
+
+/** An effects block has its none word or its two verdict words, never both, none empty; the two words differ in more than their letter case. */
+function checkEffectWords(file: string, effects: NonNullable<OutputDecl['effects']>, push: (r: string, f: string, why: string) => void): void {
+  const { none_word: none, words } = effects;
+  if ((none === undefined) === (words === undefined)) push('T5', file, 'effects declares none_word or words, exactly one of them');
+  if (none === '') push('T5', file, 'effects none_word is empty');
+  if (!effects.columns?.length) push('T5', file, 'effects declares no columns');
+  if (words === undefined) return;
+  const [holds, breaks] = [words?.holds, words?.breaks].map(w => (typeof w === 'string' ? w.toLowerCase() : ''));
+  if (!holds || !breaks) push('T5', file, 'effects words has no word for holds or for breaks');
+  else if (holds === breaks) push('T5', file, 'effects words has a word used twice');
 }
 
 /** The slots buildPrompt (validate.ts) fills; a declared slot outside this list would reach the runner as raw {{text}} (T7). */
@@ -295,6 +311,7 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
       for (const f of o.issues?.fields ?? []) if (!FIELD_ROLES.includes(f.role)) push('T3', rf, `field role "${f.role}" is unknown`);
       checkWords(rf, 'verdict words', o.verdict?.words, VERDICT_KEYS, push);
       checkWords(rf, 'result_words', o.requirement_table?.result_words, STATUS_KEYS, push);
+      if (o.effects) checkEffectWords(rf, o.effects, push);
       const sev = o.issues?.severities ?? [];
       if (o.issues && sev.length === 0) push('T5', rf, 'severities is empty');
       if (sev.some(x => !x.key || !x.word)) push('T5', rf, 'a severity has an empty key or word');

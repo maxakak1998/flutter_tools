@@ -146,7 +146,7 @@ async function changedByKg(): Promise<void> {
   // the rows of the effect table name numbers only, so the record keeps the list beside the answer
   const effects = join(tempDir('kg-replay-ef-'), 'effects.json');
   writeFileSync(effects, JSON.stringify([['R-1 | a file is deleted', 'R-2 | none', 'R-3 | none', 'R-4 | none', 'R-5 | none'].join('\n')]));
-  writeFileSync(f.env.FAKE_RUNNER_ANSWERS as string, JSON.stringify([`### Effects\n| F-1 | \`rm\` | lib/thing.ts:1 | none |\n\n${answer()}`]));
+  writeFileSync(f.env.FAKE_RUNNER_ANSWERS as string, JSON.stringify([`### Effects\n| F-1 | \`rm\` | lib/thing.ts:1 | no input | holds |\n\n${answer()}`]));
   const outDir = join(tempDir('kg-replay-eo-'), 'records');
   await run({ casesDir, outDir, repo: s.repo, env: { ...f.env, FAKE_RUNNER_EFFECTS: effects }, runs: 1, start: true });
   const kept = JSON.parse(readFileSync(join(outDir, records(outDir)[0]), 'utf-8')).results[0].effects;
