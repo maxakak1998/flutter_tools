@@ -20,7 +20,7 @@ import { fileURLToPath } from 'url';
 import { execSync, spawnSync } from 'child_process';
 import { discoverProject, worktreeFormatRefusal, worktreeWriteRefusal, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
-import { ensureDaemon } from './daemon-manager.js';
+import { ensureDaemon, pidFileOwner } from './daemon-manager.js';
 import { CompactionRunningError, RepairRunningError, checkRepairMark, compactDatabase, compactMarkLine, databaseCheck, finishPending, keepPlainLimits, rebuildPaths, removeCompactLeftovers, removeCompactMark, repairAwareTimeout, writeCompactMark } from './storage/compact.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
@@ -812,9 +812,11 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
   endOnRepair();
 
   // Stop daemon / servers that hold the DB lock
-  const daemonPid = project ? readInt(project.daemonPidFile) : 0;
+  let daemonPid = 0;
   if (project) {
-    await stopProjectDaemon(project);
+    const stop = await stopProjectDaemon(project);
+    if (stop.result === 'unknown') { console.error('not removed: the daemon did not stop'); process.exit(1); }
+    daemonPid = stop.pid;
   }
   killExistingServers(dbPath);
   // A daemon goes on for a while after its shutdown, and a repair may begin then: wait for its end and ask again
@@ -1239,44 +1241,61 @@ async function runServeStandalone(parsed: ParsedArgs): Promise<void> {
 // Daemon shutdown helper (used by stop + reset-db)
 // ============================================================
 
-async function stopProjectDaemon(project: ProjectInfo): Promise<boolean> {
+/** What the stop did; `pid` is this project's daemon process that may still be ending (0 = none). */
+interface StopOutcome { result: 'stopped' | 'none' | 'unknown'; pid: number }
+
+/**
+ * Ends this project's daemon and no other process (knowle-qmww4fj): the shutdown is posted only to an address whose /health
+ * holds this project's id, and SIGTERM goes only to a number that `pidFileOwner` answers `ours` for.
+ */
+async function stopProjectDaemon(project: ProjectInfo): Promise<StopOutcome> {
   const portFile = project.daemonPortFile;
   const pidFile = project.daemonPidFile;
 
   if (!existsSync(portFile) && !existsSync(pidFile)) {
-    return false;
+    return { result: 'none', pid: 0 };
   }
 
-  let stopped = false;
+  let outcome: StopOutcome | null = null;
 
   // Try graceful shutdown via HTTP first
   if (existsSync(portFile)) {
+    const pid = readInt(pidFile); // read before the stop: the daemon removes the file before its end
     const port = readFileSync(portFile, 'utf-8').trim();
     const daemonUrl = `http://127.0.0.1:${port}`;
     try {
-      const res = await fetch(`${daemonUrl}/rpc/shutdown`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force: true }),
-      });
-      if (res.ok) {
-        console.log(`  Daemon stopped (was on port ${port})`);
-        await new Promise((r) => setTimeout(r, 300));
-        stopped = true;
+      const health = await (await fetch(`${daemonUrl}/health`, { signal: commandLimit(project, 3000) })).json() as { project_id?: string };
+      if (health.project_id === project.projectId) {
+        const res = await fetch(`${daemonUrl}/rpc/shutdown`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ force: true }),
+          signal: commandLimit(project, 5000),
+        });
+        if (res.ok) {
+          console.log(`  Daemon stopped (was on port ${port})`);
+          await new Promise((r) => setTimeout(r, 300));
+          outcome = { result: 'stopped', pid };
+        }
       }
     } catch {
       // HTTP failed — fall through to PID kill
     }
   }
 
-  // Fallback: kill by PID
-  if (!stopped && existsSync(pidFile)) {
-    const pid = parseInt(readFileSync(pidFile, 'utf-8').trim(), 10);
-    if (pid) {
+  // Fallback: signal by PID
+  if (!outcome) {
+    const { pid, whose } = pidFileOwner(project);
+    if (whose === 'unknown') {
+      console.error(`not stopped: the start time of process ${pid} could not be read, so it may be another program | fix: look at process ${pid}; if it is the kg daemon, end it with: kill ${pid}`);
+      return { result: 'unknown', pid: 0 }; // the files stay
+    }
+    if (whose === 'other') console.log(`  process ${pid} is not this project's daemon: not stopped; the left-behind daemon.pid and daemon.port were removed`);
+    if (whose === 'ours') {
       try {
         process.kill(pid, 'SIGTERM');
         console.log(`  Daemon stopped (killed PID ${pid})`);
-        stopped = true;
+        outcome = { result: 'stopped', pid };
       } catch {
         // Process already dead
       }
@@ -1288,7 +1307,7 @@ async function stopProjectDaemon(project: ProjectInfo): Promise<boolean> {
   try { if (existsSync(portFile)) unlink(portFile); } catch { /* ignore */ }
   try { if (existsSync(pidFile)) unlink(pidFile); } catch { /* ignore */ }
 
-  return stopped;
+  return outcome ?? { result: 'none', pid: 0 };
 }
 
 // ============================================================
@@ -1465,8 +1484,9 @@ async function runStop(): Promise<void> {
     process.exit(1);
   }
 
-  const stopped = await stopProjectDaemon(project);
-  if (!stopped) {
+  const { result } = await stopProjectDaemon(project);
+  if (result === 'unknown') process.exit(1);
+  if (result === 'none') {
     console.log('No daemon running for this project.');
     process.exit(0);
   }
