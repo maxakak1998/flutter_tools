@@ -411,8 +411,9 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
           read: answer => {
             const output = v.early ? withoutKinds(answer, out) : answer;
             const p = parseValidation(output, out, required);
-            const rows = table && effects.length ? readEffectTable(output, table, answerHeadings(out), effects) : { missing: [], broken: new Set<string>() };
-            const problems = [...p.problems, ...(rows.missing.length ? [`the table "${table?.heading}" has no full row for ${rows.missing.join(', ')}`] : [])];
+            const rows = table && effects.length ? readEffectTable(output, table, answerHeadings(out), effects) : { missing: [], broken: new Set<string>(), unread: [] };
+            const problems = [...p.problems, ...(rows.missing.length ? [`the table "${table?.heading}" has no full row for ${rows.missing.join(', ')}`] : []),
+              ...(rows.unread.length ? [`a row of ${rows.unread.join(', ')} ends in neither ${table?.words?.holds} nor ${table?.words?.breaks}`] : [])];
             const kindTable = v.early ? readKinds(answer, required, out) : { kinds: [], problems: [] };
             problems.push(...kindTable.problems);
             if (v.early && !problems.length && namesNothing({ status: p.model_status, rows: p.requirements, kinds: kindTable.kinds, broken: rows.broken, issues: p.issues, missing: p.missing_evidence })) {

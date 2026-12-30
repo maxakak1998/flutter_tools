@@ -247,7 +247,7 @@ async function verdictWords(): Promise<void> {
     assert(r.question.includes('has no full row for F-1'), 'R-4: the second question names the number', r.question.slice(-300));
     r = await run({ effects: [ONE], answers: [checked([row(1, 'holds', free)])] });
     assert(r.checks === 1 && r.exit === 0 && results(r).startsWith('pass'), 'R-2: the reason box is not judged', `${r.checks} ${r.exit} ${results(r)}`);
-    for (const last of ['HOLDS', '**Holds.**', '`holds`', '"holds"', '(holds)', '_holds_!']) {
+    for (const last of ['HOLDS', '**Holds.**', '`holds`', '"holds"', '(holds)', '_holds_!', '!holds!', '\u201cholds\u201d', '\u00abholds\u00bb', '{holds}']) {
       r = await run({ effects: [ONE], answers: [checked([row(1, last)])] });
       assert(r.checks === 1 && r.exit === 0, `R-2: "${last}" is read as holds`, `${r.checks} ${r.exit} ${results(r)}`);
     }
@@ -261,6 +261,10 @@ async function verdictWords(): Promise<void> {
     }
     r = await run({ effects: [ONE], answers: [checked([row(1, 'holds in part'), row(1, 'breaks')])] });
     assert(r.checks === 1 && r.exit === 3 && results(r).startsWith('not_proven'), 'R-4: beside a breaks row kg does not ask again', `${r.checks} ${r.exit} ${results(r)}`);
+    r = await run({ effects: [ONE], answers: [checked([`| F-1 | save | ${PLACE} | a \` stray | \`holds\` |`])] });
+    assert(r.checks === 1 && r.exit === 0, 'E-4: a stray backtick in the reason box does not swallow the verdict box', `${r.checks} ${r.exit} ${r.lines.join('; ')}`);
+    r = await run({ effects: [ONE], answers: [checked([row(1, 'holds in part'), row(1)]), checked([row(1)])] });
+    assert(r.question.includes('a row of F-1 ends in neither holds nor breaks'), 'R-4: the second question says why', r.question.slice(-300));
     r = await run({ effects: [ONE], answers: [checked([`| F-1 | save | ${PLACE} | a | b | holds |`])] });
     assert(r.checks === 1 && r.exit === 0, 'E-4: a stray `|` in the reason box: the verdict is still the last box', `${r.checks} ${r.exit}`);
   });
@@ -353,6 +357,8 @@ function templates(): void {
   const cases: Array<[string, (e: any) => void]> = [
     ['both forms', e => { e.none_word = 'none'; }], ['neither form', e => { delete e.words; }],
     ['a missing word', e => { e.words = { holds: 'holds' }; }], ['a word used twice', e => { e.words = { holds: 'holds', breaks: 'holds' }; }],
+    ['one word in two letter cases', e => { e.words = { holds: 'holds', breaks: 'Holds' }; }], ['an empty none word beside the words', e => { e.none_word = ''; }],
+    ['an empty block', e => { for (const k of Object.keys(e)) delete e[k]; }], ['words that are not text', e => { e.words = { holds: 1, breaks: 2 }; }],
   ];
   for (const [name, edit] of cases) assert(/VALIDATION_PROMPT\.roles\.json: .*effects/.test(refused(edit)), `R-8: ${name} is refused with the file and the reason`, refused(edit));
 }
@@ -389,7 +395,9 @@ async function oldForm(): Promise<void> {
       const r = await run({ effects: [FIVE], answers: [checked(part.map(([last], k) => old(k + 1, last)))] });
       part.forEach(([last, broken], k) => assert(r.checks === 1 && r.verdict?.requirements[k]?.result === (broken ? 'not_proven' : 'pass'), `R-6: last cell "${last}" is ${broken ? 'broken' : 'not broken'}`, `${r.verdict?.requirements[k]?.result} ${r.lines.join('; ')}`));
     }
-    const r = await run({ effects: [ONE], answers: [checked(['| F-1 | the bulk path |', old(1, 'none')])] });
+    let r = await run({ effects: [FIVE], answers: [checked([old(1, 'none')]), checked([1, 2, 3, 4, 5].map(n => old(n, 'none')))] });
+    assert(r.checks === 2 && r.exit === 0 && r.question.includes('has no full row for F-2, F-3, F-4, F-5'), 'R-6: missing rows are asked again, as before', `${r.checks} ${r.exit} ${r.question.slice(-300)}`);
+    r = await run({ effects: [ONE], answers: [checked(['| F-1 | the bulk path |', old(1, 'none')])] });
     assert(r.exit === 3 && results(r).startsWith('not_proven'), 'R-6: a short row that does not say none is broken, as before', `${r.exit} ${results(r)}`);
   }, {
     editTemplates: dir => {
@@ -403,6 +411,19 @@ async function oldForm(): Promise<void> {
       writeFileSync(md, readFileSync(md, 'utf-8').replace('## Required Output', '### Effects\n| Number | The call that performs this effect | Every use | Uses that break, or none |\n## Required Output'));
     },
   });
+}
+
+async function refusedSet(): Promise<void> {
+  console.error('\n📋 a refused effects block stops the code check (knowle-u241o73 R-8)');
+  await withPacket('kg-eff-r-', async (g, run) => {
+    const rf = join(g.root, '.knowledge-graph', 'pr-templates', 'VALIDATION_PROMPT.roles.json');
+    const roles = JSON.parse(readFileSync(rf, 'utf-8'));
+    roles.output.effects.none_word = 'none';
+    writeFileSync(rf, JSON.stringify(roles, null, 2));
+    spawnSync('git', ['commit', '-qm', 'both forms', rf], { cwd: g.root, env: g.env });
+    const r = await run({ effects: [ONE], answers: [checked([row(1)])] });
+    assert(r.exit !== 0 && r.first.length === 0 && r.checks === 0 && r.lines.some(l => l.includes('VALIDATION_PROMPT.roles.json') && l.includes('none_word or words')), 'R-8: the line names the file and the reason, and no run starts', `${r.exit} ${r.first.length} ${r.checks} ${r.lines.join('; ')}`);
+  }, { editTemplates: () => {} });
 }
 
 function docs(): void {
@@ -431,6 +452,7 @@ function docs(): void {
   await shortRows();
   await brokenRows();
   await oldForm();
+  await refusedSet();
   await history();
   await gateLine();
   await oldCopy();

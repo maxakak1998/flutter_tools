@@ -49,8 +49,8 @@ function isNone(cell: string, word: string): boolean {
   return cell.toLowerCase().startsWith(word.toLowerCase()) && /^\s*(?:$|[(;:.])/.test(cell.slice(word.length));
 }
 
-/** What may stand around a verdict word. */
-const AROUND_WORD = /^[\s"'()[\].]+|[\s"'()[\].!]+$/g;
+/** What may stand around a verdict word: spaces, quotes and brackets of any kind, a full stop, an exclamation mark. */
+const AROUND_WORD = /^[\s"'.!\p{Ps}\p{Pe}\p{Pi}\p{Pf}]+|[\s"'.!\p{Ps}\p{Pe}\p{Pi}\p{Pf}]+$/gu;
 
 /** Whether a last cell breaks the effect; null when the declared words are in use and the cell is neither of them. */
 function breaks(cell: string, table: EffectTable): boolean | null {
@@ -63,10 +63,11 @@ function breaks(cell: string, table: EffectTable): boolean | null {
 /**
  * The table under its heading, up to the next heading of the answer: the numbers still to be answered, and the numbers
  * with a broken row. A full row has at least the declared columns and no empty cell; a `|` inside backticks is code and
- * splits no cell. With the declared words a number is also unanswered when one of its rows ends in another text, and a
- * broken row answers it: nothing more is asked about an effect that is broken.
+ * splits no cell. With the declared words a number is also unanswered when one of its rows ends in another text
+ * (`unread`), a broken row answers it (nothing more is asked about an effect that is broken), and a row with an odd number
+ * of backticks is split at every `|`, because its code cannot be told apart.
  */
-export function readEffectTable(answer: string, table: EffectTable, headings: string[], effects: Effect[]): { missing: string[]; broken: Set<string> } {
+export function readEffectTable(answer: string, table: EffectTable, headings: string[], effects: Effect[]): { missing: string[]; broken: Set<string>; unread: string[] } {
   const full = new Set<string>();
   const broken = new Set<string>();
   const unread = new Set<string>();
@@ -75,7 +76,8 @@ export function readEffectTable(answer: string, table: EffectTable, headings: st
     if (line === table.heading) inside = true;
     else if (headings.includes(line)) inside = false;
     if (!inside || !line.startsWith('|')) continue;
-    const cells = splitRow(line.replace(/`[^`]*`/g, code => code.replace(/\|/g, ' ')));
+    const stray = table.words !== undefined && line.split('`').length % 2 === 0;
+    const cells = splitRow(stray ? line : line.replace(/`[^`]*`/g, code => code.replace(/\|/g, ' ')));
     const number = ROW_NUMBER.exec(plain(cells[0]))?.[1];
     const last = plain(cells[cells.length - 1]);
     if (!number || cells.length < 2 || !last) continue;
@@ -85,7 +87,8 @@ export function readEffectTable(answer: string, table: EffectTable, headings: st
     if (cells.length >= table.columns.length && cells.every(c => c)) full.add(number);
   }
   const answered = (n: string): boolean => (table.words && broken.has(n)) || (full.has(n) && !unread.has(n));
-  return { missing: effects.map(e => e.number).filter(n => !answered(n)), broken };
+  const numbers = effects.map(e => e.number);
+  return { missing: numbers.filter(n => !answered(n)), broken, unread: numbers.filter(n => unread.has(n) && !broken.has(n)) };
 }
 
 /** A passed requirement with a broken effect becomes not_proven, with the numbers in front of its reason. Other rows are unchanged. */
