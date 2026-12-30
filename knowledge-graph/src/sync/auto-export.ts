@@ -28,6 +28,8 @@ export interface AutoExporter {
   pendingChunkIds(): string[];
   /** Local chunk ids whose file kept its text because the text in the database is empty; not queued. */
   emptyTextChunkIds(): string[];
+  /** The message of the error with which the last flush failed to write this chunk; undefined when no error did. */
+  writeError(chunkId: string): string | undefined;
   /** After an error left work queued: schedules one more flush. The daemon calls it at each call, so the next one retries. */
   retryFailed(): void;
   /** Spec 6: queue again the chunks the status file lists as not exported (a previous daemon's). Returns how many. */
@@ -77,6 +79,7 @@ export function createAutoExporter(
   let edgeRefreshNeeded = false;
   const emptyText = new Set<string>();             // local chunk IDs refused as 'refused_empty'
   let errorLeftWork = false;                       // an error put work back; no timer retries it by itself
+  const writeErrors = new Map<string, string>();   // local chunk ID -> the error of the last flush
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
 
@@ -124,6 +127,7 @@ export function createAutoExporter(
   }
 
   async function runFlush(): Promise<void> {
+    writeErrors.clear();
     // Snapshot and clear pending sets atomically
     const left: Work = {
       chunks: new Set(pendingExports),
@@ -224,6 +228,7 @@ export function createAutoExporter(
         // Writing now could clobber pulled files: put the work back and retry on the next flush.
         log('AutoExporter: pre-write import failed, deferring this flush:', e);
         errorLeftWork = true;
+        for (const id of chunkIds) writeErrors.set(id, e instanceof Error ? e.message : String(e));
         for (const id of chunkIds) pendingExports.add(id);
         for (const sha of attachExports) pendingAttachExports.add(sha);
         for (const sha of attachRemovals) pendingAttachRemovals.add(sha);
@@ -269,7 +274,8 @@ export function createAutoExporter(
         log(`AutoExporter: failed to export chunk ${chunkId}, kept queued:`, e);
         pendingExports.add(chunkId);
         errorLeftWork = true;
-        if (sid) noteFailure(sid, chunkId, e instanceof Error ? e.message : String(e));
+        writeErrors.set(chunkId, e instanceof Error ? e.message : String(e));
+        if (sid) noteFailure(sid, chunkId, writeErrors.get(chunkId)!);
       }
     }
 
@@ -374,6 +380,10 @@ export function createAutoExporter(
 
     emptyTextChunkIds(): string[] {
       return [...emptyText];
+    },
+
+    writeError(chunkId: string): string | undefined {
+      return writeErrors.get(chunkId);
     },
 
     retryFailed(): void {

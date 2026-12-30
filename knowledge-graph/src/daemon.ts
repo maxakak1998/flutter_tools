@@ -265,16 +265,19 @@ async function daemonMain(): Promise<void> {
   async function exportBeads(ids: string[]): Promise<{ sync_behind?: string }> {
     if (ids.length === 0) return {};
     const behind = "the change is saved, but the bead's file in the sync folder is not up to date, so a review may read the older text";
+    const failed = (message: string) => ({ sync_behind: `${behind} (${message}) | fix: remove that cause; the next KG write then writes the file` });
     for (const id of ids) autoExporter.queueChunkExport(id);
     try {
       await autoExporter.flush();
     } catch (e) {
       log('exportBeads: flush failed:', e);
-      return { sync_behind: `${behind} (${e instanceof Error ? e.message : String(e)}) | fix: remove that cause; the next KG write then writes the file` };
+      return failed(e instanceof Error ? e.message : String(e));
     }
     if (autoExporter.emptyTextChunkIds().some((id) => ids.includes(id))) {
       return { sync_behind: `${behind} (the bead's text in the database is empty) | fix: write its title and description again` };
     }
+    const error = ids.map((id) => autoExporter.writeError(id)).find((m) => m !== undefined);
+    if (error !== undefined) return failed(error);
     return autoExporter.pendingChunkIds().some((id) => ids.includes(id)) ? { sync_behind: `${behind} | fix: kg sync status names the cause` } : {};
   }
 
@@ -845,49 +848,53 @@ async function daemonMain(): Promise<void> {
         // Decision record (durable, dedup-bypassed architectural/design decisions)
         case 'decision_record': {
           onStep('start', `Decision: "${(params.summary || '').slice(0, 50)}"`);
-          const drResult = await writingBeads((store) => recordDecisionWithWork(
-            store, embedder, linker,
-            { work: params.work, open_bead: params.open_bead },
-            projectName,
-            (workTags) => handleDecisionRecord(
-              storage,
-              embedder,
-              linker,
-              params.content,
-              params.summary,
-              params.domain,
-              params.keywords,
-              params.importance,
-              params.supersedes_id,
-              params.rationale,
-              onStep,
-              config.dedup.similarityThreshold,
-              config.learning.hypothesisInitialConfidence,
-              config.domains.aliases,
-              config.domains.canonical,
-              entityRegistry,
-              workTags,
-            ),
-            { dedup: config.dedup.similarityThreshold, autoLinkCeil: config.search.similarityThreshold, meaningFloor: linksSettings(dirname(kgDir!)).meaning_floor },
-          ));
-          const behind = await exportBeads(drResult.opened_bead ? [(await findByRef(storage, drResult.opened_bead))!.id] : []);
-          scheduleCacheRegen();
-          onStep('complete', `Recorded ${drResult.id}`, { duration_ms: Math.round(performance.now() - t0), id: drResult.id, auto_links: drResult.auto_links.length });
-          // Auto-export: decisions are durable knowledge and never deduped
-          autoExporter.queueChunkExport(drResult.id);
-          // Auto-link the decision to the session's current issue (closed loop).
-          // Surface the outcome on `anchored_issue` (same rationale as knowledge_store).
-          const drLink = await linkDecisionToBeads(
-            storage, embedder, { id: drResult.id, content: params.content }, [...(Array.isArray(params.work) ? params.work.map(String) : []), ...(drResult.opened_bead ? [drResult.opened_bead] : [])], await captureAnchorRef(),
-            linksSettings(dirname(kgDir!)).meaning_floor, NO_ANCHOR_WARNING,
-          );
-          drResult.anchored_issue = drLink.anchored_issue;
-          drResult.linked_issues = drLink.linked_issues;
-          drResult.warnings.push(...drLink.warnings);
-          // If a SUPERSEDES edge or an auto-link was created, refresh edge files too
-          if (drResult.superseded_id || drLink.linked) {
-            autoExporter.queueEdgeRefresh();
-          }
+          // one wrapper for the record and the link: an error of either ends with the line of a bead file that is behind
+          const { drResult, behind } = await writingBeads(async (store) => {
+            const drResult = await recordDecisionWithWork(
+              store, embedder, linker,
+              { work: params.work, open_bead: params.open_bead },
+              projectName,
+              (workTags) => handleDecisionRecord(
+                storage,
+                embedder,
+                linker,
+                params.content,
+                params.summary,
+                params.domain,
+                params.keywords,
+                params.importance,
+                params.supersedes_id,
+                params.rationale,
+                onStep,
+                config.dedup.similarityThreshold,
+                config.learning.hypothesisInitialConfidence,
+                config.domains.aliases,
+                config.domains.canonical,
+                entityRegistry,
+                workTags,
+              ),
+              { dedup: config.dedup.similarityThreshold, autoLinkCeil: config.search.similarityThreshold, meaningFloor: linksSettings(dirname(kgDir!)).meaning_floor },
+            );
+            const behind = await exportBeads(drResult.opened_bead ? [(await findByRef(store, drResult.opened_bead))!.id] : []);
+            scheduleCacheRegen();
+            onStep('complete', `Recorded ${drResult.id}`, { duration_ms: Math.round(performance.now() - t0), id: drResult.id, auto_links: drResult.auto_links.length });
+            // Auto-export: decisions are durable knowledge and never deduped
+            autoExporter.queueChunkExport(drResult.id);
+            // Auto-link the decision to the session's current issue (closed loop).
+            // Surface the outcome on `anchored_issue` (same rationale as knowledge_store).
+            const drLink = await linkDecisionToBeads(
+              store, embedder, { id: drResult.id, content: params.content }, [...(Array.isArray(params.work) ? params.work.map(String) : []), ...(drResult.opened_bead ? [drResult.opened_bead] : [])], await captureAnchorRef(),
+              linksSettings(dirname(kgDir!)).meaning_floor, NO_ANCHOR_WARNING,
+            );
+            drResult.anchored_issue = drLink.anchored_issue;
+            drResult.linked_issues = drLink.linked_issues;
+            drResult.warnings.push(...drLink.warnings);
+            // If a SUPERSEDES edge or an auto-link was created, refresh edge files too
+            if (drResult.superseded_id || drLink.linked) {
+              autoExporter.queueEdgeRefresh();
+            }
+            return { drResult, behind };
+          });
           result = { ...drResult, ...behind };
           break;
         }
