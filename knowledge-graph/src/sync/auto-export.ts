@@ -28,6 +28,8 @@ export interface AutoExporter {
   pendingChunkIds(): string[];
   /** Local chunk ids whose file kept its text because the text in the database is empty; not queued. */
   emptyTextChunkIds(): string[];
+  /** After an error left work queued: schedules one more flush. The daemon calls it at each call, so the next one retries. */
+  retryFailed(): void;
   /** Spec 6: queue again the chunks the status file lists as not exported (a previous daemon's). Returns how many. */
   requeueFailed(): Promise<number>;
   /** Spec 6: record every chunk still queued (except held ones) in the status file's export_failed. Called before destroy. */
@@ -74,6 +76,7 @@ export function createAutoExporter(
   const pendingAttachRemovals = new Set<string>(); // attachment sha256s to remove
   let edgeRefreshNeeded = false;
   const emptyText = new Set<string>();             // local chunk IDs refused as 'refused_empty'
+  let errorLeftWork = false;                       // an error put work back; no timer retries it by itself
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
 
@@ -139,6 +142,7 @@ export function createAutoExporter(
       await write(left);
     } catch (e) {
       putBack(left); // a flush that throws loses no work
+      errorLeftWork = true;
       throw e;
     }
   }
@@ -199,6 +203,8 @@ export function createAutoExporter(
         removedCount++;
       } catch (e) {
         log(`AutoExporter: failed to remove sync file for ${syncId}:`, e);
+        pendingRemovals.add(syncId);
+        errorLeftWork = true;
       }
     }
     if (removals.length > 0) recordSelfWrites(syncDir, touched);
@@ -217,6 +223,7 @@ export function createAutoExporter(
       } catch (e) {
         // Writing now could clobber pulled files: put the work back and retry on the next flush.
         log('AutoExporter: pre-write import failed, deferring this flush:', e);
+        errorLeftWork = true;
         for (const id of chunkIds) pendingExports.add(id);
         for (const sha of attachExports) pendingAttachExports.add(sha);
         for (const sha of attachRemovals) pendingAttachRemovals.add(sha);
@@ -261,6 +268,7 @@ export function createAutoExporter(
         // Spec 6: never dropped; kept queued (and so protected from the import's delete pass) and reported.
         log(`AutoExporter: failed to export chunk ${chunkId}, kept queued:`, e);
         pendingExports.add(chunkId);
+        errorLeftWork = true;
         if (sid) noteFailure(sid, chunkId, e instanceof Error ? e.message : String(e));
       }
     }
@@ -273,6 +281,8 @@ export function createAutoExporter(
         log(`AutoExporter: edge files in sync (${r.wanted} wanted, ${r.touched.length} touched)`);
       } catch (e) {
         log('AutoExporter: edge refresh failed:', e);
+        edgeRefreshNeeded = true;
+        errorLeftWork = true;
       }
       left.edges = false;
     }
@@ -293,6 +303,8 @@ export function createAutoExporter(
         touched.push(`attachments/${sha}.json`);
       } catch (e) {
         log(`AutoExporter: failed to export attachment ${sha.slice(0, 12)}…:`, e);
+        pendingAttachExports.add(sha);
+        errorLeftWork = true;
       }
     }
     for (const sha of attachRemovals) {
@@ -302,6 +314,8 @@ export function createAutoExporter(
         touched.push(`attachments/${sha}.json`);
       } catch (e) {
         log(`AutoExporter: failed to remove attachment sync file ${sha.slice(0, 12)}…:`, e);
+        pendingAttachRemovals.add(sha);
+        errorLeftWork = true;
       }
     }
 
@@ -360,6 +374,12 @@ export function createAutoExporter(
 
     emptyTextChunkIds(): string[] {
       return [...emptyText];
+    },
+
+    retryFailed(): void {
+      if (!errorLeftWork) return;
+      errorLeftWork = false;
+      scheduleFlush();
     },
 
     async requeueFailed(): Promise<number> {

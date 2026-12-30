@@ -1260,7 +1260,9 @@ async function stopProjectDaemon(project: ProjectInfo): Promise<StopOutcome> {
 
   // Try graceful shutdown via HTTP first
   if (existsSync(portFile)) {
-    const pid = readInt(pidFile); // read before the stop: the daemon removes the file before its end
+    // asked before the stop: the daemon removes the number file before its end; another program's number is not waited for
+    const owner = pidFileOwner(project);
+    const pid = owner.whose === 'other' ? 0 : owner.pid;
     const port = readFileSync(portFile, 'utf-8').trim();
     const daemonUrl = `http://127.0.0.1:${port}`;
     try {

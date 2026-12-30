@@ -55,6 +55,7 @@ import { handleStatePrune, handleStateEvictOrphans } from './tools/state-prune.j
 import { handleStateCompact } from './tools/state-compact.js';
 import { handleStateProjection, invalidateProjection } from './engine/projection.js';
 import { createAutoExporter, drainAndFlush, queueEvolveExports } from './sync/auto-export.js';
+import type { IStorage } from './storage/interface.js';
 import { migrateV1toV2 } from './sync/migrate.js';
 import { DEFERRED_RETRY_MS, DeferredRetry, importAllFlushed, importIfNewer, importPulled, ollamaProbe, resolveConflict } from './sync/import.js';
 import { doubtLine, doubtSuffix } from './verdicts.js';
@@ -275,6 +276,29 @@ async function daemonMain(): Promise<void> {
       return { sync_behind: `${behind} (the bead's text in the database is empty) | fix: write its title and description again` };
     }
     return autoExporter.pendingChunkIds().some((id) => ids.includes(id)) ? { sync_behind: `${behind} | fix: kg sync status names the cause` } : {};
+  }
+
+  /** A bead write that throws after it saved a bead still writes that bead's file, and says so when it cannot. */
+  async function writingBeads<T>(run: (store: IStorage) => Promise<T>): Promise<T> {
+    const written = new Set<string>();
+    const store = new Proxy(storage, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (typeof value !== 'function') return value;
+        return (...args: any[]) => {
+          if (key === 'createChunk') written.add(args[0].id);
+          if (key === 'updateChunk') written.add(args[0]);
+          return value.apply(target, args);
+        };
+      },
+    });
+    try {
+      return await run(store);
+    } catch (e) {
+      const { sync_behind } = await exportBeads([...written]);
+      if (sync_behind && e instanceof Error) e.message += `; ${sync_behind}`;
+      throw e;
+    }
   }
 
   // Spec 6: chunks a previous daemon could not export are still in the database; queue them again.
@@ -616,6 +640,8 @@ async function daemonMain(): Promise<void> {
       }
     }
 
+    autoExporter.retryFailed(); // work that an error left queued is written by the next call, of any kind
+
     // Auto-import sync files before knowledge tool calls; a call that WRITES imports with no cooldown (R2)
     if (MUTATING_METHODS.has(method)) {
       await autoImportIfStale(true);
@@ -814,8 +840,8 @@ async function daemonMain(): Promise<void> {
         // Decision record (durable, dedup-bypassed architectural/design decisions)
         case 'decision_record': {
           onStep('start', `Decision: "${(params.summary || '').slice(0, 50)}"`);
-          const drResult = await recordDecisionWithWork(
-            storage, embedder, linker,
+          const drResult = await writingBeads((store) => recordDecisionWithWork(
+            store, embedder, linker,
             { work: params.work, open_bead: params.open_bead },
             projectName,
             (workTags) => handleDecisionRecord(
@@ -838,7 +864,7 @@ async function daemonMain(): Promise<void> {
               workTags,
             ),
             { dedup: config.dedup.similarityThreshold, autoLinkCeil: config.search.similarityThreshold, meaningFloor: linksSettings(dirname(kgDir!)).meaning_floor },
-          );
+          ));
           const behind = await exportBeads(drResult.opened_bead ? [(await findByRef(storage, drResult.opened_bead))!.id] : []);
           scheduleCacheRegen();
           onStep('complete', `Recorded ${drResult.id}`, { duration_ms: Math.round(performance.now() - t0), id: drResult.id, auto_links: drResult.auto_links.length });
@@ -891,8 +917,8 @@ async function daemonMain(): Promise<void> {
         // kg beads — issue tracker (durable, synced, first-class graph nodes)
         case 'issue_create': {
           onStep('start', `Issue: "${(params.title || '').slice(0, 50)}"`);
-          const icResult = await handleIssueCreate(
-            storage, embedder, linker,
+          const icResult = await writingBeads((store) => handleIssueCreate(
+            store, embedder, linker,
             {
               title: params.title,
               description: params.description,
@@ -908,7 +934,7 @@ async function daemonMain(): Promise<void> {
             config.dedup.similarityThreshold,
             config.search.similarityThreshold, // backward-scan auto-link ceiling
             linksSettings(dirname(kgDir!)).meaning_floor, // links 4.3: beads read alike come back as related_beads
-          );
+          ));
           scheduleCacheRegen();
           onStep('complete', `Created ${icResult.issue_ref}`, { duration_ms: Math.round(performance.now() - t0), id: icResult.id, issue_ref: icResult.issue_ref });
           result = { ...icResult, ...await exportBeads([icResult.id]) }; // durable + synced
@@ -941,7 +967,7 @@ async function daemonMain(): Promise<void> {
         // Step beads (KG decision 6c0e065f): the TODO of an Epic's packet, written by
         // `kg pr todo sync`. Daemon method only, never an MCP tool (an agent edits TODO.md instead).
         case 'issue_steps_sync': {
-          const ssResult = await handleIssueStepsSync(storage, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps });
+          const ssResult = await writingBeads((store) => handleIssueStepsSync(store, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps }));
           if (ssResult.changed_ids.length) scheduleCacheRegen();
           result = { ...ssResult, ...await exportBeads(ssResult.changed_ids) }; // the team's copy and its ready queue
           break;
