@@ -106,7 +106,7 @@ console.error('\n== R-1: a CI proof follows today\'s head ==');
     moveTarget(n, true);
     await resync(n);
     const r = lint(n);
-    assert(!lineOf(text(r), 'tested').length, 'E-3: a CI capture with no headSha is judged by the diff hash only (both)', text(r));
+    assert(!lineOf(text(r), 'tested').length, 'E-3: a CI capture with no headSha is not called tested (both)', text(r));
   } finally { n.cleanup(); }
 }
 
