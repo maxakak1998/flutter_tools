@@ -109,12 +109,14 @@ if (timeline) {
   Object.defineProperty(wrappedTimeout, 'name', { value: 'setTimeout' });
   globalThis.setTimeout = wrappedTimeout;
   let last = realPerfNow();
-  setInterval(() => {
+  const tick = () => {
     const now = realPerfNow();
     const lost = now - last - 100;
     if (lost > 500) log('stall', String(Math.round(lost)), performance.timeOrigin + last + 100);
     last = now;
-  }, 100).unref();
+  };
+  setInterval(tick, 100).unref();
+  process.on('exit', tick); // a process that ends in the first callback after a stall never comes back to the interval
   syncBuiltinESMExports();
 }
 

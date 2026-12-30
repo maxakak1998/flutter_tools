@@ -1,13 +1,14 @@
 #!/usr/bin/env npx tsx
 /**
  * The U5c hang check, alone (Epic knowle-lfi0bfa, R-1): a daemon that answers /health and hangs on /rpc must not keep the commit
- * hook alive: it exits within the read timeout (2 s) plus 1 s of the work call. It was part of pr-hook-test.ts; here it runs in
+ * hook alive: it exits within the read limit (5 s) plus 1 s of the work call. The slow daemon does not switch the check off either
+ * (Epic knowle-i1ijone): after the limit the saved copy of the bead is judged, and an answer within the limit is used. It was part of pr-hook-test.ts; here it runs in
  * seconds, so the load runner can loop it. `runHangCheck(opts)` is the one path of the real check and of its controls: on a failure its
  * `detail` says where the time went. Each control injects one fault on purpose (a reproduction, not a fix) and asserts that the check
  * fails with its cause in `detail`, so a broken failure line fails the controls.
  * Runs the built dist/cli.js: run `npm run build` first. Needs git; no daemon, no Ollama.
  */
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
 import { spawn, spawnSync } from 'child_process';
 import { createServer } from 'http';
 import { join } from 'path';
@@ -26,16 +27,33 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 
 const wall = (): number => performance.timeOrigin + performance.now();
+/** `COMMIT_READ_MS` of src/pr/gate.ts, written out here: a changed limit must be a decision, not a side effect. */
+const READ_LIMIT_MS = 5000;
+const SAVED_COPY = 'the KG daemon did not give the bead in time, so its saved copy was judged | fix: if you just edited the bead, run the commit again; if this line comes back, run kg stop first (the next kg call starts a new daemon)';
+/** The lines the check prints about this commit (kg's own start-up line is no part of the answer). */
+const checkLines = (r: HangResult): string[] => r.stderr.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('[knowledge-graph]'));
+
 const sleep = (ms: number): Promise<void> => new Promise(ok => setTimeout(ok, ms));
 
 /** One fault a control injects; no field = the real check. */
 export interface HangOpts {
+  /** The stand-in daemon answers /rpc with this bead, this many ms late; without it /rpc never answers. */
+  answer?: { afterMs: number; content: string };
   /** The stand-in daemon answers /health this many ms late. */
   healthDelayMs?: number;
   /** A stand-in `git` first on the hook's PATH writes its pid to `marker` and sleeps; the test kills the hook once the marker exists. */
   hangGit?: { dir: string; marker: string };
   /** The stand-in daemon stops the hook (SIGSTOP) when /rpc arrives and continues it this many ms later. */
   lateExitMs?: number;
+}
+
+/**
+ * The hook's own wait in ms: from its first question to the daemon to its exit, without the stretches in which its process did not run
+ * (the `stall` events: a busy machine once held it for 3,473 ms, which is no wait of the hook).
+ */
+function ownWait(from: number, exitAt: number, timeline: TimelineEvent[]): number {
+  const stalled = timeline.filter(e => e.kind === 'stall' && e.at >= from).reduce((sum, e) => sum + Number(e.rest), 0);
+  return exitAt - from - stalled;
 }
 
 export interface HangResult {
@@ -51,6 +69,8 @@ export interface HangResult {
   spawnedAt: number;
   endedAt: number;
   timeline: TimelineEvent[];
+  /** The hook's own wait in ms (`ownWait`), counted from /health. */
+  waited: number;
 }
 
 /** The commit hook over a staged code change, against a stand-in daemon that answers /health and hangs on /rpc. */
@@ -69,7 +89,11 @@ async function runHangCheck(n: GoodPacket, name: string, opts: HangOpts = {}): P
       const answer = (): void => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ status: 'ok', project_id: 'fixture' })); };
       if (opts.healthDelayMs) setTimeout(answer, opts.healthDelayMs); else answer();
     } else {
-      receivedAt = wall(); // /rpc never answers
+      receivedAt = wall(); // /rpc never answers, unless the case gives an answer
+      if (opts.answer) {
+        const { afterMs, content } = opts.answer;
+        setTimeout(() => res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { issue: { content, version: 1, source: '', modules: [] } } })), afterMs);
+      }
       if (opts.lateExitMs && child?.pid) {
         const pid = child.pid;
         try { process.kill(pid, 'SIGSTOP'); } catch { /* already gone */ }
@@ -102,10 +126,20 @@ async function runHangCheck(n: GoodPacket, name: string, opts: HangOpts = {}): P
   srv.closeAllConnections(); srv.close(); unlinkSync(join(n.kgDir, 'daemon.port'));
   const verdict = judgeClock({ killed, clockFile, pid: child.pid!, receivedAt });
   const clock = readClock(clockFile);
-  const waited = clock && receivedAt !== undefined ? clock.exitAt - receivedAt : Infinity;
   const timeline = readTimeline(timelineFile);
+  const waited = clock && healthAt !== undefined ? ownWait(healthAt, clock.exitAt, timeline) : Infinity;
   const detail = hangLine({ spawnedAt, healthAt, receivedAt, killedAtMs: killed ? killedAt - spawnedAt : undefined, exitAt: clock?.exitAt, code, stderr, timeline, children, verdict });
-  return { pass: verdict === null && waited < 3000, detail, killed, code, stderr, healthAt, receivedAt, spawnedAt, endedAt: wall(), timeline };
+  const asked = (path: string): number => timeline.filter(e => e.kind === 'fetch' && e.rest === `start ${path}`).length;
+  // each question goes out at most once: a second wait for the daemon would hide in the stretches `ownWait` leaves out
+  return { pass: verdict === null && waited < READ_LIMIT_MS + 1000 && asked('/health') === 1 && asked('/rpc') === 1, detail, killed, code, stderr, healthAt, receivedAt, spawnedAt, endedAt: wall(), timeline, waited };
+}
+
+/** The saved copy of the packet's bead: its file in the sync folder. */
+function beadFile(n: GoodPacket): string {
+  const dir = join(n.kgDir, 'sync', 'chunks');
+  const name = readdirSync(dir).find(f => f.endsWith('.json') && JSON.parse(readFileSync(join(dir, f), 'utf-8')).issue_ref === n.beadRef);
+  if (!name) throw new Error(`no saved copy of ${n.beadRef}`);
+  return join(dir, name);
 }
 
 /** Polls `ps` every 50 ms until the pid is gone or a zombie; the hang guard is HOOK_KILL_MS. */
@@ -119,62 +153,112 @@ async function waitGone(pid: number): Promise<{ gone: boolean; state: string }> 
   }
 }
 
-async function main(): Promise<void> {
+/** Edits the output contract, so its review no longer belongs to its text; the returned call puts the reviewed text back. */
+function editContract(n: GoodPacket): () => void {
+  const contract = join(n.dir, 'OUTPUT.md');
+  const reviewed = readFileSync(contract, 'utf-8');
+  writeFileSync(contract, reviewed.replace(/^(- .*)$/m, '$1 Changed after its review.'));
+  return () => writeFileSync(contract, reviewed);
+}
+
+async function inOrder(n: GoodPacket): Promise<void> {
+  console.error('U5c: the daemon hangs, the packet is in order: the commit goes through within the read limit');
+  const real = await runHangCheck(n, 'real');
+  assert(real.pass, `U5c: the hook exits within the read limit when the daemon hangs (exit ${real.code})`, real.detail);
+  assert(real.code === 0 && checkLines(real).length === 0, 'AC-4: a packet in order passes on the saved copy, without a line', real.stderr);
+  assert(real.timeline.some(e => `${e.kind} ${e.rest}` === `timer set ${READ_LIMIT_MS}`), `the read limit is ${READ_LIMIT_MS} ms`, real.detail);
+
+  console.error('the daemon answers the bead after 3 s: its answer is judged, not the saved copy');
+  const slow = await runHangCheck(n, 'slow', { answer: { afterMs: 3000, content: 'Another text\n\nThe daemon knows a newer text than the saved copy.' } });
+  assert(slow.code === 2 && /P1|P2|P3/.test(slow.stderr) && !slow.stderr.includes('saved copy'), "AC-3: the daemon's newer text is judged and no saved copy is named", `${slow.stderr} | ${slow.detail}`);
+}
+
+async function contractEdited(n: GoodPacket): Promise<void> {
+  console.error('the output contract has no current review: stopped, whether the daemon answers or hangs');
+  editContract(n);
+  const answered = await runHangCheck(n, 'answered', { answer: { afterMs: 0, content: JSON.parse(readFileSync(beadFile(n), 'utf-8')).content } });
+  const hung = await runHangCheck(n, 'hung', { healthDelayMs: 1500 }); // the 1.5 s count into the one read limit
+  const deaf = await runHangCheck(n, 'deaf', { healthDelayMs: 2500 });
+  const reason = checkLines(answered);
+  assert(answered.code === 2 && reason.length > 0 && !answered.stderr.includes('saved copy'), 'the daemon answers: the commit is stopped', `${answered.stderr} | ${answered.detail}`);
+  assert(hung.pass, 'AC-4: the wait for /health and for the bead share one limit', hung.detail);
+  assert(hung.code === 2 && reason.every(l => hung.stderr.includes(l)) && hung.stderr.includes(SAVED_COPY), 'AC-5: the daemon hangs: stopped with the same lines and the line about the saved copy', `${hung.stderr} | ${hung.detail}`);
+
+  assert(deaf.code === 2 && deaf.receivedAt === undefined && reason.every(l => deaf.stderr.includes(l)) && deaf.stderr.includes(SAVED_COPY), 'AC-5: the daemon does not even answer /health: the same lines, and the line about the saved copy', `${deaf.stderr} | ${deaf.detail}`);
+}
+
+async function noSavedCopy(n: GoodPacket): Promise<void> {
+  console.error('no saved copy of the bead: the Epic is not judged, the other files are');
+  unlinkSync(beadFile(n));
+  const restore = editContract(n);
+  const noneDeaf = await runHangCheck(n, 'none-deaf', { healthDelayMs: 2500 });
+  const noneStopped = await runHangCheck(n, 'none-stopped');
+  restore();
+  const none = await runHangCheck(n, 'none');
+  const deafNone = await runHangCheck(n, 'deaf-none', { healthDelayMs: 2500 });
+  assert(noneStopped.code === 2 && noneStopped.stderr.includes('output contract') && !noneStopped.stderr.includes('saved copy'), 'AC-6: the contract still stops the commit, no line about a saved copy', `${noneStopped.stderr} | ${noneStopped.detail}`);
+  assert(noneDeaf.code === 2 && noneDeaf.receivedAt === undefined && noneDeaf.stderr.includes('output contract') && !noneDeaf.stderr.includes('saved copy'), 'AC-6: the same when the daemon does not even answer /health', `${noneDeaf.stderr} | ${noneDeaf.detail}`);
+  const only = `kg-pr-gate: not gated: commit: the bead ${n.beadRef} cannot be read, so its Epic is not judged`;
+  for (const [r, what] of [[none, ''], [deafNone, ', the same when the daemon does not even answer /health']] as const) {
+    assert(r.code === 0 && checkLines(r).join('\n') === only, `AC-6: with the other files in order the commit goes through with the one line that the Epic is not judged${what}`, `${r.stderr} | ${r.detail}`);
+  }
+}
+
+async function controls(n: GoodPacket): Promise<void> {
+  console.error('control: /health answered 2,500 ms late (longer than its own 2 s limit, so the hook never asks for the bead)');
+  const h = await runHangCheck(n, 'health', { healthDelayMs: 2500 });
+  console.error(`  line: ${h.detail}`);
+  assert(!h.pass && h.code === 0 && checkLines(h).length === 0 && h.healthAt !== undefined && h.receivedAt === undefined && h.waited < READ_LIMIT_MS + 1000, 'health control: the check fails: exit 0, /health received, /rpc never; the own wait stays under the limit', `${h.detail} | code ${h.code} | ${h.stderr.trim()}`);
+  assert(h.detail.includes('work never') && h.detail.includes('exit 0 at'), 'health control: the failure line names work never and the exit', h.detail);
+  // the base of every time in the line: ms after the test spawned the hook. The preload holds the hook back 3,000 ms before any KG code loads,
+  // so /health cannot arrive before 3,000 ms; it cannot arrive after the run ended. A raw wall-clock or a hook-clock base is far outside this window.
+  const healthMs = Number(/health (\d+)/.exec(h.detail)?.[1]);
+  const ranMs = h.endedAt - h.spawnedAt;
+  assert(h.healthAt !== undefined && Math.abs(healthMs - (h.healthAt - h.spawnedAt)) <= 1 && healthMs >= 3000 && healthMs <= ranMs, `health control: the times in the line are ms after the spawn (health ${healthMs} is at least 3,000, the preload delay, and at most the run's ${Math.round(ranMs)})`, h.detail);
+  // the timeline uses the same zero point: its /health fetch starts before the stand-in sees the request, and every event lies between the spawn and the exit
+  const exitMs = Number(/exit 0 at (\d+)/.exec(h.detail)?.[1]);
+  const fetched = h.timeline.find(x => /^fetch start \/health/.test(`${x.kind} ${x.rest}`));
+  const fetchMs = fetched ? fetched.at - h.spawnedAt : NaN;
+  assert(fetchMs >= 3000 && fetchMs <= healthMs + 1 && h.timeline.every(e => e.at - h.spawnedAt >= 0 && e.at - h.spawnedAt <= exitMs + 1), `health control: the timeline shares the zero point (the /health fetch at ${Math.round(fetchMs)} is between 3,000 and the stand-in's ${healthMs}; every event is before the exit at ${exitMs})`, h.detail);
+
+  console.error('control: a hung git first on PATH (a reproduction; the test kills the hook once the stand-in git has started)');
+  const dir = join(n.home, 'hang-bin');
+  const marker = join(n.home, 'hang-git.marker');
+  writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$1" in --version) exit 0;; esac\necho $$ > "${marker}.tmp"\nmv "${marker}.tmp" "${marker}"\nexec sleep 60\n`);
+  if (existsSync(marker)) unlinkSync(marker);
+  const k = await runHangCheck(n, 'kill', { hangGit: { dir, marker } });
+  console.error(`  line: ${k.detail}`);
+  const pid = existsSync(marker) ? Number(readFileSync(marker, 'utf-8').trim()) : 0;
+  let gone = { gone: true, state: 'no pid' };
+  if (pid) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } gone = await waitGone(pid); }
+  assert(!k.pass && k.killed && pid > 0, 'kill control: the check fails, the hook was killed, the stand-in git left its pid', `${k.detail} | pid ${pid}`);
+  assert(new RegExp(`\\b${pid}\\b`).test(k.detail), "kill control: the failure line lists the stand-in git's pid among the hook's live children", k.detail);
+  const last = k.detail.match(/last event: ([^|]*)/)?.[1] ?? '';
+  assert(/^spawn start git\b/.test(last), 'kill control: the last timeline event is a git spawn with no end', k.detail);
+  assert(new RegExp(`\\b${pid} (?:\\d+-)?(?:\\d+:)?\\d+:\\d+ sleep\\b`).test(k.detail), "kill control: the listed child has its age (ps etime) and its command (the stand-in git is `sleep` after its exec)", k.detail);
+  assert(gone.gone, `kill control: the stand-in git (pid ${pid}) is gone or a zombie (last state "${gone.state}")`);
+
+  console.error('control: the hook stopped for 6,500 ms after the work call (a machine that does not run it)');
+  const l = await runHangCheck(n, 'late', { lateExitMs: 6500 });
+  console.error(`  line: ${l.detail}`);
+  const m = /work (\d+), exit 0 at (\d+)/.exec(l.detail);
+  assert(l.pass && !!m && Number(m[2]) - Number(m[1]) >= 6500 && /stall \d{4}/.test(l.detail), 'late-exit control: the stop is no wait of the hook; the line shows the work call, the stall and the late exit', l.detail);
+  assert(ownWait(1000, 7500, []) === 6500 && ownWait(1000, 7500, [{ at: 2000, kind: 'stall', rest: '3000' }, { at: 500, kind: 'stall', rest: '900' }]) === 3500, 'late-exit control: the same exit without a stall is a wait over the limit; a stall before the first question does not count');
+}
+
+/** Runs one group on its own copy of the packet; the groups run side by side. */
+async function onCopy(group: (n: GoodPacket) => Promise<void>): Promise<void> {
   const n = await makeGoodPacketCopy({ prefix: 'kg-hang-' });
   try {
     // the setup of the old check: the gate is required here, the branch is pushed and checked out, a code file is staged
     writeFileSync(join(n.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
     gitc(n.root, 'push', '-q', '-u', 'origin', n.branch);
-
-    console.error('U5c: the hook exits within the read timeout when the daemon hangs');
-    const real = await runHangCheck(n, 'real');
-    assert(real.pass, `U5c: the hook exits within the read timeout when the daemon hangs (exit ${real.code})`, real.detail);
-
-    console.error('control: /health answered 2,500 ms late (a reproduction of the read limit running out before /rpc)');
-    const h = await runHangCheck(n, 'health', { healthDelayMs: 2500 });
-    console.error(`  line: ${h.detail}`);
-    const line = 'kg-pr-gate: not gated: commit: reading the packet took too long';
-    assert(!h.pass && h.code === 0 && h.stderr.includes(line) && h.healthAt !== undefined && h.receivedAt === undefined, 'health control: the check fails: exit 0, the read limit line, /health received, /rpc never', `${h.detail} | code ${h.code} | ${h.stderr.trim()}`);
-    assert(h.detail.includes('work never') && h.detail.includes('exit 0 at') && h.detail.includes(line), 'health control: the failure line names work never, the exit and the hook line', h.detail);
-    // the base of every time in the line: ms after the test spawned the hook. The preload holds the hook back 3,000 ms before any KG code loads,
-    // so /health cannot arrive before 3,000 ms; it cannot arrive after the run ended. A raw wall-clock or a hook-clock base is far outside this window.
-    const healthMs = Number(/health (\d+)/.exec(h.detail)?.[1]);
-    const ranMs = h.endedAt - h.spawnedAt;
-    assert(h.healthAt !== undefined && Math.abs(healthMs - (h.healthAt - h.spawnedAt)) <= 1 && healthMs >= 3000 && healthMs <= ranMs, `health control: the times in the line are ms after the spawn (health ${healthMs} is at least 3,000, the preload delay, and at most the run's ${Math.round(ranMs)})`, h.detail);
-    // the timeline uses the same zero point: its /health fetch starts before the stand-in sees the request, every event lies between the spawn and the exit,
-    // and the 2000 ms timer fired at least 2000 ms (1 ms for timer rounding) after it was set.
-    const exitMs = Number(/exit 0 at (\d+)/.exec(h.detail)?.[1]);
-    const rel = (re: RegExp): number => { const e = h.timeline.find(x => re.test(`${x.kind} ${x.rest}`)); return e ? e.at - h.spawnedAt : NaN; };
-    const fetchMs = rel(/^fetch start \/health/);
-    const setMs = rel(/^timer set 2000/);
-    const firedMs = rel(/^timer fired 2000/);
-    assert(fetchMs >= 3000 && fetchMs <= healthMs + 1 && h.timeline.every(e => e.at - h.spawnedAt >= 0 && e.at - h.spawnedAt <= exitMs + 1) && firedMs - setMs >= 1999 && exitMs >= firedMs - 1, `health control: the timeline shares the zero point (the /health fetch at ${Math.round(fetchMs)} is between 3,000 and the stand-in's ${healthMs}; the 2000 ms timer ran ${Math.round(firedMs - setMs)}; every event is before the exit at ${exitMs})`, h.detail);
-    const tl = h.timeline.map(e => `${e.kind} ${e.rest}`);
-    assert(tl.includes('timer set 2000') && tl.includes('timer fired 2000') && tl.some(t => t.startsWith('fetch start /health')), 'health control: the timeline holds the 2000 ms timer set and fired and the /health fetch', tl.join(' | '));
-
-    console.error('control: a hung git first on PATH (a reproduction; the test kills the hook once the stand-in git has started)');
-    const dir = join(n.home, 'hang-bin');
-    const marker = join(n.home, 'hang-git.marker');
-    writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$1" in --version) exit 0;; esac\necho $$ > "${marker}.tmp"\nmv "${marker}.tmp" "${marker}"\nexec sleep 60\n`);
-    if (existsSync(marker)) unlinkSync(marker);
-    const k = await runHangCheck(n, 'kill', { hangGit: { dir, marker } });
-    console.error(`  line: ${k.detail}`);
-    const pid = existsSync(marker) ? Number(readFileSync(marker, 'utf-8').trim()) : 0;
-    let gone = { gone: true, state: 'no pid' };
-    if (pid) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } gone = await waitGone(pid); }
-    assert(!k.pass && k.killed && pid > 0, 'kill control: the check fails, the hook was killed, the stand-in git left its pid', `${k.detail} | pid ${pid}`);
-    assert(new RegExp(`\\b${pid}\\b`).test(k.detail), "kill control: the failure line lists the stand-in git's pid among the hook's live children", k.detail);
-    const last = k.detail.match(/last event: ([^|]*)/)?.[1] ?? '';
-    assert(/^spawn start git\b/.test(last), 'kill control: the last timeline event is a git spawn with no end', k.detail);
-    assert(new RegExp(`\\b${pid} (?:\\d+-)?(?:\\d+:)?\\d+:\\d+ sleep\\b`).test(k.detail), "kill control: the listed child has its age (ps etime) and its command (the stand-in git is `sleep` after its exec)", k.detail);
-    assert(gone.gone, `kill control: the stand-in git (pid ${pid}) is gone or a zombie (last state "${gone.state}")`);
-
-    console.error('control: the hook stopped for 3,500 ms after the work call (a reproduction of a late exit)');
-    const l = await runHangCheck(n, 'late', { lateExitMs: 3500 });
-    console.error(`  line: ${l.detail}`);
-    const m = /work (\d+), exit 0 at (\d+)/.exec(l.detail);
-    assert(!l.pass && !!m && Number(m[2]) - Number(m[1]) >= 3500, 'late-exit control: the check fails and the line shows the work call and an exit at least 3,500 ms after it', l.detail);
+    await group(n);
   } finally { n.cleanup(); }
+}
+
+async function main(): Promise<void> {
+  await Promise.all([inOrder, contractEdited, noSavedCopy, controls].map(onCopy));
 }
 
 main().then(() => {
