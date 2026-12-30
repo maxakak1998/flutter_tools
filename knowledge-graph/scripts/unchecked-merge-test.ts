@@ -76,6 +76,7 @@ async function partMerge(): Promise<void> {
     'glab api projects/:id/merge_requests/23/merge', // no method: a read
     'glab api projects/:id/merge_requests/23', 'gh api repos/acme/app/pulls/23/merge', // GitHub answers whether it is merged
     'glab api -X PUT projects/:id/merge_requests/23 -f description=x', 'glab api -X PUT projects/:id/merge_requests/23/rebase', 'glab api -X PUT projects/:id/merge_requests/23/notes/4/merge',
+    'glab api -X PUT "projects/:id/merge_requests/23?target_branch=release/merge"', 'glab api -X PUT "projects/:id/merge_requests/23?target_branch=$B/merge"', 'gh api -X PUT "repos/acme/app/x?y=/pulls/23/merge"',
     'glab api -X POST projects/:id/merge_requests/23/cancel_merge_when_pipeline_succeeds',
     'gh api -X PUT repos/acme/app/pulls/23/update-branch', 'gh api -X PUT repos/acme/app/pulls/23/merge --help',
     'gh api -X PUT "$URL/merge"', // E-3: the whole address in a variable
@@ -116,8 +117,10 @@ async function partMerge(): Promise<void> {
         assert(a.code === 2 && a.lines.join('\n') === want.lines.join('\n'), `R-2: a full address is judged, whatever stands behind -R: ${c}`, a.lines.join('\n'));
       }
       const far = url.replace('acme/app', 'acme/other');
-      const away = await decide(g, url === GL ? `glab mr merge ${far} -R acme/app` : `gh pr merge ${far} -R acme/app`);
-      assert(away.code === 0 && away.lines.length === 1 && away.lines[0] === `kg-pr-gate: not gated: ${far} is not this repository's origin`, 'R-3: the full address of another project is not judged here, whatever stands behind -R', away.lines.join('\n'));
+      for (const name of ['acme/app', 'acme/third', '$R', '7']) {
+      const away = await decide(g, url === GL ? `glab mr merge ${far} -R ${name}` : `gh pr merge ${far} -R ${name}`);
+      assert(away.code === 0 && away.lines.length === 1 && away.lines[0] === `kg-pr-gate: not gated: ${far} is not this repository's origin`, `R-3: the full address of another project is not judged here, with -R ${name}`, away.lines.join('\n'));
+      }
       gitc(g.root, 'remote', 'rename', 'origin', 'elsewhere');
       for (const [project, c] of unclear) {
         const bare = await decide(g, c);
@@ -249,6 +252,9 @@ async function partProof(part: 'result' | 'question'): Promise<void> {
         assert(!show().split('\n').includes('EV-2 pass') && show().includes(` failed: ${reason}: `), `R-8: ${name}: the row is not proven`, show());
         const re = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
         assert(text(re).includes(`EV-2 CI run: needs a CI run of ${head.slice(0, 7)}`) && text(re).includes('--json headSha,conclusion') && text(re).includes(`kg change evidence retire ${x.rec.id} --reason TEXT`), `R-8: ${name}: rerun lists it with the question to ask`, text(re));
+        g.kg(['change', 'evidence', 'sync', '--packet', g.id]);
+        const lint = text(g.kg(['change', 'lint', '--complete', '--packet', g.id]));
+        assert(lint.split('\n').some(l => l.includes('EV-2') && l.includes('names no commit')), `E-4: ${name}: the complete lint names it`, lint);
         retire(x.rec.id);
       }
       const green = record(`{"conclusion":"success","headSha":"${head}"}`, 0, view('headSha,conclusion'));
@@ -282,9 +288,9 @@ async function partProof(part: 'result' | 'question'): Promise<void> {
     retire(plain.rec.id);
     const red = record('', 0, ['make', 'no-such-target'], ['--old-code']);
     const env0 = red.rec;
-    for (const c of ['env A=b gh run view 12', 'gh run view abc', 'gh run watch 12 --exit-status', 'gh pr checks 23', 'nice -n 10 gh api repos/a/b/actions/runs/12', 'timeout 30s /opt/bin/gh run list', 'env -u GH_TOKEN gh pr checks 23', 'env -C /tmp -- A=b gh pr checks 23', 'env -S "gh pr checks 23"', 'env -i "-Sgh pr" checks 23', 'env "--split-string=A=b gh pr checks" 23', 'timeout -s KILL 60 gh run list', 'timeout --signal=KILL -k 5 60 nice gh run list', 'time -p gh run list', 'caffeinate -t 60 glab ci status', 'glab ci status', 'glab api projects/1/pipelines/2'])
+    for (const c of ['env A=b gh run view 12', 'gh run view abc', 'gh run watch 12 --exit-status', 'gh pr checks 23', 'nice -n 10 gh api repos/a/b/actions/runs/12', 'timeout 30s /opt/bin/gh run list', 'env -u GH_TOKEN gh pr checks 23', 'env -C /tmp -- A=b gh pr checks 23', 'env -S "gh pr checks 23"', 'env -iu GH_TOKEN gh pr checks 23', 'env -iS "gh pr" checks 23', 'env -uGH_TOKEN gh pr checks 23', 'timeout -vs KILL 60 gh run list', 'nice -n10 gh run list', 'env -i "-Sgh pr" checks 23', 'env "--split-string=A=b gh pr checks" 23', 'timeout -s KILL 60 gh run list', 'timeout --signal=KILL -k 5 60 nice gh run list', 'time -p gh run list', 'caffeinate -t 60 glab ci status', 'glab ci status', 'glab api projects/1/pipelines/2'])
       assert(proofState({ ...env0, command: c } as RunRecord, null).state === 'failed', `R-9: no old-code proof: ${c}`);
-    for (const c of ['npx tsx scripts/gh-test.ts', 'npx tsx scripts/a-test.ts gh', 'grep -q gh docs/cli.md', 'env A=gh make gate', 'make gh', 'env -u gh make gate', 'timeout -s KILL 60 npx tsx a.ts gh', 'nice -n 5 make gh'])
+    for (const c of ['npx tsx scripts/gh-test.ts', 'npx tsx scripts/a-test.ts gh', 'grep -q gh docs/cli.md', 'env A=gh make gate', 'make gh', 'env -u gh make gate', 'env -iu gh make gate', 'env -ugh make gate', 'timeout -s KILL 60 npx tsx a.ts gh', 'nice -n 5 make gh'])
       assert(proofState({ ...env0, command: c } as RunRecord, null).state === 'ok', `R-9: still an old-code proof: ${c}`);
     assert(red.rec.exit_code > 0 && proofState(red.rec, null).state === 'ok', 'R-9: a failing test run counts as before', JSON.stringify(red.rec));
   } finally { g.cleanup(); }

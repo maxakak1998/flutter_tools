@@ -244,6 +244,11 @@ function canonicalCommand(words: string[]): string[] {
 export const unclearProject = (repo: string): boolean => EXPANDED.test(repo) || /^\d+$|(^|\/)[:{]/.test(repo);
 /** A text the shell fills in: a variable or a command substitution. */
 const EXPANDED = /[$`]/;
+/** `text` without its shell expansions, the inner ones first. */
+function withoutExpansions(text: string): string {
+  const less = text.replace(/`[^`]*`|\$\{[^{}]*\}|\$\([^()]*\)|\$\w+/g, '');
+  return less === text ? text : withoutExpansions(less);
+}
 
 /** A project name of an api path; one that cannot be decoded is taken as written. */
 function decoded(name: string): string { try { return decodeURIComponent(name); } catch { return name; } }
@@ -306,7 +311,7 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (fieldValues(words).length || flag(API_VALUE_FLAGS, '--input', '--form') !== null ? 'POST' : 'GET')).toUpperCase();
     if (method === 'PUT') { // the merge address of a change, found by its fixed words: what stands between them can be a shell expansion with a slash or a `?` of its own
       const m = (w0 === 'glab' ? /(?:^|\/)projects\/([\s\S]+?)\/merge_requests\/([\s\S]+?)\/merge\/*(?:\?|$)/ : /(?:^|\/)repos\/([\s\S]+?)\/pulls\/([\s\S]+?)\/merge\/*(?:\?|$)/).exec(positionals(words, 2, API_VALUE_FLAGS)[0] ?? '');
-      if (!m || (m[2].includes('/') && !EXPANDED.test(m[2]))) return null;
+      if (!m || withoutExpansions(m[1]).includes('?') || /[/?]/.test(withoutExpansions(m[2]))) return null; // a slash or a `?` of the address itself: another address
       const project = EXPANDED.test(m[1]) ? m[1] : decoded(m[1]);
       const own = (w0 === 'glab' ? /^:(id|fullpath|namespace\/:repo)$/ : /^(\{owner\}|:owner)\/(\{repo\}|:repo)$/).test(project); // placeholders alone: the folder's
       const isRef = /^\d+$/.test(m[2]); // any other word is read as the merge command reads it: a branch name

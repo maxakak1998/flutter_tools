@@ -180,9 +180,19 @@ export function ciRunNumber(command: string | undefined): string | null {
 
 /** Programs that only start another one, each with its options that take the next word as their value. */
 const STARTERS: Record<string, string[]> = {
-  env: ['-u', '--unset', '-C', '--chdir'], nice: ['-n', '--adjustment'], nohup: [], command: [],
+  env: ['-u', '--unset', '-C', '--chdir', '-S', '--split-string'], nice: ['-n', '--adjustment'], nohup: [], command: [],
   time: ['-o', '--output', '-f', '--format'], timeout: ['-s', '--signal', '-k', '--kill-after'], caffeinate: ['-t', '-w'],
 };
+
+/** The first option of `options` in the word `w` (`--name`, `--name=v`, `-n`, `-nv`, or behind other short ones: `-in`); `value` is undefined when it is the next word. */
+function valueOption(w: string, options: string[]): { name: string; value?: string } | null {
+  if (w.startsWith('--')) {
+    const [name, ...rest] = w.split('=');
+    return options.includes(name) ? { name, value: rest.length ? rest.join('=') : undefined } : null;
+  }
+  for (let k = 1; k < w.length; k++) if (options.includes(`-${w[k]}`)) return { name: `-${w[k]}`, value: w.slice(k + 1) || undefined };
+  return null;
+}
 
 /** The program a command runs: what stands behind the assignments and the starters with their options (`timeout` also takes a duration). */
 function programOf(words: string[]): string {
@@ -194,9 +204,9 @@ function programOf(words: string[]): string {
     let i = 1;
     while (i < w.length && w[i].startsWith('-')) {
       if (w[i] === '--') { i++; break; }
-      const split = name === 'env' ? /^(?:-S|--split-string(?:=|$))([\s\S]*)$/.exec(w[i]) : null; // its value is the start of a command
-      if (split) return programOf([...(split[1] || w[i + 1] || '').trim().split(/\s+/), ...w.slice(split[1] ? i + 1 : i + 2)]);
-      i += STARTERS[name].includes(w[i]) ? 2 : 1;
+      const o = valueOption(w[i], STARTERS[name]);
+      if (o && /^(-S|--split-string)$/.test(o.name)) return programOf([...(o.value ?? w[i + 1] ?? '').trim().split(/\s+/), ...w.slice(o.value === undefined ? i + 2 : i + 1)]); // its value is the start of a command
+      i += o && o.value === undefined ? 2 : 1;
     }
     w = w.slice(name === 'timeout' ? i + 1 : i);
   }
