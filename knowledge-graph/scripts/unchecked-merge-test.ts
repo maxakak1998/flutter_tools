@@ -67,13 +67,15 @@ async function partMerge(): Promise<void> {
   reads('gh api -X PUT https://api.github.com/repos/acme/app/pulls/23/merge', '23', 'acme/app');
   reads('if true; then r=$(glab api -X PUT projects/:id/merge_requests/23/merge | cat); fi', '23', null);
   reads('gh api -X PUT repos/{owner}/{repo}/pulls/$N/merge', null, null, '$N');
+  reads('glab api -X PUT "projects/:id/merge_requests/${N:?}/merge?squash=true"', null, null, '${N:?}');
+  reads('glab api -X PUT "projects/:id/merge_requests/$(cat /tmp/n)/merge"', null, null, '$(cat /tmp/n)');
   reads('glab api -X PUT projects/:namespace%2F:repo/merge_requests/23/merge', '23', null);
   for (const [address, project] of [['repos/acme/{repo}', 'acme/{repo}'], ['repos/{owner}/other', '{owner}/other'], ['repos/$R', '$R'], ['repos/$O/$R', '$O/$R']]) reads(`gh api -X PUT ${address}/pulls/23/merge`, '23', project);
-  for (const [address, project] of [['projects/acme%2F:repo', 'acme/:repo'], ['projects/:group%2Fapp', ':group/app'], ['projects/$PID', '$PID']]) reads(`glab api -X PUT ${address}/merge_requests/23/merge`, '23', project);
+  for (const [address, project] of [['projects/acme%2F:repo', 'acme/:repo'], ['projects/:group%2Fapp', ':group/app'], ['projects/$PID', '$PID'], ['projects/${P//\\//%2F}', '${P////%2F}'], ['projects/$(echo acme/app | jq -sRr @uri)', '$(echo acme/app | jq -sRr @uri)'], ['projects/`x y/z`', '`x y/z`']]) reads(`glab api -X PUT "${address}/merge_requests/23/merge"`, '23', project);
   for (const c of [
     'glab api projects/:id/merge_requests/23/merge', // no method: a read
     'glab api projects/:id/merge_requests/23', 'gh api repos/acme/app/pulls/23/merge', // GitHub answers whether it is merged
-    'glab api -X PUT projects/:id/merge_requests/23 -f description=x', 'glab api -X PUT projects/:id/merge_requests/23/rebase',
+    'glab api -X PUT projects/:id/merge_requests/23 -f description=x', 'glab api -X PUT projects/:id/merge_requests/23/rebase', 'glab api -X PUT projects/:id/merge_requests/23/notes/4/merge',
     'glab api -X POST projects/:id/merge_requests/23/cancel_merge_when_pipeline_succeeds',
     'gh api -X PUT repos/acme/app/pulls/23/update-branch', 'gh api -X PUT repos/acme/app/pulls/23/merge --help',
     'gh api -X PUT "$URL/merge"', // E-3: the whole address in a variable
@@ -101,16 +103,26 @@ async function partMerge(): Promise<void> {
       assert(skip.code === 0 && readPacket(g.dir).gate_bypass.at(-1)?.reason === 'test skip', 'E-2: a skip with a reason passes and is recorded in the packet', skip.lines.join('\n'));
       const o = await decide(g, other);
       assert(o.code === 0 && o.lines.length === 1 && o.lines[0] === "kg-pr-gate: not gated: acme/other is not this repository's origin", `R-3: another project is not judged here: ${other}`, o.lines.join('\n'));
-      const unclear = url === GL ? [['7', 'glab api -X PUT projects/7/merge_requests/23/merge'], ['7', 'glab api -X PUT projects/7/merge_requests/$N/merge'], ['7', 'glab mr merge 23 -R 7'], ['acme/:repo', 'glab api -X PUT projects/acme%2F:repo/merge_requests/23/merge'], ['$PID', 'glab api -X PUT projects/$PID/merge_requests/23/merge']]
+      const unclear = url === GL ? [['7', 'glab api -X PUT projects/7/merge_requests/23/merge'], ['7', 'glab api -X PUT projects/7/merge_requests/$N/merge'], ['7', 'glab mr merge 23 -R 7'], ['acme/:repo', 'glab api -X PUT projects/acme%2F:repo/merge_requests/23/merge'], ['$PID', 'glab api -X PUT projects/$PID/merge_requests/23/merge'], ['${P////%2F}', 'glab api -X PUT "projects/${P//\\//%2F}/merge_requests/23/merge"']]
         : [['acme/{repo}', 'gh api -X PUT repos/acme/{repo}/pulls/23/merge'], ['{owner}/other', 'gh api -X PUT repos/{owner}/other/pulls/23/merge'], ['$R', 'gh api -X PUT repos/$R/pulls/23/merge']];
       for (const [project, c] of unclear) {
         const n = await decide(g, c);
         const form = url === GL ? ':fullpath' : '{owner}/{repo}';
         assert(n.code === 0 && n.lines.length === 1 && n.lines[0] === `kg-pr-gate: not gated: kg cannot tell which project ${project} is | fix: write the project's full name, or in an api address only the placeholder ${form}, then the command is checked`, `R-3: a project kg cannot tell runs with a line that names the checked forms: ${c}`, n.lines.join('\n'));
       }
+      // the address of the change names the project, whatever -R or GH_REPO holds
+      for (const c of url === GL ? [`glab mr merge ${GL} -R $R`, `glab mr merge ${GL} -R 7`, `glab mr merge ${GL} -R acme/other`, `glab mr update ${GL} --ready -R $R`] : [`GH_REPO=$R gh pr merge ${GH}`, `gh pr merge ${GH} -R $R`, `gh pr merge ${GH} -R acme/other`, `GH_REPO=acme/other gh pr merge ${GH}`, `gh pr ready ${GH} -R $R`]) {
+        const a = await decide(g, c);
+        assert(a.code === 2 && a.lines.join('\n') === want.lines.join('\n'), `R-2: a full address is judged, whatever stands behind -R: ${c}`, a.lines.join('\n'));
+      }
+      const far = url.replace('acme/app', 'acme/other');
+      const away = await decide(g, url === GL ? `glab mr merge ${far} -R acme/app` : `gh pr merge ${far} -R acme/app`);
+      assert(away.code === 0 && away.lines.length === 1 && away.lines[0] === `kg-pr-gate: not gated: ${far} is not this repository's origin`, 'R-3: the full address of another project is not judged here, whatever stands behind -R', away.lines.join('\n'));
       gitc(g.root, 'remote', 'rename', 'origin', 'elsewhere');
-      const bare = await decide(g, unclear[0][1]);
-      assert(bare.code === 0 && bare.lines.length === 1 && bare.lines[0].includes(`kg cannot tell which project ${unclear[0][0]} is`), `R-3: the same without a pull-request remote: ${unclear[0][1]}`, bare.lines.join('\n'));
+      for (const [project, c] of unclear) {
+        const bare = await decide(g, c);
+        assert(bare.code === 0 && bare.lines.length === 1 && bare.lines[0].includes(`kg cannot tell which project ${project} is`), `R-3: the same without a pull-request remote: ${c}`, bare.lines.join('\n'));
+      }
       gitc(g.root, 'remote', 'rename', 'elsewhere', 'origin');
       for (const c of ['glab api projects/7/merge_requests/110', 'gh api repos/acme/app/pulls/23/merge']) { const r = await decide(g, c); assert(r.code === 0 && r.lines.length === 0, `R-4: a read is silent: ${c}`, r.lines.join('\n')); }
       const cli = g.kg(['change', 'gate', '--hook'], JSON.stringify({ session_id: 'H1', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: g.root, tool_input: { command: requests[0] } }));
@@ -150,14 +162,17 @@ async function partAccount(): Promise<void> {
       await passes(g, commands, 'R-5: after the new export');
       const bodyFile = join(g.dir, 'PR_BODY.md');
       assert(readFileSync(bodyFile, 'utf-8').includes('One more sentence.'), 'R-5: the new description holds the edited account');
+      const kept = readFileSync(acc, 'utf-8');
+      for (const c of commands) { rmSync(acc, { force: true }); const r = await decide(g, c); assert(r.code === 2 && s4(r.lines).length === 1, `R-5: a deleted account stops ${c}`, r.lines.join('\n')); }
+      writeFileSync(acc, kept);
       if (url !== GH) continue; // what counts as an edit does not depend on the server
 
       const now = readFileSync(acc, 'utf-8');
       const [title, ...rest] = now.split('\n');
-      writeFileSync(acc, `${title}\n\n\n${rest.join('\n')}\n\n`); utimesSync(acc, new Date(), new Date(Date.now() + 60_000));
+      writeFileSync(acc, `\n\n${title}\n\n\n${rest.join('\n')}\n\n`); utimesSync(acc, new Date(), new Date(Date.now() + 60_000));
       await passes(g, commands, 'R-6: blank lines at both ends and a new time stamp');
       writeFileSync(acc, now.replace(/\n/g, '\r\n'));
-      await passes(g, commands.slice(3), 'R-6: other line ends');
+      await passes(g, commands, 'R-6: other line ends');
       rmSync(bodyFile); mkdirSync(bodyFile); writeFileSync(acc, orig);
       const noBody = g.kg(['change', 'export', '--url', url]);
       const still = await decide(g, 'gh pr ready 23');
@@ -180,15 +195,24 @@ async function partAccount(): Promise<void> {
     h.kg(['change', 'export', '--url', GL]);
     const acc = join(h.dir, 'ACCOUNT.md');
     writeFileSync(acc, readFileSync(acc, 'utf-8').replace(/^(#.*)\n/, '$1 (edited)\n'));
-    const r = await decide(h, 'glab mr merge 23');
-    assert(s4(r.lines).length === 0, 'R-6: an edit of the title line only', r.lines.join('\n'));
+    await passes(h, HOSTS[1].commands, 'R-6: an edit of the title line only');
   } finally { h.cleanup(); }
   const n = await changePacket(GH, { editTemplates: dir => { const f = join(dir, 'set.json'); const set = JSON.parse(readFileSync(f, 'utf-8')); delete set.account; writeFileSync(f, JSON.stringify(set, null, 2)); rmSync(join(dir, 'ACCOUNT.md')); rmSync(join(dir, 'ACCOUNT.roles.json')); } });
   try {
     const e = n.kg(['change', 'export', '--url', GH]);
     assert(e.status === 0 && readPacket(n.dir).handed_over.at !== '' && readPacket(n.dir).handed_over.account_hash === undefined, 'R-6: a template set without an account: the export records none', text(e));
     await passes(n, HOSTS[0].commands, 'R-6: a template set without an account');
+    const p = readPacket(n.dir); p.handed_over.account_hash = 'a'.repeat(64); writePacket(n.dir, p);
+    await passes(n, HOSTS[0].commands, 'R-6: a set that dropped its account after an export with one');
   } finally { n.cleanup(); }
+  const k = await changePacket(GH, { emptyDiff: true });
+  try {
+    const f = join(k.kgDir, 'settings.json');
+    writeFileSync(f, `${readFileSync(f, 'utf-8')}\n`);
+    gitc(k.root, 'add', '-f', '.knowledge-graph/settings.json'); gitc(k.root, 'commit', '-q', '-m', 'settings'); gitc(k.root, 'push', '-q');
+    const p = readPacket(k.dir); p.handed_over.account_hash = 'a'.repeat(64); writePacket(k.dir, p);
+    await passes(k, HOSTS[0].commands, "R-6: a change that only holds kg's own files is not judged");
+  } finally { k.cleanup(); }
 }
 
 async function partProof(part: 'result' | 'question'): Promise<void> {
@@ -258,9 +282,9 @@ async function partProof(part: 'result' | 'question'): Promise<void> {
     retire(plain.rec.id);
     const red = record('', 0, ['make', 'no-such-target'], ['--old-code']);
     const env0 = red.rec;
-    for (const c of ['env A=b gh run view 12', 'gh run view abc', 'gh run watch 12 --exit-status', 'gh pr checks 23', 'nice -n 10 gh api repos/a/b/actions/runs/12', 'timeout 30s /opt/bin/gh run list', 'glab ci status', 'glab api projects/1/pipelines/2'])
+    for (const c of ['env A=b gh run view 12', 'gh run view abc', 'gh run watch 12 --exit-status', 'gh pr checks 23', 'nice -n 10 gh api repos/a/b/actions/runs/12', 'timeout 30s /opt/bin/gh run list', 'env -u GH_TOKEN gh pr checks 23', 'env -C /tmp -- A=b gh pr checks 23', 'env -S "gh pr checks 23"', 'env -i "-Sgh pr" checks 23', 'env "--split-string=A=b gh pr checks" 23', 'timeout -s KILL 60 gh run list', 'timeout --signal=KILL -k 5 60 nice gh run list', 'time -p gh run list', 'caffeinate -t 60 glab ci status', 'glab ci status', 'glab api projects/1/pipelines/2'])
       assert(proofState({ ...env0, command: c } as RunRecord, null).state === 'failed', `R-9: no old-code proof: ${c}`);
-    for (const c of ['npx tsx scripts/gh-test.ts', 'npx tsx scripts/a-test.ts gh', 'grep -q gh docs/cli.md', 'env A=gh make gate', 'make gh'])
+    for (const c of ['npx tsx scripts/gh-test.ts', 'npx tsx scripts/a-test.ts gh', 'grep -q gh docs/cli.md', 'env A=gh make gate', 'make gh', 'env -u gh make gate', 'timeout -s KILL 60 npx tsx a.ts gh', 'nice -n 5 make gh'])
       assert(proofState({ ...env0, command: c } as RunRecord, null).state === 'ok', `R-9: still an old-code proof: ${c}`);
     assert(red.rec.exit_code > 0 && proofState(red.rec, null).state === 'ok', 'R-9: a failing test run counts as before', JSON.stringify(red.rec));
   } finally { g.cleanup(); }

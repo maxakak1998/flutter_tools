@@ -178,16 +178,34 @@ export function ciRunNumber(command: string | undefined): string | null {
   return ciCommand(command)?.number ?? null;
 }
 
-/** Words that only start another program: what follows them, their options and numbers is the program. */
-const STARTERS = ['env', 'nice', 'nohup', 'time', 'timeout', 'caffeinate', 'command'];
+/** Programs that only start another one, each with its options that take the next word as their value. */
+const STARTERS: Record<string, string[]> = {
+  env: ['-u', '--unset', '-C', '--chdir'], nice: ['-n', '--adjustment'], nohup: [], command: [],
+  time: ['-o', '--output', '-f', '--format'], timeout: ['-s', '--signal', '-k', '--kill-after'], caffeinate: ['-t', '-w'],
+};
+
+/** The program a command runs: what stands behind the assignments and the starters with their options (`timeout` also takes a duration). */
+function programOf(words: string[]): string {
+  let w = words;
+  for (;;) {
+    while (/^[A-Za-z_]\w*=/.test(w[0] ?? '')) w = w.slice(1);
+    const name = (w[0] ?? '').replace(/^.*\//, '');
+    if (!Object.prototype.hasOwnProperty.call(STARTERS, name)) return name;
+    let i = 1;
+    while (i < w.length && w[i].startsWith('-')) {
+      if (w[i] === '--') { i++; break; }
+      const split = name === 'env' ? /^(?:-S|--split-string(?:=|$))([\s\S]*)$/.exec(w[i]) : null; // its value is the start of a command
+      if (split) return programOf([...(split[1] || w[i + 1] || '').trim().split(/\s+/), ...w.slice(split[1] ? i + 1 : i + 2)]);
+      i += STARTERS[name].includes(w[i]) ? 2 : 1;
+    }
+    w = w.slice(name === 'timeout' ? i + 1 : i);
+  }
+}
 
 /** A run whose program is `gh` or `glab`: it asks a server and runs no test, so its exit code is the question's or the build's. */
 export function isServerQuestion(p: Pick<RunRecord, 'command'>): boolean {
   if (ciCommand(p.command)) return true;
-  let words: string[];
-  try { words = splitCommand(p.command ?? ''); } catch { return false; }
-  const program = words.find(w => !STARTERS.includes(w.replace(/^.*\//, '')) && !/^-|^[A-Za-z_]\w*=|^\d+[smh]?$/.test(w));
-  return /(^|\/)(gh|glab)$/.test(program ?? '');
+  try { return ['gh', 'glab'].includes(programOf(splitCommand(p.command ?? ''))); } catch { return false; }
 }
 
 /** A CI answer as text: without colour codes and byte order marks. */

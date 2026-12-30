@@ -241,7 +241,9 @@ function canonicalCommand(words: string[]): string[] {
 }
 
 /** A project kg cannot compare, because it asks no server and fills nothing in: a project number, a variable, a name mixed with a placeholder. */
-export const unclearProject = (repo: string): boolean => /^\d+$|\$|(^|\/)[:{]/.test(repo);
+export const unclearProject = (repo: string): boolean => EXPANDED.test(repo) || /^\d+$|(^|\/)[:{]/.test(repo);
+/** A text the shell fills in: a variable or a command substitution. */
+const EXPANDED = /[$`]/;
 
 /** A project name of an api path; one that cannot be decoded is taken as written. */
 function decoded(name: string): string { try { return decodeURIComponent(name); } catch { return name; } }
@@ -302,12 +304,12 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     const path = (positionals(words, 2, API_VALUE_FLAGS)[0] ?? '').split('?')[0].replace(/\/+$/, '');
     const fields = fieldsOf(words);
     const method = (flag(API_VALUE_FLAGS, '-X', '--method') ?? (fieldValues(words).length || flag(API_VALUE_FLAGS, '--input', '--form') !== null ? 'POST' : 'GET')).toUpperCase();
-    if (method === 'PUT') { // the merge address of a change; a number in place of the change is a reference, any other word is read as the merge command reads it
-      const m = (w0 === 'glab' ? /(?:^|\/)projects\/([^/]+)\/merge_requests\/([^/]+)\/merge$/ : /(?:^|\/)repos\/([^/]+(?:\/[^/]+)?)\/pulls\/([^/]+)\/merge$/).exec(path);
-      if (!m) return null;
-      const project = decoded(m[1]);
+    if (method === 'PUT') { // the merge address of a change, found by its fixed words: what stands between them can be a shell expansion with a slash or a `?` of its own
+      const m = (w0 === 'glab' ? /(?:^|\/)projects\/([\s\S]+?)\/merge_requests\/([\s\S]+?)\/merge\/*(?:\?|$)/ : /(?:^|\/)repos\/([\s\S]+?)\/pulls\/([\s\S]+?)\/merge\/*(?:\?|$)/).exec(positionals(words, 2, API_VALUE_FLAGS)[0] ?? '');
+      if (!m || (m[2].includes('/') && !EXPANDED.test(m[2]))) return null;
+      const project = EXPANDED.test(m[1]) ? m[1] : decoded(m[1]);
       const own = (w0 === 'glab' ? /^:(id|fullpath|namespace\/:repo)$/ : /^(\{owner\}|:owner)\/(\{repo\}|:repo)$/).test(project); // placeholders alone: the folder's
-      const isRef = /^\d+$/.test(m[2]);
+      const isRef = /^\d+$/.test(m[2]); // any other word is read as the merge command reads it: a branch name
       return base({ kind: 'merge', tool: `${w0} api`, index, dir, changeRef: isRef ? m[2] : null, branch: isRef ? null : m[2],
         repo: !own ? project : w0 === 'glab' ? flag(API_VALUE_FLAGS, '-R', '--repo') : env.GH_REPO ?? null });
     }

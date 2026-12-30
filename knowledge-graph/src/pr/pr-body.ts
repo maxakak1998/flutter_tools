@@ -191,7 +191,7 @@ function accountBody(o: Opened): string {
   const name = o.set.set.account;
   const path = name ? join(o.dir, `${name}.md`) : '';
   if (!name || !existsSync(path)) return '';
-  const lines = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').split('\n');
+  const lines = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').trimStart().split('\n'); // a blank line above the title is no title
   if (o.set.roles[name]?.title) lines.shift();
   return lines.join('\n').trim();
 }
@@ -204,7 +204,8 @@ export function accountHash(o: Opened): string | undefined {
 /** The account differs from the one the last export wrote into the description; false when that export recorded none (never exported, an older kg, a set without an account). */
 export function accountChanged(o: Opened): boolean {
   const written = o.packet.handed_over?.account_hash;
-  return written !== undefined && written !== accountHash(o);
+  const now = accountHash(o);
+  return written !== undefined && now !== undefined && written !== now;
 }
 
 /** The Test Result of an evidence copy without the indented output lines under its `- run:` lines, and how many runs lost lines; one notice line follows the last `- run:` line. */
