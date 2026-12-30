@@ -103,11 +103,13 @@ async function main(): Promise<void> {
   try {
     const part = (cwd: string, session: string): ChildProcessWithoutNullStreams =>
       start(cwd, ['serve'], { KG_MCP_RELAY_PROTOCOL: '1', KG_MCP_HOST_PID: String(process.pid), CLAUDE_CODE_SESSION_ID: session });
+    // One after the other: two parts that start a project's first daemon at the same moment can lose one of them (the
+    // daemon that loses the database lock exits, and its part with it). That is a fault of its own, not the one tested here.
     const own = part(a.proj, 'reset-own');
-    const other = part(b.proj, 'reset-other');
-    const relay = start(b.proj, ['serve'], { CLAUDE_CODE_SESSION_ID: 'reset-relay' });
     const callOwn = await speak(own);
+    const other = part(b.proj, 'reset-other');
     const callOther = await speak(other);
+    const relay = start(b.proj, ['serve'], { CLAUDE_CODE_SESSION_ID: 'reset-relay' });
     const callRelay = await speak(relay);
     assert(ok(await callOwn('issue_list')) && ok(await callOther('issue_list')) && ok(await callRelay('issue_list')), 'setup: the three connections answer');
     const relayPart = Number(spawnSync('pgrep', ['-P', String(relay.pid), '-f', 'cli.js serve'], { encoding: 'utf-8' }).stdout.trim().split('\n')[0]) || 0;
