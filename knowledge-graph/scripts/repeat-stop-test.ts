@@ -180,6 +180,11 @@ async function faults(): Promise<void> {
   };
   const is = (name: string, got: string | null, want: RegExp): void => assert(got !== null && want.test(got), `R-3: ${name}`, String(got));
   assert(fault(tableOf('R-1')) === null, 'R-3: a complete table has no fault', String(fault(tableOf('R-1'))));
+  // the example of the contract: two columns, `any` and a list of values
+  const example = ['| none | any | waiting |', '| good | any | done |', '| failed | none | failed |', '| failed | good | failed, with the older result named |'];
+  const two = '| Newest run: none, good, failed | Older run: none, good | Result |';
+  assert(fault(tableOf('R-1', example, two)) === null, "R-3: the contract's example table has no fault", String(fault(tableOf('R-1', example, two))));
+  is('(t6) a combination of two columns without a row', fault(tableOf('R-1', example.slice(0, -1), two)), /no row for Newest run = failed, Older run = good$/);
   is('(t1) no table', fault(''), /no table of situations in OUTPUT\.md/);
   is('(t1) a table of another id', fault(tableOf('R-10')), /no table of situations/);
   is('(t2) two tables', fault(`${tableOf('R-1')}\n${tableOf('R-1')}`), /two tables/);
@@ -241,6 +246,9 @@ async function several(): Promise<void> {
   assert(lines.slice(2).join('\n') === '### Situations of R-1\nTest: <path of the test>\n| <what it depends on>: <value>, <value> | Result |\n| --- | --- |', 'R-4: the form follows with the first requirement that has no table', lines.slice(2).join('\n'));
   answerFor(linesHash(checks), { way: 'go-on' }, 'approved');
   assert((await run())[0] === `no further code check: R-3 is gone from OUTPUT.md (put it back, or ask for a split) | the person decides | fix: kg change ask recheck --split <ids>, --limit "<sentence>" or --go-on`, 'R-4: go-on with a gone requirement: the first form with the gone id', (await run()).join(' / '));
+  noAnswers();
+  answerFor(linesHash(checks), { way: 'split', ids: ['R-2', 'R-3'] }, 'approved');
+  assert(/\| recheck [0-9a-f]{8} is accepted \| fix: take R-2 out of OUTPUT\.md$/.test((await run())[0]), 'R-7: an accepted split names only the ids still in the contract', (await run())[0]);
   noAnswers();
   answerFor(linesHash(checks), { way: 'split', ids: ['R-3'] }, 'approved');
   const lifted = await run();

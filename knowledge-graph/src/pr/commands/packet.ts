@@ -86,8 +86,10 @@ export const commands: Record<string, Handler> = {
     const prefix = requirementPrefix(active.set);
     for (const e of listPackets(project.kgDir)) {
       if (!e.packet || e.id === id || e.packet.bead.ref !== bead.ref) continue;
-      let held: string | null = null;
-      try { held = packetHold(project.kgDir, e.dir, e.packet, prefix); } catch { /* a packet folder that cannot be read is passed over */ }
+      let held: string | null;
+      // a packet whose packet.json cannot be read was passed over above; a history that cannot be read holds, as nothing says it is free
+      try { held = packetHold(project.kgDir, e.dir, e.packet, prefix); }
+      catch (x) { held = `packet ${e.id} of bead ${bead.ref} is held: its history cannot be read (${(x as Error).message.split('\n')[0]}) | fix: restore verdicts.jsonl in ${e.dir}, then kg change new again`; }
       if (held) throw new UsageError(held);
     }
     try {

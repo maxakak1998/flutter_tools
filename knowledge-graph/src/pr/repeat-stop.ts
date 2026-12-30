@@ -39,11 +39,12 @@ export function historyChanged(dir: string, mark: HistoryMark | undefined): bool
 }
 
 /** The answered checks: the lines that parse and hold at least one requirement result. Every other line is passed over. */
-function answeredChecks(history: string): Array<{ line: string; entries: Entry[] }> {
+function answeredChecks(history: string): Array<{ line: string; entries: Entry[]; status: unknown }> {
   return history.split('\n').flatMap(line => {
     let rows: unknown;
-    try { rows = JSON.parse(line)?.requirements; } catch { return []; }
-    return Array.isArray(rows) && rows.length ? [{ line, entries: rows.filter((r): r is Entry => !!r && typeof r === 'object') }] : [];
+    let status: unknown;
+    try { const parsed = JSON.parse(line); rows = parsed?.requirements; status = parsed?.status; } catch { return []; }
+    return Array.isArray(rows) && rows.length ? [{ line, status, entries: rows.filter((r): r is Entry => !!r && typeof r === 'object') }] : [];
   });
 }
 
@@ -108,7 +109,8 @@ export function checkState(o: Opened): CheckState {
     history, historyPath, fails, reasons,
     changed: historyChanged(o.dir, readPacket(o.dir).check_history),
     answered: checks.length,
-    failedChecks: checks.filter(c => failedIds(c.entries, prefix).size > 0).length,
+    // a check fails by a requirement, or as kg reported it (a HIGH issue, the model's own FAIL)
+    failedChecks: checks.filter(c => c.status === 'fail' || failedIds(c.entries, prefix).size > 0).length,
     contractName: `${name}.md`,
     contract: readText(join(o.dir, `${name}.md`)),
     requirements: new Map(itemsOf(o, 'requirements').map(i => [i.id, i])),
@@ -238,7 +240,7 @@ async function personLine(o: Opened, s: CheckState, sessionId: string): Promise<
   const choice = answer?.choice;
   if (!answer || !choice) return first(causes);
   if (answer.status === 'pending') return `${STOP_PREFIX}${causes} | recheck ${answer.id} waits for the person | fix: kg change wait ${answer.id} in the background`;
-  if (answer.status === 'rejected') return `${STOP_PREFIX}${causes} | recheck ${answer.id} rejected: ${answer.reason} | fix: do what it says, then kg change ask recheck again`;
+  if (answer.status === 'rejected') return `${STOP_PREFIX}${causes} | recheck ${answer.id} rejected: ${oneSpace(answer.reason)} | fix: do what it says, then kg change ask recheck again`;
   if (answer.status !== 'approved') return first(causes);
   const accepted = `${STOP_PREFIX}${causes} | recheck ${answer.id} is accepted | fix: `;
   if (choice.way === 'split') {

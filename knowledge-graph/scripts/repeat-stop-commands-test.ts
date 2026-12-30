@@ -221,6 +221,10 @@ async function question(): Promise<void> {
       }
     }
     forget();
+    writeHistory(k, ...three, JSON.stringify({ status: 'fail', requirements: IDS.map(id => ({ id, result: 'pass' })) }), check('R-1'));
+    const counted = readApproval(k.g.kgDir, asked(await ask(['--go-on'])))?.subject.text ?? '';
+    assert(counted.includes('5 answered checks, 5 failed'), 'R-8: a check kg stored as fail without a failed requirement counts as failed', counted);
+    forget();
     changed('edited');
     assert(asked(await ask(['--split', 'R-2'])) !== '', 'R-8: --split with an edited history whose newest check failed the named requirement');
 
@@ -352,6 +356,10 @@ async function second(): Promise<void> {
     p.check_history = { bytes: 1, sha256: '0' };
     writePacket(k.g.dir, p);
     await refused('a changed history that names no failed requirement', /changed.*go on in packet|changed.*that packet/);
+    rmSync(k.history);
+    mkdirSync(k.history);
+    await refused('a history that cannot be read', /history cannot be read/);
+    rmSync(k.history, { recursive: true });
     writeHistory(k, check('R-1'), check('R-1'));
     const opened = await openPacket({ root: k.g.root, packetId: k.g.id, sessionId: '', parse: true, check: fullTemplateCheck });
     const dropped = await abandonPacket(opened, { sessionId: '', reason: 'dropped' });
