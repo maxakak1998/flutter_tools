@@ -811,14 +811,13 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
   };
   endOnRepair();
 
-  // Stop daemon / servers that hold the DB lock
+  // Stop the daemon: it alone opens the database
   let daemonPid = 0;
   if (project) {
     const stop = await stopProjectDaemon(project);
     if (stop.result === 'unknown') { console.error('not removed: the daemon did not stop'); process.exit(1); }
     daemonPid = stop.pid;
   }
-  killExistingServers(dbPath);
   // A daemon goes on for a while after its shutdown, and a repair may begin then: wait for its end and ask again
   if (daemonPid > 0 && !(await ended(daemonPid))) { console.error('not removed: the daemon did not stop'); process.exit(1); }
   endOnRepair();
@@ -1000,52 +999,6 @@ function killProcessOnPort(port: number): void {
     }
   } catch {
     // lsof not available or port not in use, continue
-  }
-}
-
-// ============================================================
-// Kill existing servers (prevent KuzuDB lock conflicts)
-// ============================================================
-
-function killExistingServers(dbPath: string): void {
-  try {
-    const currentPid = process.pid;
-
-    // Find knowledge-graph serve processes by command line
-    const psResult = execSync(
-      `ps aux | grep -E 'cli\\.js\\s+serve' | grep -v grep | awk '{print $2}' 2>/dev/null || true`,
-      { encoding: 'utf-8', timeout: 3000 },
-    ).trim();
-
-    const allPids = new Set<number>();
-    for (const raw of psResult.split('\n')) {
-      const pid = parseInt(raw.trim(), 10);
-      if (pid && pid !== currentPid) allPids.add(pid);
-    }
-
-    if (allPids.size === 0) return;
-
-    for (const pid of allPids) {
-      try {
-        // Verify it's a node process running our CLI before killing
-        const cmdline = execSync(`ps -p ${pid} -o comm=,args= 2>/dev/null`, {
-          encoding: 'utf-8',
-          timeout: 3000,
-        }).trim();
-        // Only kill node processes running cli.js serve
-        if (cmdline.startsWith('node') && cmdline.includes('cli.js') && cmdline.includes('serve')) {
-          log(`Killing existing server process ${pid} (${cmdline.split(/\s+/).slice(0, 4).join(' ')})`);
-          process.kill(pid, 'SIGTERM');
-        }
-      } catch {
-        // Process may have already exited
-      }
-    }
-
-    // Brief wait for lock release
-    execSync('sleep 0.5');
-  } catch {
-    // Non-fatal — if we can't kill, the DB open will fail with a clear error anyway
   }
 }
 

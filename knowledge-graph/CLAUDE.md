@@ -95,7 +95,7 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
 
 - **Never use `console.log`** — corrupts JSON-RPC stdio. Use `log()` from `types.ts` (writes to `console.error`).
 - **No batch store** — all stores are single-chunk to ensure dedup feedback is processed per-chunk.
-- **CLI auto-kills stale processes** during `reset-db` (checks via `ps`, only kills `node cli.js serve` processes). The `serve` and `serve-standalone` commands call `ensureDaemon()` from `cli.ts`; after the daemon URL is resolved, `client.ts` runs as the stdio proxy.
+- **`reset-db` ends no process by name**: it stops this project's daemon only; a running server part starts a new daemon at its next call. The `serve` and `serve-standalone` commands call `ensureDaemon()` from `cli.ts`; after the daemon URL is resolved, `client.ts` runs as the stdio proxy.
 - **Storage abstraction** — All storage access goes through `IStorage` interface (`storage/interface.ts`). Backend is selected by `createStorage(backend, dbPath)` factory. Tool handlers and engine components are backend-agnostic.
 
 
