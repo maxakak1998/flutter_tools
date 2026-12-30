@@ -16,6 +16,7 @@ import { createStorage } from '../src/storage/interface.js';
 const REPO = new URL('..', import.meta.url).pathname;
 const CLI = join(REPO, 'dist', 'cli.js');
 const HOLD = join(REPO, 'scripts', 'fixtures', 'hold-daemon-listen.cjs');
+const HOLDER = join(REPO, 'scripts', 'fixtures', 'hold-database.ts');
 let passed = 0;
 let failed = 0;
 function assert(condition: boolean, name: string, detail?: string): void {
@@ -218,10 +219,16 @@ async function main(): Promise<void> {
     for (const [label, endsAfter] of [['E-2', 0], ['E-6', 4000]] as const) {
       const h = project(label.toLowerCase().replace('-', ''), 0);
       mkdirSync(join(h.kgDir, 'data'), { recursive: true });
-      const holding = await createStorage('kuzu', h.db);
-      await holding.initialize();
-      let held = true;
-      const release = async (): Promise<void> => { if (held) { held = false; await holding.close(); } };
+      const holder = spawn(process.execPath, ['--import', 'tsx', HOLDER, h.db], { cwd: REPO, stdio: ['pipe', 'pipe', 'pipe'] });
+      children.push(holder);
+      let said = '';
+      holder.stdout.on('data', (x) => { said += x; });
+      assert(await until(() => said.includes('HELD')), `${label}: setup: another process holds the database`);
+      const release = (): Promise<void> => new Promise((r) => {
+        if (holder.exitCode !== null || holder.signalCode !== null) return r();
+        holder.once('close', () => r());
+        holder.kill('SIGKILL');
+      });
       const early = endsAfter > 0 ? setTimeout(() => { void release(); }, endsAfter) : null;
       const t1 = Date.now();
       const waited = await kg(h.proj, ['list']);
