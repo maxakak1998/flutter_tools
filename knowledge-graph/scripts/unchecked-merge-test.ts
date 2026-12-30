@@ -236,6 +236,11 @@ async function partProof(part: 'result' | 'question'): Promise<void> {
       }
       retire(x.rec.id);
     }
+    const plain = record('gone', 1, ['gh', 'run', 'view', '12']);
+    g.kg(['change', 'evidence', 'sync', '--packet', g.id]);
+    const hint = text(g.kg(['change', 'lint', '--complete', '--packet', g.id])).split('\n').filter(l => l.includes(plain.rec.id));
+    assert(hint.length > 0 && !hint.some(l => l.includes('--old-code')), 'R-9: lint does not suggest --old-code for a failed question', hint.join('\n'));
+    retire(plain.rec.id);
     const env = record('gone', 1, ['env', 'A=b', 'gh', 'run', 'view', '12'], ['--old-code']);
     assert(proofState(env.rec, null).state === 'failed', 'R-9: words in front of gh change nothing');
     retire(env.rec.id);
