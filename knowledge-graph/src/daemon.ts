@@ -40,7 +40,7 @@ import { handleDecisionRecord } from './tools/decision.js';
 import { recordDecisionWithWork, handleDecisionSetWork, linkDecisionToBeads } from './tools/decision-work.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
 import { closeCapture, captureLine, type CaptureCount } from './close-capture.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueBriefs, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, betterBeadWarning, findByRef } from './tools/issue.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueText, handleIssueBriefs, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, betterBeadWarning, findByRef } from './tools/issue.js';
 import { handleIssueStepsSync } from './tools/issue-steps.js';
 import { linksSettings } from './links/config.js';
 import { resolveAnchor } from './tools/state-context.js';
@@ -1005,6 +1005,10 @@ async function daemonMain(): Promise<void> {
         }
 
         case 'issue_show': {
+          if (params.text_only === true) { // the change flow's bead read (src/pr/bead.ts); a daemon that does not know the field answers in full
+            result = await handleIssueText(storage, { issue_ref: params.issue_ref });
+            break;
+          }
           const shown = await handleIssueShow(storage, { issue_ref: params.issue_ref });
           const rel = await showRelated(storage, embedder, params.issue_ref, { kgDir: kgDir!, root: dirname(kgDir!), settings: linksSettings(dirname(kgDir!)) });
           result = { ...shown, related: rel.links, ...(rel.missing.length ? { related_missing: rel.missing } : {}) };

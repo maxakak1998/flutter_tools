@@ -121,7 +121,7 @@ Search the knowledge base using hybrid retrieval: vector similarity + keyword ma
 
 The answer of the MCP tool is built by `sessionAnswer` (`src/client.ts`) and holds at most 49,000 characters, because Claude Code moves an answer over 50,000 to a file. It has no indentation. A bead comes with the first 700 characters of its text after the title and, when that cuts it, `… [700 of <n> characters, the rest: issue_show <ref>]`; every other chunk and the governing rules keep their full text. Chunks that still do not fit are left out from the lowest rank up, and `left_out` (absent when 0) counts them: `total = chunks.length + left_out`. The daemon's own answer (`kg query`, the hooks, the dashboard) is not cut.
 
-The `issue_show` tool gives a session the whole `title` and `description`; the daemon's own answer has the title cut at 200 characters and also holds `content` (both in one text), which the change flow reads (`src/pr/bead.ts`).
+The `issue_show` tool gives a session the whole `title` and `description`; the daemon's own answer has the title cut at 200 characters and also holds `content` (both in one text), which the change flow reads (`src/pr/bead.ts`). It asks with `text_only: true`, a field of the daemon request and not of the tool: the answer is then `{ issue }` alone, without links, steps and related beads, which cost several reads of every bead and an embedding call.
 
 Archived versions (the snapshot `knowledge_evolve` leaves, tag `archived`) are never returned.
 

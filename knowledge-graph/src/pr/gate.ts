@@ -202,7 +202,22 @@ interface CommitCtx {
   input: HookInput; deps: { userFile?: string; env?: NodeJS.ProcessEnv }; missing: boolean;
 }
 
-const COMMIT_READ_MS = 2000;
+/**
+ * How long a commit waits for the daemon to give the bead. Measured 2026-12-30 on 1,744 chunks: the bead's text takes 0.2 s, 0.9 s
+ * among four such calls, and up to 5.9 s behind two whole `issue_show` calls of other sessions. After it the saved copy is judged.
+ */
+const COMMIT_READ_MS = 5000;
+/** The one wait of a hook call, started by its first commit: several commits on a line, or two readings of it, share the time. */
+const commitWaits = new WeakMap<HookInput, { over: boolean; end: Promise<null> }>();
+function commitWait(call: HookInput): { over: boolean; end: Promise<null> } {
+  const known = commitWaits.get(call);
+  if (known) return known;
+  const wait = { over: false, end: Promise.resolve(null) };
+  wait.end = new Promise(ok => { setTimeout(() => { wait.over = true; ok(null); }, COMMIT_READ_MS).unref(); }); // the open request keeps the process alive
+  commitWaits.set(call, wait);
+  return wait;
+}
+const SAVED_COPY_LINE = 'commit: the KG daemon did not give the bead in time, so its saved copy was judged | fix: if you just edited the bead, run the commit again; if this line comes back, run kg stop first (the next kg call starts a new daemon)';
 
 /**
  * For a linked worktree: the matching project folder inside the main worktree, else null. One git process
@@ -290,15 +305,13 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   const onTargetLine = `commit: ${current} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed, kg change new), or move an existing packet with kg change rebind --branch <that branch>`;
   if (isTargetBranch(current, settingsTarget)) return block(onTargetLine);
   const noPacket = `commit: ${current} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed, kg change new <slug> --bead <ref>) before committing code`;
-  const tryOpen = async (root: string): Promise<Opened> => {
-    let timer: NodeJS.Timeout | undefined;
-    const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('reading the packet took too long')), COMMIT_READ_MS); });
-    try {
-      return await Promise.race([openPacket({ root, branch: current as string, sessionId: c.input.sessionId, userFile: c.deps.userFile, env: c.deps.env, parse: true, check: fullTemplateCheck }), slow]);
-    } finally { if (timer) clearTimeout(timer); }
-  };
+  const read = (sessionId?: string): Promise<Opened> =>
+    openPacket({ root: c.root, branch: current, sessionId, userFile: c.deps.userFile, env: c.deps.env, parse: true, check: fullTemplateCheck });
+  const wait = commitWait(c.input);
   let o: Opened;
-  try { o = await tryOpen(c.root); } // a linked worktree shares the main checkout's KG, so this lookup is complete (knowle-rh8cloq)
+  try { // a linked worktree shares the main checkout's KG, so this lookup is complete (knowle-rh8cloq)
+    o = (wait.over ? null : await Promise.race([read(c.input.sessionId), wait.end])) ?? await read(''); // '' reads the bead from the sync folder: a slow daemon delays the check, it does not drop it
+  }
   catch (e) {
     if (!(e instanceof OpenError)) return open((e as Error).message.split('\n')[0]);
     if (e.lookup === 'none') return block(noPacket);
@@ -311,6 +324,8 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (isTargetBranch(current, settingsTarget, o.packet.target)) return block(onTargetLine);
   const model = o.model;
   if (!model) return open('the packet could not be read');
+  // the file with the daemon's port is there while it runs: it was asked (never without a session), and the bead still came from the sync folder
+  const savedCopy = c.input.sessionId !== '' && model.bead?.via === 'sync' && existsSync(join(o.project.kgDir, 'daemon.port'));
   const slots = [o.set.set.bead, fileDeclaring(o.set, 'requirements'), fileDeclaring(o.set, 'tasks')]
     .filter((n, i, all): n is string => !!n && o.modeFiles.includes(n) && all.indexOf(n) === i);
   const v: Violation[] = [];
@@ -326,11 +341,11 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   }
   if (v.length) {
     const ids = [...new Set(v.map(x => x.rule))].sort().join(', ');
-    out.push({ kind: 'block', branch: current, lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg change lint`, ...v.slice(0, 5).map(formatViolation)] });
+    out.push({ kind: 'block', branch: current, lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg change lint`, ...v.slice(0, 5).map(formatViolation), ...(savedCopy ? [SAVED_COPY_LINE] : [])] });
     return out;
   }
   // Epic knowle-mpwa6d9 BR-4: the Epic and the output contract each need a current agent review before a code commit; urgent never blocks (BR-5)
-  if (!o.packet.urgent) out.push(...reviewCheck(o));
+  if (!o.packet.urgent) out.push(...reviewCheck(o).map(r => savedCopy && r.kind === 'block' ? { ...r, lines: [...r.lines, SAVED_COPY_LINE] } : r));
   return out;
 }
 
